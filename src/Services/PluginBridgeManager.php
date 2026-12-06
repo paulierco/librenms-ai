@@ -513,6 +513,10 @@ final class PluginBridgeManager
         if ($activePlugins !== [] && ! in_array($pluginName, $activePlugins, true)) {
             return false;
         }
+        $enabledMap = SettingsStore::get('enabled_bridges', []);
+        if (is_array($enabledMap) && array_key_exists($pluginName, $enabledMap) && ! $enabledMap[$pluginName]) {
+            return false;
+        }
 
         return true;
     }

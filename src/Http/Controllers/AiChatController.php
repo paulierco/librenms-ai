@@ -14,6 +14,7 @@ use LibreNMS\Plugins\Ai\AiServiceProvider;
 use LibreNMS\Plugins\Ai\Services\AiAgentService;
 use LibreNMS\Plugins\Ai\Services\ChatHistoryStore;
 use LibreNMS\Plugins\Ai\Services\SettingsStore;
+use LibreNMS\Plugins\Ai\Services\UserPreferencesStore;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 use Throwable;
 
@@ -22,13 +23,15 @@ final class AiChatController extends Controller
     public function index(Request $request): View
     {
         abort_unless(AiServiceProvider::isEnabled(), 404);
+        abort_unless(SettingsStore::canUserUseAi($request->user()), 403, 'You do not have permission to use LibreNMS AI.');
 
         $cfg = SettingsStore::all();
         $user = $request->user();
         $userId = $this->resolveUserId($user);
         $isAdmin = SettingsStore::isAdminUser($user);
         $activeAlerts = $this->getAuthorizedActiveAlerts($user, 25);
-        $conversations = (new ChatHistoryStore())->listForUser($userId);
+        $conversations = ! empty($cfg['enable_history']) ? (new ChatHistoryStore())->listForUser($userId) : [];
+        $userPrefs = (new UserPreferencesStore())->getForUser($userId);
 
         return view('ai_plugin::chat.index', [
             'isConfigured' => SettingsStore::isConfigured(),
@@ -40,11 +43,55 @@ final class AiChatController extends Controller
             'activeAlerts' => $activeAlerts,
             'conversations' => $conversations,
             'modelChoices' => SettingsStore::availableModelChoices(),
-            'runbooks' => SettingsStore::allRunbooks(),
-            'deviceLinkMap' => $this->getAuthorizedDeviceLinkMap($user, 500),
+            'runbooks' => ! empty($cfg['enable_slash_runbooks']) ? SettingsStore::allRunbooks() : [],
+            'deviceLinkMap' => ! empty($cfg['enable_clickable_links']) ? $this->getAuthorizedDeviceLinkMap($user, 500) : [],
+            'userPrefs' => $userPrefs,
+            'features' => [
+                'streaming' => (bool) ($cfg['enable_streaming'] ?? true),
+                'clickable_links' => (bool) ($cfg['enable_clickable_links'] ?? true),
+                'export' => (bool) ($cfg['enable_export'] ?? true),
+                'slash_runbooks' => (bool) ($cfg['enable_slash_runbooks'] ?? true),
+                'history' => (bool) ($cfg['enable_history'] ?? true),
+                'report_header_title' => (string) ($cfg['report_header_title'] ?? 'LibreNMS AI — Investigation Report'),
+                'report_include_tools' => (bool) ($cfg['report_include_tools'] ?? true),
+            ],
             'initialPrompt' => trim((string) $request->query('q', '')),
             'initialDeviceId' => $request->query('device_id') ? (int) $request->query('device_id') : null,
             'initialAlertId' => $request->query('alert_id') ? (int) $request->query('alert_id') : null,
+        ]);
+    }
+
+    public function getPreferences(Request $request): JsonResponse
+    {
+        abort_unless(AiServiceProvider::isEnabled(), 404);
+        abort_unless(SettingsStore::canUserUseAi($request->user()), 403);
+
+        $userId = $this->resolveUserId($request->user());
+
+        return response()->json([
+            'ok' => true,
+            'preferences' => (new UserPreferencesStore())->getForUser($userId),
+        ]);
+    }
+
+    public function savePreferences(Request $request): JsonResponse
+    {
+        abort_unless(AiServiceProvider::isEnabled(), 404);
+        abort_unless(SettingsStore::canUserUseAi($request->user()), 403);
+
+        $validated = $request->validate([
+            'default_model_profile' => ['nullable', 'string', 'max:64'],
+            'response_style' => ['nullable', 'string', 'in:concise,balanced,detailed'],
+            'tools_display' => ['nullable', 'string', 'in:collapsed,expanded,hidden'],
+            'personal_rules' => ['nullable', 'string', 'max:4000'],
+        ]);
+
+        $userId = $this->resolveUserId($request->user());
+        $saved = (new UserPreferencesStore())->saveForUser($userId, $validated);
+
+        return response()->json([
+            'ok' => true,
+            'preferences' => $saved,
         ]);
     }
 
@@ -180,7 +227,8 @@ final class AiChatController extends Controller
 
         try {
             $modelProfile = isset($validated['model_profile']) ? (string) $validated['model_profile'] : null;
-            $agent = AiAgentService::fromSettings($request->user(), $modelProfile);
+            $userPrefs = (new UserPreferencesStore())->getForUser($userId);
+            $agent = AiAgentService::fromSettings($request->user(), $modelProfile, $userPrefs);
             $result = $agent->ask(
                 question: (string) $validated['message'],
                 history: $history,
@@ -293,7 +341,8 @@ final class AiChatController extends Controller
             }
 
             try {
-                $agent = AiAgentService::fromSettings($user, $modelProfile);
+                $userPrefs = (new UserPreferencesStore())->getForUser($userId);
+                $agent = AiAgentService::fromSettings($user, $modelProfile, $userPrefs);
                 $result = $agent->ask(
                     question: $message,
                     history: $history,

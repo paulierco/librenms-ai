@@ -158,18 +158,32 @@
                 </div>
 
                 <div class="row">
-                    <div class="col-md-4">
+                    <div class="col-md-3">
+                        <div class="form-group">
+                            <label for="llm_temperature">Temperature (0.0–1.0)</label>
+                            <input type="number" step="0.05" class="form-control" id="llm_temperature" name="llm_temperature"
+                                   min="0" max="1" value="{{ old('llm_temperature', $settings['llm_temperature'] ?? 0.2) }}">
+                        </div>
+                    </div>
+                    <div class="col-md-3">
+                        <div class="form-group">
+                            <label for="llm_max_tokens">Max Output Tokens</label>
+                            <input type="number" class="form-control" id="llm_max_tokens" name="llm_max_tokens"
+                                   min="512" max="16384" value="{{ old('llm_max_tokens', $settings['llm_max_tokens'] ?? 4096) }}">
+                        </div>
+                    </div>
+                    <div class="col-md-3">
                         <div class="form-group">
                             <label for="llm_timeout">LLM Timeout (seconds)</label>
                             <input type="number" class="form-control" id="llm_timeout" name="llm_timeout"
                                    min="10" max="300" value="{{ old('llm_timeout', $settings['llm_timeout']) }}">
                         </div>
                     </div>
-                    <div class="col-md-8" style="padding-top: 26px;">
+                    <div class="col-md-3" style="padding-top: 26px;">
                         <label style="font-weight: normal;">
                             <input type="checkbox" id="llm_verify_ssl" name="llm_verify_ssl" value="1"
                                    @checked(old('llm_verify_ssl', $settings['llm_verify_ssl']))>
-                            Verify SSL certificate for LLM API
+                            Verify SSL
                         </label>
                     </div>
                 </div>
@@ -225,13 +239,15 @@
 
                 @if(!empty($pluginDiscovery['bridges']))
                     <div style="margin: 10px 0 14px; padding: 10px 12px; border: 1px solid rgba(128,128,128,0.25); border-radius: 6px; font-size: 12px;">
-                        <div style="font-weight: 700; margin-bottom: 6px;">Discovered Plugin Bridges:</div>
+                        <div style="font-weight: 700; margin-bottom: 6px;">Discovered Plugin Bridges (toggle individually):</div>
                         @foreach($pluginDiscovery['bridges'] as $slug => $bridge)
                             <div style="display:flex; align-items:center; justify-content:space-between; padding: 4px 0; border-bottom: 1px solid rgba(128,128,128,0.12);">
-                                <div>
+                                <label style="margin:0; font-weight:normal; cursor:pointer;">
+                                    <input type="checkbox" name="enabled_bridges[{{ $slug }}]" value="1"
+                                           @checked(!empty($settings['enabled_bridges'][$slug] ?? true))>
                                     <strong>{{ $bridge['label'] }}</strong>
                                     <span class="text-muted"> — {{ $bridge['description'] }}</span>
-                                </div>
+                                </label>
                                 @if($bridge['enabled'])
                                     <span class="label label-success">Connected ({{ count($bridge['tools']) }} tools)</span>
                                 @else
@@ -242,25 +258,91 @@
                     </div>
                 @endif
 
-                <div class="checkbox">
-                    <label>
-                        <input type="checkbox" name="device_tab" value="1"
-                               @checked(old('device_tab', $settings['device_tab'] ?? true))>
-                        Show native <strong>AI</strong> tab on every Device page (with 1-click Cross-Plugin Triage &amp; Oxidized Security Audit)
-                    </label>
+                <div class="row">
+                    <div class="col-md-6">
+                        <div class="checkbox">
+                            <label><input type="checkbox" name="device_tab" value="1" @checked(old('device_tab', $settings['device_tab'] ?? true))> Show native <strong>AI</strong> tab on every Device page</label>
+                        </div>
+                        <div class="checkbox">
+                            <label><input type="checkbox" name="navbar_button" value="1" @checked(old('navbar_button', $settings['navbar_button']))> Show top-bar <strong>AI</strong> icon &amp; slide-over drawer next to <strong>Alerts</strong></label>
+                        </div>
+                        <div class="checkbox">
+                            <label><input type="checkbox" name="enable_streaming" value="1" @checked(old('enable_streaming', $settings['enable_streaming'] ?? true))> Enable live SSE step-by-step progress streaming</label>
+                        </div>
+                    </div>
+                    <div class="col-md-6">
+                        <div class="checkbox">
+                            <label><input type="checkbox" name="enable_clickable_links" value="1" @checked(old('enable_clickable_links', $settings['enable_clickable_links'] ?? true))> Auto-link hostnames &amp; <code>device_id</code> to LibreNMS Device pages</label>
+                        </div>
+                        <div class="checkbox">
+                            <label><input type="checkbox" name="enable_export" value="1" @checked(old('enable_export', $settings['enable_export'] ?? true))> Enable Copy Answer, PDF/Markdown Export &amp; Findings Report</label>
+                        </div>
+                        <div class="checkbox">
+                            <label><input type="checkbox" name="enable_slash_runbooks" value="1" @checked(old('enable_slash_runbooks', $settings['enable_slash_runbooks'] ?? true))> Enable <code>/</code> Slash-Command NOC Runbooks</label>
+                        </div>
+                    </div>
                 </div>
 
-                <div class="checkbox">
-                    <label>
-                        <input type="checkbox" name="navbar_button" value="1"
-                               @checked(old('navbar_button', $settings['navbar_button']))>
-                        Show top-bar <strong>AI</strong> icon &amp; slide-over drawer next to <strong>Alerts</strong>
-                    </label>
+                <hr style="margin: 12px 0;">
+
+                <div class="row">
+                    <div class="col-md-4">
+                        <div class="form-group">
+                            <label for="allowed_access">Who Can Use LibreNMS AI</label>
+                            <select class="form-control" id="allowed_access" name="allowed_access">
+                                <option value="all" @selected(old('allowed_access', $settings['allowed_access'] ?? 'all') === 'all')>All logged-in LibreNMS users</option>
+                                <option value="global_read" @selected(old('allowed_access', $settings['allowed_access'] ?? 'all') === 'global_read')>Admins &amp; Global-Read users only</option>
+                                <option value="admin" @selected(old('allowed_access', $settings['allowed_access'] ?? 'all') === 'admin')>Administrators only</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div class="col-md-4">
+                        <div class="form-group">
+                            <label for="history_max_conversations">Max Saved Chats per User</label>
+                            <input type="number" class="form-control" id="history_max_conversations" name="history_max_conversations"
+                                   min="5" max="100" value="{{ old('history_max_conversations', $settings['history_max_conversations'] ?? 30) }}">
+                        </div>
+                    </div>
+                    <div class="col-md-4">
+                        <div class="form-group">
+                            <label for="history_retention_days">Auto-Prune Unpinned Chats (days, 0 = never)</label>
+                            <input type="number" class="form-control" id="history_retention_days" name="history_retention_days"
+                                   min="0" max="365" value="{{ old('history_retention_days', $settings['history_retention_days'] ?? 0) }}">
+                        </div>
+                    </div>
+                </div>
+
+                <div class="row">
+                    <div class="col-md-4">
+                        <div class="checkbox" style="margin-top: 6px;">
+                            <label><input type="checkbox" name="enable_history" value="1" @checked(old('enable_history', $settings['enable_history'] ?? true))> Enable private per-user Chat History</label>
+                        </div>
+                    </div>
+                    <div class="col-md-5">
+                        <div class="form-group">
+                            <label for="report_header_title">PDF / Markdown Report Title</label>
+                            <input type="text" class="form-control input-sm" id="report_header_title" name="report_header_title"
+                                   value="{{ old('report_header_title', $settings['report_header_title'] ?? 'LibreNMS AI — Investigation Report') }}">
+                        </div>
+                    </div>
+                    <div class="col-md-3" style="padding-top: 24px;">
+                        <label style="font-weight:normal;">
+                            <input type="checkbox" name="report_include_tools" value="1" @checked(old('report_include_tools', $settings['report_include_tools'] ?? true))>
+                            Include tools in reports
+                        </label>
+                    </div>
+                </div>
+
+                <div class="form-group" style="margin-top: 8px;">
+                    <label for="knowledge_rules">Organization Network Knowledge &amp; Data Filtering Rules</label>
+                    <textarea class="form-control" id="knowledge_rules" name="knowledge_rules" rows="4"
+                              placeholder="Examples:&#10;- Alcatel switches at Bocsig log to Graylog only (skip LibreNMS syslog).&#10;- Ignore port-down alerts on access ports unless description contains UPLINK.&#10;- Always include Oxidized last-backup status when auditing core routers.">{{ old('knowledge_rules', $settings['knowledge_rules'] ?? '') }}</textarea>
+                    <p class="help-block">Automatically injected into every AI query so the AI filters noise and follows your NOC's exact conventions.</p>
                 </div>
 
                 <div class="form-group" style="margin-top: 10px;">
-                    <label for="system_prompt">System Prompt</label>
-                    <textarea class="form-control" id="system_prompt" name="system_prompt" rows="6">{{ old('system_prompt', $settings['system_prompt']) }}</textarea>
+                    <label for="system_prompt">Base System Prompt</label>
+                    <textarea class="form-control" id="system_prompt" name="system_prompt" rows="5">{{ old('system_prompt', $settings['system_prompt']) }}</textarea>
                 </div>
             </div>
         </div>

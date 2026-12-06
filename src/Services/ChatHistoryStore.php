@@ -220,11 +220,24 @@ final class ChatHistoryStore
             $conv['messages'] = array_slice($conv['messages'], -self::MAX_MESSAGES_PER_CONVERSATION);
         }
 
-        // Put updated conversation at the top and enforce max conversation count
+        // Put updated conversation at the top and enforce max conversation count & retention
         $convs = array_values($convs);
         array_unshift($convs, $conv);
-        if (count($convs) > self::MAX_CONVERSATIONS) {
-            $convs = array_slice($convs, 0, self::MAX_CONVERSATIONS);
+        $maxConvs = max(5, min(100, (int) SettingsStore::get('history_max_conversations', self::MAX_CONVERSATIONS)));
+        $retentionDays = max(0, (int) SettingsStore::get('history_retention_days', 0));
+        if ($retentionDays > 0) {
+            $cutoff = time() - ($retentionDays * 86400);
+            $convs = array_values(array_filter($convs, static function (array $c) use ($cutoff): bool {
+                if (! empty($c['pinned'])) {
+                    return true;
+                }
+                $ts = strtotime((string) ($c['updated_at'] ?? ''));
+
+                return $ts === false || $ts >= $cutoff;
+            }));
+        }
+        if (count($convs) > $maxConvs) {
+            $convs = array_slice($convs, 0, $maxConvs);
         }
 
         $this->writeUserFile($userId, $convs);

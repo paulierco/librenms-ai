@@ -59,6 +59,7 @@ final class AiAgentService
 
     /**
      * @param array<string, McpClient> $extraMcpClients Map of server slug => McpClient
+     * @param array<string, mixed> $userPrefs Per-user preferences (response_style, personal_rules)
      */
     public function __construct(
         private readonly McpClient $mcp,
@@ -69,12 +70,17 @@ final class AiAgentService
         private readonly string $systemPrompt = SettingsStore::DEFAULT_SYSTEM_PROMPT,
         private readonly ?PluginBridgeManager $pluginBridge = null,
         private readonly array $extraMcpClients = [],
+        private readonly string $knowledgeRules = '',
+        private readonly array $userPrefs = [],
     ) {
     }
 
-    public static function fromSettings(mixed $user = null, ?string $modelProfileId = null): self
+    public static function fromSettings(mixed $user = null, ?string $modelProfileId = null, array $userPrefs = []): self
     {
-        $cfg = SettingsStore::resolveLlmConfig($modelProfileId);
+        $effectiveProfile = ($modelProfileId !== null && $modelProfileId !== '')
+            ? $modelProfileId
+            : (string) ($userPrefs['default_model_profile'] ?? 'default');
+        $cfg = SettingsStore::resolveLlmConfig($effectiveProfile);
         $bridge = ! empty($cfg['enable_plugin_bridges']) ? new PluginBridgeManager($user) : null;
 
         $extraClients = [];
@@ -99,6 +105,8 @@ final class AiAgentService
             systemPrompt: (string) ($cfg['system_prompt'] ?? SettingsStore::DEFAULT_SYSTEM_PROMPT),
             pluginBridge: $bridge,
             extraMcpClients: $extraClients,
+            knowledgeRules: trim((string) ($cfg['knowledge_rules'] ?? '')),
+            userPrefs: $userPrefs,
         );
     }
 
@@ -417,6 +425,22 @@ final class AiAgentService
             if ($enabledLabels !== []) {
                 $prompt .= "\n\nInstalled LibreNMS Plugin Bridges (live read-only tools available): ".implode(', ', $enabledLabels).'. Use these plugin_* tools whenever the user asks about logs, source of truth, flows, or automation.';
             }
+        }
+
+        if ($this->knowledgeRules !== '') {
+            $prompt .= "\n\nOrganization Network Knowledge & Data Filtering Rules (always apply these):\n".$this->knowledgeRules;
+        }
+
+        $style = (string) ($this->userPrefs['response_style'] ?? UserPreferencesStore::STYLE_BALANCED);
+        if ($style === UserPreferencesStore::STYLE_CONCISE) {
+            $prompt .= "\n\nUser Response Style Preference: Be extra concise, bullet-driven, and NOC-focused. Lead with the answer and key metrics.";
+        } elseif ($style === UserPreferencesStore::STYLE_DETAILED) {
+            $prompt .= "\n\nUser Response Style Preference: Provide thorough technical explanations, step-by-step reasoning, and concrete CLI diagnostic commands.";
+        }
+
+        $personalRules = trim((string) ($this->userPrefs['personal_rules'] ?? ''));
+        if ($personalRules !== '') {
+            $prompt .= "\n\nUser Personal Notes & Filtering Preferences:\n".$personalRules;
         }
 
         return $prompt;

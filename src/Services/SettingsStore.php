@@ -61,6 +61,8 @@ PROMPT;
             'llm_base_url' => rtrim((string) self::cfg($cfgKey.'.llm_base_url', 'https://api.openai.com/v1'), '/'),
             'llm_api_key' => trim((string) self::cfg($cfgKey.'.llm_api_key', '')),
             'llm_model' => trim((string) self::cfg($cfgKey.'.llm_model', 'gpt-4o-mini')),
+            'llm_temperature' => self::clampFloat((float) self::cfg($cfgKey.'.llm_temperature', 0.2), 0.0, 1.0),
+            'llm_max_tokens' => self::clampInt((int) self::cfg($cfgKey.'.llm_max_tokens', 4096), 512, 16384),
             'llm_verify_ssl' => (bool) self::cfg($cfgKey.'.llm_verify_ssl', true),
             'llm_timeout' => self::clampInt((int) self::cfg($cfgKey.'.llm_timeout', 90), 10, 300),
             'has_db_llm_key' => false,
@@ -69,9 +71,21 @@ PROMPT;
             'max_tool_chars' => self::clampInt((int) self::cfg($cfgKey.'.max_tool_chars', 14000), 2000, 40000),
             'tool_filter_mode' => self::normalizeFilterMode((string) self::cfg($cfgKey.'.tool_filter_mode', self::FILTER_SMART)),
             'enable_plugin_bridges' => (bool) self::cfg($cfgKey.'.enable_plugin_bridges', true),
+            'enabled_bridges' => ['graylog' => true, 'nautobot' => true, 'akvorado-flow' => true, 'semaphore' => true],
+            'enable_streaming' => (bool) self::cfg($cfgKey.'.enable_streaming', true),
+            'enable_clickable_links' => (bool) self::cfg($cfgKey.'.enable_clickable_links', true),
+            'enable_export' => (bool) self::cfg($cfgKey.'.enable_export', true),
+            'enable_slash_runbooks' => (bool) self::cfg($cfgKey.'.enable_slash_runbooks', true),
+            'enable_history' => (bool) self::cfg($cfgKey.'.enable_history', true),
+            'history_max_conversations' => self::clampInt((int) self::cfg($cfgKey.'.history_max_conversations', 30), 5, 100),
+            'history_retention_days' => self::clampInt((int) self::cfg($cfgKey.'.history_retention_days', 0), 0, 365),
+            'allowed_access' => self::normalizeAccess((string) self::cfg($cfgKey.'.allowed_access', 'all')),
+            'report_header_title' => trim((string) self::cfg($cfgKey.'.report_header_title', 'LibreNMS AI — Investigation Report')) ?: 'LibreNMS AI — Investigation Report',
+            'report_include_tools' => (bool) self::cfg($cfgKey.'.report_include_tools', true),
             'device_tab' => (bool) self::cfg($cfgKey.'.device_tab', true),
             'navbar_button' => (bool) self::cfg($cfgKey.'.navbar_button', true),
             'system_prompt' => trim((string) self::cfg($cfgKey.'.system_prompt', '')) ?: self::DEFAULT_SYSTEM_PROMPT,
+            'knowledge_rules' => trim((string) self::cfg($cfgKey.'.knowledge_rules', '')),
             'model_profiles' => [],
             'extra_mcp_servers' => [],
             'custom_runbooks' => [],
@@ -115,6 +129,12 @@ PROMPT;
         if (isset($stored['llm_model']) && is_string($stored['llm_model'])) {
             $defaults['llm_model'] = trim($stored['llm_model']);
         }
+        if (isset($stored['llm_temperature']) && is_numeric($stored['llm_temperature'])) {
+            $defaults['llm_temperature'] = self::clampFloat((float) $stored['llm_temperature'], 0.0, 1.0);
+        }
+        if (isset($stored['llm_max_tokens']) && is_numeric($stored['llm_max_tokens'])) {
+            $defaults['llm_max_tokens'] = self::clampInt((int) $stored['llm_max_tokens'], 512, 16384);
+        }
         if (array_key_exists('llm_verify_ssl', $stored)) {
             $defaults['llm_verify_ssl'] = (bool) $stored['llm_verify_ssl'];
         }
@@ -134,14 +154,35 @@ PROMPT;
         if (array_key_exists('enable_plugin_bridges', $stored)) {
             $defaults['enable_plugin_bridges'] = (bool) $stored['enable_plugin_bridges'];
         }
-        if (array_key_exists('device_tab', $stored)) {
-            $defaults['device_tab'] = (bool) $stored['device_tab'];
+        if (isset($stored['enabled_bridges']) && is_array($stored['enabled_bridges'])) {
+            foreach (['graylog', 'nautobot', 'akvorado-flow', 'semaphore'] as $bKey) {
+                if (array_key_exists($bKey, $stored['enabled_bridges'])) {
+                    $defaults['enabled_bridges'][$bKey] = (bool) $stored['enabled_bridges'][$bKey];
+                }
+            }
         }
-        if (array_key_exists('navbar_button', $stored)) {
-            $defaults['navbar_button'] = (bool) $stored['navbar_button'];
+        foreach (['enable_streaming', 'enable_clickable_links', 'enable_export', 'enable_slash_runbooks', 'enable_history', 'report_include_tools', 'device_tab', 'navbar_button'] as $bk) {
+            if (array_key_exists($bk, $stored)) {
+                $defaults[$bk] = (bool) $stored[$bk];
+            }
+        }
+        if (isset($stored['history_max_conversations']) && is_numeric($stored['history_max_conversations'])) {
+            $defaults['history_max_conversations'] = self::clampInt((int) $stored['history_max_conversations'], 5, 100);
+        }
+        if (isset($stored['history_retention_days']) && is_numeric($stored['history_retention_days'])) {
+            $defaults['history_retention_days'] = self::clampInt((int) $stored['history_retention_days'], 0, 365);
+        }
+        if (isset($stored['allowed_access']) && is_string($stored['allowed_access'])) {
+            $defaults['allowed_access'] = self::normalizeAccess($stored['allowed_access']);
+        }
+        if (isset($stored['report_header_title']) && is_string($stored['report_header_title']) && trim($stored['report_header_title']) !== '') {
+            $defaults['report_header_title'] = trim($stored['report_header_title']);
         }
         if (isset($stored['system_prompt']) && is_string($stored['system_prompt']) && trim($stored['system_prompt']) !== '') {
             $defaults['system_prompt'] = trim($stored['system_prompt']);
+        }
+        if (isset($stored['knowledge_rules']) && is_string($stored['knowledge_rules'])) {
+            $defaults['knowledge_rules'] = trim($stored['knowledge_rules']);
         }
         if (isset($stored['model_profiles']) && is_array($stored['model_profiles'])) {
             $defaults['model_profiles'] = self::hydrateModelProfiles($stored['model_profiles']);
@@ -194,6 +235,8 @@ PROMPT;
             $next['llm_provider'] = self::normalizeProvider((string) ($input['llm_provider'] ?? self::PROVIDER_OPENAI_COMPAT));
             $next['llm_base_url'] = rtrim(trim((string) ($input['llm_base_url'] ?? '')), '/');
             $next['llm_model'] = trim((string) ($input['llm_model'] ?? ''));
+            $next['llm_temperature'] = self::clampFloat((float) ($input['llm_temperature'] ?? 0.2), 0.0, 1.0);
+            $next['llm_max_tokens'] = self::clampInt((int) ($input['llm_max_tokens'] ?? 4096), 512, 16384);
             $next['llm_verify_ssl'] = ! empty($input['llm_verify_ssl']);
             $next['llm_timeout'] = self::clampInt((int) ($input['llm_timeout'] ?? 90), 10, 300);
 
@@ -207,9 +250,28 @@ PROMPT;
             $next['max_tool_chars'] = self::clampInt((int) ($input['max_tool_chars'] ?? 14000), 2000, 40000);
             $next['tool_filter_mode'] = self::normalizeFilterMode((string) ($input['tool_filter_mode'] ?? self::FILTER_SMART));
             $next['enable_plugin_bridges'] = ! empty($input['enable_plugin_bridges']);
+            if (isset($input['enabled_bridges']) && is_array($input['enabled_bridges'])) {
+                $next['enabled_bridges'] = [
+                    'graylog' => ! empty($input['enabled_bridges']['graylog']),
+                    'nautobot' => ! empty($input['enabled_bridges']['nautobot']),
+                    'akvorado-flow' => ! empty($input['enabled_bridges']['akvorado-flow']),
+                    'semaphore' => ! empty($input['enabled_bridges']['semaphore']),
+                ];
+            }
+            $next['enable_streaming'] = ! empty($input['enable_streaming']);
+            $next['enable_clickable_links'] = ! empty($input['enable_clickable_links']);
+            $next['enable_export'] = ! empty($input['enable_export']);
+            $next['enable_slash_runbooks'] = ! empty($input['enable_slash_runbooks']);
+            $next['enable_history'] = ! empty($input['enable_history']);
+            $next['history_max_conversations'] = self::clampInt((int) ($input['history_max_conversations'] ?? 30), 5, 100);
+            $next['history_retention_days'] = self::clampInt((int) ($input['history_retention_days'] ?? 0), 0, 365);
+            $next['allowed_access'] = self::normalizeAccess((string) ($input['allowed_access'] ?? 'all'));
+            $next['report_header_title'] = trim((string) ($input['report_header_title'] ?? '')) ?: 'LibreNMS AI — Investigation Report';
+            $next['report_include_tools'] = ! empty($input['report_include_tools']);
             $next['device_tab'] = ! empty($input['device_tab']);
             $next['navbar_button'] = ! empty($input['navbar_button']);
             $next['system_prompt'] = trim((string) ($input['system_prompt'] ?? ''));
+            $next['knowledge_rules'] = substr(trim((string) ($input['knowledge_rules'] ?? '')), 0, 8000);
 
             if (array_key_exists('model_profiles', $input) && is_array($input['model_profiles'])) {
                 $next['model_profiles'] = self::prepareModelProfilesForStorage(
@@ -256,6 +318,46 @@ PROMPT;
         return strtolower(trim($mode)) === self::FILTER_ALL
             ? self::FILTER_ALL
             : self::FILTER_SMART;
+    }
+
+    public static function normalizeAccess(string $access): string
+    {
+        return match (strtolower(trim($access))) {
+            'admin' => 'admin',
+            'global_read' => 'global_read',
+            default => 'all',
+        };
+    }
+
+    public static function canUserUseAi(mixed $user): bool
+    {
+        if ($user === null) {
+            return false;
+        }
+        $mode = (string) self::get('allowed_access', 'all');
+        if ($mode === 'all') {
+            return true;
+        }
+        if (self::isAdminUser($user)) {
+            return true;
+        }
+        if ($mode === 'global_read') {
+            if (method_exists($user, 'hasRole') && $user->hasRole('global-read')) {
+                return true;
+            }
+            if (method_exists($user, 'hasGlobalRead') && $user->hasGlobalRead()) {
+                return true;
+            }
+
+            return (int) ($user->level ?? 0) >= 5;
+        }
+
+        return false;
+    }
+
+    private static function clampFloat(float $value, float $min, float $max): float
+    {
+        return round(max($min, min($max, $value)), 2);
     }
 
     public static function isConfigured(): bool

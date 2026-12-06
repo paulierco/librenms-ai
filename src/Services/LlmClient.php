@@ -21,6 +21,8 @@ final class LlmClient
         private readonly string $model,
         private readonly bool $verifySsl = true,
         private readonly int $timeout = 90,
+        private readonly float $temperature = 0.2,
+        private readonly int $maxTokens = 4096,
     ) {
     }
 
@@ -35,6 +37,8 @@ final class LlmClient
             model: trim((string) ($cfg['llm_model'] ?? '')),
             verifySsl: (bool) ($cfg['llm_verify_ssl'] ?? true),
             timeout: max(10, min(300, (int) ($cfg['llm_timeout'] ?? 90))),
+            temperature: max(0.0, min(1.0, (float) ($cfg['llm_temperature'] ?? 0.2))),
+            maxTokens: max(512, min(16384, (int) ($cfg['llm_max_tokens'] ?? 4096))),
         );
     }
 
@@ -278,7 +282,8 @@ final class LlmClient
         $payload = [
             'model' => $this->model,
             'messages' => $apiMessages,
-            'temperature' => 0.2,
+            'temperature' => $this->temperature,
+            'max_tokens' => $this->maxTokens,
         ];
 
         if ($mcpTools !== []) {
@@ -388,7 +393,8 @@ final class LlmClient
 
         $payload = [
             'model' => $this->model,
-            'max_tokens' => 4096,
+            'max_tokens' => $this->maxTokens,
+            'temperature' => $this->temperature,
             'messages' => $apiMessages,
         ];
         if ($systemPrompt !== '') {
@@ -497,7 +503,10 @@ final class LlmClient
 
         $payload = [
             'contents' => $contents,
-            'generationConfig' => ['temperature' => 0.2],
+            'generationConfig' => [
+                'temperature' => $this->temperature,
+                'maxOutputTokens' => $this->maxTokens,
+            ],
         ];
         if ($systemPrompt !== '') {
             $payload['systemInstruction'] = ['parts' => [['text' => $systemPrompt]]];

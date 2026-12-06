@@ -20,18 +20,23 @@
             </h3>
         </div>
         <div class="col-md-6 text-right">
-            <button type="button" id="ai-report-btn" class="btn btn-success btn-sm" title="Generate a structured NOC Findings Report from this chat" @if(!$isConfigured) disabled @endif>
-                <i class="fa fa-file-text-o"></i> Findings Report
-            </button>
-            <div class="btn-group">
-                <button type="button" class="btn btn-default btn-sm dropdown-toggle" data-toggle="dropdown" aria-haspopup="true" aria-expanded="false">
-                    <i class="fa fa-download"></i> Export <span class="caret"></span>
+            @if(!empty($features['export'] ?? true))
+                <button type="button" id="ai-report-btn" class="btn btn-success btn-sm" title="Generate a structured NOC Findings Report from this chat" @if(!$isConfigured) disabled @endif>
+                    <i class="fa fa-file-text-o"></i> Findings Report
                 </button>
-                <ul class="dropdown-menu dropdown-menu-right">
-                    <li><a href="#" id="ai-export-pdf-btn"><i class="fa fa-file-pdf-o fa-fw"></i> Export Chat as PDF / Print</a></li>
-                    <li><a href="#" id="ai-export-btn"><i class="fa fa-file-code-o fa-fw"></i> Export Chat as Markdown (.md)</a></li>
-                </ul>
-            </div>
+                <div class="btn-group">
+                    <button type="button" class="btn btn-default btn-sm dropdown-toggle" data-toggle="dropdown" aria-haspopup="true" aria-expanded="false">
+                        <i class="fa fa-download"></i> Export <span class="caret"></span>
+                    </button>
+                    <ul class="dropdown-menu dropdown-menu-right">
+                        <li><a href="#" id="ai-export-pdf-btn"><i class="fa fa-file-pdf-o fa-fw"></i> Export Chat as PDF / Print</a></li>
+                        <li><a href="#" id="ai-export-btn"><i class="fa fa-file-code-o fa-fw"></i> Export Chat as Markdown (.md)</a></li>
+                    </ul>
+                </div>
+            @endif
+            <button type="button" id="ai-prefs-btn" class="btn btn-default btn-sm" data-toggle="modal" data-target="#ai-prefs-modal" title="My Personal AI Preferences">
+                <i class="fa fa-sliders"></i> My Prefs
+            </button>
             <button type="button" id="ai-minimize-btn" class="btn btn-default btn-sm" title="Switch back to slide-over drawer">
                 <i class="fa fa-compress"></i> Drawer ↙
             </button>
@@ -60,6 +65,7 @@
     <div class="row">
         {{-- Left Sidebar: Private Chat History, Active Alerts & Quick Prompts --}}
         <div class="col-md-4 col-lg-3">
+            @if(!empty($features['history'] ?? true))
             <div class="panel panel-default">
                 <div class="panel-heading" style="display:flex;justify-content:space-between;align-items:center;">
                     <strong><i class="fa fa-history"></i> My Chat History</strong>
@@ -74,6 +80,7 @@
                     @endif
                 </div>
             </div>
+            @endif
 
             <div class="panel panel-default">
                 <div class="panel-heading" style="display:flex;justify-content:space-between;align-items:center;">
@@ -165,6 +172,54 @@
     </div>
 </div>
 
+{{-- Per-User Private Preferences Modal --}}
+<div class="modal fade" id="ai-prefs-modal" tabindex="-1" role="dialog" aria-labelledby="aiPrefsTitle">
+    <div class="modal-dialog" role="document">
+        <div class="modal-content">
+            <div class="modal-header">
+                <button type="button" class="close" data-dismiss="modal" aria-label="Close"><span aria-hidden="true">&times;</span></button>
+                <h4 class="modal-title" id="aiPrefsTitle"><i class="fa fa-sliders"></i> My AI Preferences (Private)</h4>
+            </div>
+            <div class="modal-body">
+                <div class="form-group">
+                    <label for="pref-model">Preferred Default Model</label>
+                    <select class="form-control" id="pref-model">
+                        @foreach(($modelChoices ?? []) as $mc)
+                            <option value="{{ $mc['id'] }}" @selected(($userPrefs['default_model_profile'] ?? 'default') === $mc['id'])>{{ $mc['label'] }}</option>
+                        @endforeach
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label for="pref-style">Response Style</label>
+                    <select class="form-control" id="pref-style">
+                        <option value="concise" @selected(($userPrefs['response_style'] ?? 'balanced') === 'concise')>Concise (short NOC bullets &amp; key metrics)</option>
+                        <option value="balanced" @selected(($userPrefs['response_style'] ?? 'balanced') === 'balanced')>Balanced (default)</option>
+                        <option value="detailed" @selected(($userPrefs['response_style'] ?? 'balanced') === 'detailed')>Detailed (deep technical reasoning &amp; CLI commands)</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label for="pref-tools">Show "Tools Used" Trace</label>
+                    <select class="form-control" id="pref-tools">
+                        <option value="collapsed" @selected(($userPrefs['tools_display'] ?? 'collapsed') === 'collapsed')>Collapsed (click to expand)</option>
+                        <option value="expanded" @selected(($userPrefs['tools_display'] ?? 'collapsed') === 'expanded')>Expanded by default</option>
+                        <option value="hidden" @selected(($userPrefs['tools_display'] ?? 'collapsed') === 'hidden')>Hidden</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label for="pref-rules">My Personal Filtering Notes &amp; Hints</label>
+                    <textarea class="form-control" id="pref-rules" rows="4" placeholder="Examples:&#10;- I manage the Bocsig &amp; Timisoara sites.&#10;- Always show VLAN and Oxidized status when I ask about switches.">{{ $userPrefs['personal_rules'] ?? '' }}</textarea>
+                    <p class="help-block">Saved privately for your account only and applied to all your AI chats.</p>
+                </div>
+                <div id="pref-status" style="font-size:12px;"></div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-default" data-dismiss="modal">Close</button>
+                <button type="button" id="pref-save-btn" class="btn btn-primary"><i class="fa fa-save"></i> Save Preferences</button>
+            </div>
+        </div>
+    </div>
+</div>
+
 <style>
 @keyframes lnmsAiPulse {
     0%, 80%, 100% { opacity: 0.25; transform: scale(0.85); }
@@ -234,6 +289,7 @@
     const CHAT_STREAM_URL = @json(route('ai_plugin.chat.stream'));
     const CHAT_URL = @json(route('ai_plugin.chat'));
     const CONVS_URL = @json(route('ai_plugin.conversations.index'));
+    const PREFS_URL = @json(route('ai_plugin.preferences.save'));
     const HOME_URL = @json(url('/'));
     const USER_ID = @json((int) ($userId ?? 0));
     const CSRF = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || @json(csrf_token());
@@ -241,6 +297,8 @@
     const RUNBOOKS = @json($runbooks ?? []);
     const DEVICE_LINK_MAP = @json($deviceLinkMap ?? []);
     const DEVICE_BASE_URL = @json(url('/device/device='));
+    const FEATURES = @json($features ?? []);
+    let USER_PREFS = @json($userPrefs ?? []);
     const INITIAL_CONTEXT = {
         device_id: @json($initialDeviceId),
         alert_id: @json($initialAlertId),
@@ -493,8 +551,9 @@
         card.innerHTML = html;
         wireCopyButtons(card);
 
-        if (tools && tools.length) {
+        if (tools && tools.length && (USER_PREFS.tools_display || 'collapsed') !== 'hidden') {
             const details = document.createElement('details');
+            if ((USER_PREFS.tools_display || 'collapsed') === 'expanded') details.open = true;
             details.style.cssText = 'margin-top:10px;font-size:12px;opacity:0.9;';
             details.innerHTML =
                 '<summary style="cursor:pointer;font-weight:600;"><i class="fa fa-wrench"></i> Tools Used (' + tools.length + ')' + (metaText ? ' · ' + esc(metaText) : '') + '</summary>' +
@@ -521,7 +580,7 @@
             });
         }
 
-        if (role === 'assistant' && rawContent) {
+        if (role === 'assistant' && rawContent && FEATURES.export !== false) {
             const bar = document.createElement('div');
             bar.style.cssText = 'margin-top:10px;padding-top:6px;border-top:1px solid rgba(128,128,128,0.2);display:flex;gap:6px;align-items:center;';
 
@@ -837,15 +896,16 @@
         inputEl.focus();
     });
 
-    exportBtn.addEventListener('click', function (e) {
+    if (exportBtn) exportBtn.addEventListener('click', function (e) {
         e.preventDefault();
         if (!currentMessages.length) return;
-        const lines = ['# LibreNMS AI Investigation', 'Generated: ' + new Date().toISOString(), ''];
+        const rptTitle = FEATURES.report_header_title || 'LibreNMS AI Investigation';
+        const lines = ['# ' + rptTitle, 'Generated: ' + new Date().toISOString(), ''];
         currentMessages.forEach(function (m) {
             lines.push(m.role === 'user' ? '## Question' : '## LibreNMS AI');
             lines.push('');
             lines.push(m.content || '');
-            if (m.tools && m.tools.length) {
+            if (FEATURES.report_include_tools !== false && m.tools && m.tools.length) {
                 lines.push('');
                 lines.push('_Tools checked: ' + m.tools.map(function (t) { return '`' + t.name + '`'; }).join(', ') + '_');
             }
@@ -862,18 +922,60 @@
         URL.revokeObjectURL(url);
     });
 
-    exportPdfBtn.addEventListener('click', function (e) {
+    if (exportPdfBtn) exportPdfBtn.addEventListener('click', function (e) {
         e.preventDefault();
         if (!currentMessages.length) return;
-        openPrintReport('LibreNMS AI — Investigation Report', currentMessages);
+        const rptTitle = FEATURES.report_header_title || 'LibreNMS AI — Investigation Report';
+        const items = currentMessages.map(function (m) {
+            return FEATURES.report_include_tools === false
+                ? Object.assign({}, m, { tools: [] })
+                : m;
+        });
+        openPrintReport(rptTitle, items);
     });
 
-    reportBtn.addEventListener('click', function () {
+    if (reportBtn) reportBtn.addEventListener('click', function () {
         const prompt = currentMessages.length > 0
             ? 'Generate a concise, structured NOC Findings Report summarizing our investigation so far. Use these exact sections: ## Executive Summary, ## Affected Devices & Status (Markdown table), ## Root Cause & Key Findings, ## Evidence Collected (LibreNMS / Graylog / Nautobot / Akvorado / Oxidized), and ## Recommended Next Steps.'
             : 'Generate a current NOC Network Health & Findings Report. Check active alerts, recent outages, Graylog error leaders (if available), and Oxidized backup status. Use these exact sections: ## Executive Summary, ## Active Alerts & Affected Devices (Markdown table), ## Key Findings, and ## Recommended Actions.';
         send(prompt);
     });
+
+    const prefSaveBtn = document.getElementById('pref-save-btn');
+    if (prefSaveBtn) {
+        prefSaveBtn.addEventListener('click', async function () {
+            const st = document.getElementById('pref-status');
+            st.innerHTML = '<i class="fa fa-spinner fa-spin"></i> Saving…';
+            try {
+                const res = await fetch(PREFS_URL, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-CSRF-TOKEN': CSRF },
+                    body: JSON.stringify({
+                        default_model_profile: document.getElementById('pref-model').value,
+                        response_style: document.getElementById('pref-style').value,
+                        tools_display: document.getElementById('pref-tools').value,
+                        personal_rules: document.getElementById('pref-rules').value
+                    })
+                });
+                const data = await res.json();
+                if (res.ok && data.ok) {
+                    USER_PREFS = data.preferences;
+                    if (modelSelectEl && USER_PREFS.default_model_profile) {
+                        modelSelectEl.value = USER_PREFS.default_model_profile;
+                    }
+                    st.innerHTML = '<span class="text-success"><strong>Saved!</strong> Your preferences are active immediately.</span>';
+                } else {
+                    st.innerHTML = '<span class="text-danger">Failed to save preferences.</span>';
+                }
+            } catch (err) {
+                st.innerHTML = '<span class="text-danger">Error: ' + esc(err.message) + '</span>';
+            }
+        });
+    }
+
+    if (modelSelectEl && USER_PREFS.default_model_profile) {
+        modelSelectEl.value = USER_PREFS.default_model_profile;
+    }
 
     minimizeBtn.addEventListener('click', function () {
         let target = HOME_URL;

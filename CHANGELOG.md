@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.6.0
+
+- **Per-User Private AI Preferences (`UserPreferencesStore` + `My Prefs` modal):** Every user can customize their own default model, response style (`Concise` / `Balanced` / `Detailed`), "Tools Used" display (`Collapsed` / `Expanded` / `Hidden`), and private **Personal Filtering Notes & Hints** (never shared between users).
+- **Granular Admin Controls (`/plugin/ai/settings`):**
+  - LLM tuning: **Temperature** (`0.0–1.0`) and **Max Output Tokens** (`512–16384`).
+  - Individual per-plugin bridge checkboxes (**Graylog**, **Nautobot**, **Akvorado Flow**, **Semaphore**).
+  - Feature toggles: Live SSE streaming, clickable LibreNMS device links, Copy/PDF/Markdown export, slash runbooks, private chat history + max saved chats + auto-prune retention days (preserving pinned chats).
+  - **RBAC Access Control:** Restrict AI access to All logged-in users, Admins & Global-Read, or Admins only.
+  - **Custom Report Branding:** Configurable PDF/Markdown report header title and toggle for including tool evidence.
+  - **Organization Network Knowledge & Data Filtering Rules:** Admin-managed filtering rules automatically injected into every AI query.
+
 ## 0.5.0
 
 - **Clickable LibreNMS Deep Links:** Auto-links `device_id=X` and authorized hostnames inside AI answers straight to `/device/device=X`.

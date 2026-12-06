@@ -14,7 +14,7 @@ final class AiMenu extends \App\Plugins\Hooks\MenuEntryHook
 
     public function authorize(User $user): bool
     {
-        return AiServiceProvider::isEnabled() && auth()->user() !== null;
+        return AiServiceProvider::isEnabled() && SettingsStore::canUserUseAi($user);
     }
 
     public function data(): array

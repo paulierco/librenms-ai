@@ -18,6 +18,7 @@ final class AiTab implements DeviceTab
     {
         return AiServiceProvider::isEnabled()
             && (bool) SettingsStore::get('device_tab', true)
+            && SettingsStore::canUserUseAi(auth()->user())
             && Gate::allows('view', $device);
     }
 

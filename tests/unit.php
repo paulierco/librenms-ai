@@ -8,6 +8,7 @@ require_once __DIR__.'/../src/Services/LlmClient.php';
 require_once __DIR__.'/../src/Services/AiAgentService.php';
 require_once __DIR__.'/../src/Services/ChatHistoryStore.php';
 require_once __DIR__.'/../src/Services/PluginBridgeManager.php';
+require_once __DIR__.'/../src/Services/UserPreferencesStore.php';
 
 use LibreNMS\Plugins\Ai\Services\AiAgentService;
 use LibreNMS\Plugins\Ai\Services\ChatHistoryStore;
@@ -15,6 +16,7 @@ use LibreNMS\Plugins\Ai\Services\LlmClient;
 use LibreNMS\Plugins\Ai\Services\McpClient;
 use LibreNMS\Plugins\Ai\Services\PluginBridgeManager;
 use LibreNMS\Plugins\Ai\Services\SettingsStore;
+use LibreNMS\Plugins\Ai\Services\UserPreferencesStore;
 
 // 1. SettingsStore normalization
 assert(SettingsStore::normalizeProvider('anthropic') === SettingsStore::PROVIDER_ANTHROPIC);
@@ -112,5 +114,28 @@ assert(isset($disc['bridges']['graylog'], $disc['bridges']['nautobot'], $disc['b
 $bridgeTools = $bridgeMgr->listTools();
 assert(count($bridgeTools) >= 1 && ($bridgeTools[0]['name'] ?? '') === 'plugin_list_installed');
 echo "PASS PluginBridgeManager discovery and routing\n";
+
+// 8. UserPreferencesStore per-user isolation & access normalization
+assert(SettingsStore::normalizeAccess('admin') === 'admin');
+assert(SettingsStore::normalizeAccess('global_read') === 'global_read');
+assert(SettingsStore::normalizeAccess('other') === 'all');
+$prefDir = sys_get_temp_dir().'/lnms-ai-prefs-'.bin2hex(random_bytes(4));
+$prefStore = new UserPreferencesStore($prefDir);
+$prefStore->saveForUser(101, [
+    'default_model_profile' => 'p_fast',
+    'response_style' => 'concise',
+    'tools_display' => 'expanded',
+    'personal_rules' => 'Focus on Bocsig switches',
+]);
+$p1 = $prefStore->getForUser(101);
+$p2 = $prefStore->getForUser(202);
+assert($p1['response_style'] === 'concise');
+assert($p1['tools_display'] === 'expanded');
+assert($p1['personal_rules'] === 'Focus on Bocsig switches');
+assert($p2['response_style'] === 'balanced');
+assert($p2['personal_rules'] === '');
+@array_map('unlink', glob($prefDir.'/*') ?: []);
+@rmdir($prefDir);
+echo "PASS UserPreferencesStore per-user isolation\n";
 
 echo "All unit tests passed.\n";

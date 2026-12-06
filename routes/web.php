@@ -38,6 +38,13 @@ Route::middleware(['web', 'auth'])->prefix('plugin/ai')->name('ai_plugin.')->gro
         ->where('conversationId', 'c_[a-f0-9]{8,32}')
         ->name('conversations.delete');
 
+    // Per-user private preferences
+    Route::get('/preferences', [AiChatController::class, 'getPreferences'])
+        ->name('preferences.get');
+
+    Route::post('/preferences', [AiChatController::class, 'savePreferences'])
+        ->name('preferences.save');
+
     // Admin Settings UI
     Route::get('/settings', [AiSettingsController::class, 'show'])
         ->name('settings');
