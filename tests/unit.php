@@ -13,8 +13,10 @@ require_once __DIR__.'/../src/Services/TokenUsageStore.php';
 require_once __DIR__.'/../src/Services/KnowledgeStore.php';
 require_once __DIR__.'/../src/Services/SelfDiagnosticsService.php';
 require_once __DIR__.'/../src/Services/WriteActionManager.php';
+require_once __DIR__.'/../src/Services/AttachmentStore.php';
 
 use LibreNMS\Plugins\Ai\Services\AiAgentService;
+use LibreNMS\Plugins\Ai\Services\AttachmentStore;
 use LibreNMS\Plugins\Ai\Services\ChatHistoryStore;
 use LibreNMS\Plugins\Ai\Services\KnowledgeStore;
 use LibreNMS\Plugins\Ai\Services\LlmClient;
@@ -228,5 +230,25 @@ assert($actMgr->consume(10, $queued['id']) === null); // One-time consumption
 @array_map('unlink', glob($actDir.'/*') ?: []);
 @rmdir($actDir);
 echo "PASS WriteActionManager policy filtering and approval queue isolation\n";
+
+// 13. AttachmentStore upload, chunking, relevance retrieval & per-user isolation
+$attDir = sys_get_temp_dir().'/lnms-ai-att-'.bin2hex(random_bytes(4));
+$attStore = new AttachmentStore($attDir);
+$sampleFile = tempnam(sys_get_temp_dir(), 'manual-');
+file_put_contents($sampleFile, "Chapter 1: Overview of OS6860.\n".str_repeat("General info. ", 180)."\nChapter 2: Optical DOM Diagnostics\nUse command: show interfaces ddm to inspect SFP Rx power in dBm.\n");
+$meta = $attStore->storeFile(10, $sampleFile, 'OS6860-Guide.txt');
+@unlink($sampleFile);
+assert($meta['kind'] === 'text' && $meta['chunk_count'] >= 2);
+$ctx1 = $attStore->buildContextForQuery(10, [$meta['id']], 'How to check SFP optical Rx power?');
+$ctx2 = $attStore->buildContextForQuery(20, [$meta['id']], 'How to check SFP optical Rx power?');
+assert(str_contains($ctx1, 'show interfaces ddm'));
+assert($ctx2 === ''); // User 20 cannot access User 10's attachments
+assert($attStore->deleteForUser(20, $meta['id']) === false);
+assert($attStore->deleteForUser(10, $meta['id']) === true);
+assert($attStore->listForUser(10) === []);
+@array_map('unlink', glob($attDir.'/user_10/*') ?: []);
+@rmdir($attDir.'/user_10');
+@rmdir($attDir);
+echo "PASS AttachmentStore chunking, retrieval, and per-user isolation\n";
 
 echo "All unit tests passed.\n";

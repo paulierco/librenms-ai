@@ -60,6 +60,17 @@ Route::middleware(['web', 'auth'])->prefix('plugin/ai')->name('ai_plugin.')->gro
         ->where('patternId', 'p_[a-f0-9]{8,24}')
         ->name('knowledge.pattern.delete');
 
+    // Private per-user file & PDF manual attachments
+    Route::get('/attachments', [AiChatController::class, 'listAttachments'])
+        ->name('attachments.index');
+
+    Route::post('/attachments', [AiChatController::class, 'uploadAttachment'])
+        ->name('attachments.upload');
+
+    Route::delete('/attachments/{attachmentId}', [AiChatController::class, 'deleteAttachment'])
+        ->where('attachmentId', 'att_[a-f0-9]{16}')
+        ->name('attachments.delete');
+
     // Human-in-the-Loop write action approval endpoints (admin-only, read_write mode)
     Route::post('/actions/{actionId}/approve', [AiChatController::class, 'approveAction'])
         ->where('actionId', 'act_[a-f0-9]{16}')

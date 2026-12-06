@@ -531,6 +531,10 @@ final class AiAgentService
             }
         }
 
+        if (! empty($pageContext['attachment_context']) && is_string($pageContext['attachment_context'])) {
+            $prompt .= "\n\nUser-Attached Reference Documents / Manuals (cite these when answering):\n".$pageContext['attachment_context'];
+        }
+
         if ($this->canWrite) {
             $prompt .= $this->requireWriteConfirmation
                 ? "\n\nAccess Mode: READ-WRITE (Human-in-the-Loop Guarded). When the administrator explicitly asks to perform a write action (e.g. acknowledge an alert, schedule maintenance, update a device/port), you may invoke the corresponding write tool — it will be queued for the administrator to click Approve before executing."

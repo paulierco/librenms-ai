@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.1.0
+
+- **File & PDF Manual Attachments (`AttachmentStore`):**
+  - Upload vendor **PDF manuals (`.pdf`)**, configs/logs (`.txt`, `.log`, `.cfg`, `.conf`, `.md`, `.csv`, `.json`, `.yaml`, `.xml`), and images (`.png`, `.jpg`, `.webp`) up to 15 MB via the `📎` paperclip button or the **My Manuals & Files** sidebar library on `/plugin/ai`.
+  - Extracts PDF text via `pdftotext` (with a built-in pure-PHP FlateDecode PDF fallback), splits large manuals into searchable chunks, and automatically injects the most relevant excerpts for each question.
+  - Strictly private per LibreNMS `user_id` (`storage/app/librenms-ai/attachments/user_{id}/`) with click-to-attach/detach chips and 1-click delete.
+
 ## 1.0.0
 
 - **Configurable Read-Only / Read-Write Access Mode (`WriteActionManager`):**

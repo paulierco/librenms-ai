@@ -125,6 +125,18 @@
             </div>
 
             <div class="panel panel-default">
+                <div class="panel-heading" style="display:flex;justify-content:space-between;align-items:center;">
+                    <strong><i class="fa fa-paperclip"></i> My Manuals &amp; Files</strong>
+                    <button type="button" id="ai-sidebar-upload-btn" class="btn btn-default btn-xs" title="Upload PDF manual, config, or log"><i class="fa fa-upload"></i> Upload</button>
+                </div>
+                <div id="ai-docs-list" class="panel-body" style="padding: 6px; max-height: 170px; overflow-y: auto; font-size: 12px;">
+                    @if(count($attachments ?? []) === 0)
+                        <p class="text-muted" style="margin: 6px;">Upload vendor PDF manuals, configs, or logs to reference during troubleshooting.</p>
+                    @endif
+                </div>
+            </div>
+
+            <div class="panel panel-default">
                 <div class="panel-heading">
                     <strong><i class="fa fa-bolt"></i> Quick Prompts</strong>
                 </div>
@@ -154,7 +166,12 @@
                 <div id="ai-chat-messages" style="flex:1; min-height:0; overflow-y:auto; padding:16px; display:flex; flex-direction:column; gap:12px;"></div>
                 <div class="panel-footer" style="flex-shrink:0;position:relative;">
                     <div id="ai-slash-menu" style="display:none;position:absolute;left:12px;right:12px;bottom:100%;margin-bottom:4px;z-index:50;background:#fff;border:1px solid #d1d5db;border-radius:6px;box-shadow:0 -4px 16px rgba(0,0,0,0.14);max-height:220px;overflow-y:auto;font-size:12px;"></div>
+                    <div id="ai-attached-chips" style="display:none;flex-wrap:wrap;gap:6px;margin-bottom:8px;"></div>
+                    <input type="file" id="ai-file-input" style="display:none;" accept=".pdf,.txt,.log,.cfg,.conf,.md,.csv,.json,.yaml,.yml,.xml,.png,.jpg,.jpeg,.webp">
                     <form id="ai-chat-form" style="display:flex;gap:8px;align-items:center;">
+                        <button type="button" id="ai-attach-btn" class="btn btn-default" title="Attach PDF manual, config, log, or image (max 15 MB)" @if(!$isConfigured) disabled @endif>
+                            <i class="fa fa-paperclip"></i>
+                        </button>
                         @if(count($modelChoices ?? []) > 1)
                             <select id="ai-model-select" class="form-control" style="width:auto;max-width:190px;flex-shrink:0;" title="Select LLM Model">
                                 @foreach($modelChoices as $mc)
@@ -332,6 +349,8 @@
     const KB_RULE_URL = @json(route('ai_plugin.knowledge.rule.save'));
     const KB_PATTERN_URL = @json(route('ai_plugin.knowledge.pattern.save'));
     const ACTIONS_BASE_URL = @json(url('/plugin/ai/actions'));
+    const ATTACHMENTS_URL = @json(route('ai_plugin.attachments.index'));
+    const INITIAL_ATTACHMENTS = @json($attachments ?? []);
     const IS_ADMIN = @json((bool) ($isAdmin ?? false));
     const HOME_URL = @json(url('/'));
     const USER_ID = @json((int) ($userId ?? 0));
@@ -359,6 +378,13 @@
     const modelSelectEl = document.getElementById('ai-model-select');
     const correlateBtn = document.getElementById('ai-correlate-btn');
     const formEl = document.getElementById('ai-chat-form');
+    const fileInputEl = document.getElementById('ai-file-input');
+    const attachBtn = document.getElementById('ai-attach-btn');
+    const sidebarUploadBtn = document.getElementById('ai-sidebar-upload-btn');
+    const attachedChipsEl = document.getElementById('ai-attached-chips');
+    const docsListEl = document.getElementById('ai-docs-list');
+    let allAttachments = Array.isArray(INITIAL_ATTACHMENTS) ? INITIAL_ATTACHMENTS.slice() : [];
+    let activeAttachmentIds = [];
     const inputEl = document.getElementById('ai-chat-input');
     const submitEl = document.getElementById('ai-chat-submit');
     const newBtn = document.getElementById('ai-new-btn');
@@ -882,6 +908,7 @@
                 message: text,
                 conversation_id: activeConvId,
                 model_profile: modelSelectEl ? modelSelectEl.value : 'default',
+                attachment_ids: activeAttachmentIds,
                 context: ctx
             }, function (ev) {
                 if (statusSpan && ev.text) statusSpan.textContent = ev.text;
@@ -1204,6 +1231,118 @@
     } else {
         renderWelcome();
     }
+
+    // Attachments & PDF Manuals library
+    function renderAttachedChips() {
+        if (!activeAttachmentIds.length) {
+            attachedChipsEl.style.display = 'none';
+            attachedChipsEl.innerHTML = '';
+            return;
+        }
+        attachedChipsEl.style.display = 'flex';
+        attachedChipsEl.innerHTML = '';
+        activeAttachmentIds.forEach(function (id) {
+            const doc = allAttachments.find(function (a) { return a.id === id; });
+            if (!doc) return;
+            const chip = document.createElement('span');
+            chip.className = 'label label-info';
+            chip.style.cssText = 'display:inline-flex;align-items:center;gap:5px;padding:4px 8px;font-size:11.5px;';
+            chip.innerHTML = '<i class="fa ' + (doc.kind === 'pdf' ? 'fa-file-pdf-o' : 'fa-file-text-o') + '"></i> ' +
+                esc(doc.name) + ' <span style="cursor:pointer;font-weight:700;margin-left:3px;" data-rm="' + esc(id) + '">&times;</span>';
+            chip.querySelector('[data-rm]').addEventListener('click', function () {
+                activeAttachmentIds = activeAttachmentIds.filter(function (x) { return x !== id; });
+                renderAttachedChips();
+                renderDocsList();
+            });
+            attachedChipsEl.appendChild(chip);
+        });
+    }
+
+    function renderDocsList() {
+        if (!docsListEl) return;
+        if (!allAttachments.length) {
+            docsListEl.innerHTML = '<p class="text-muted" style="margin:6px;">Upload vendor PDF manuals, configs, or logs to reference during troubleshooting.</p>';
+            return;
+        }
+        docsListEl.innerHTML = '';
+        allAttachments.forEach(function (doc) {
+            const isSel = activeAttachmentIds.includes(doc.id);
+            const row = document.createElement('div');
+            row.style.cssText = 'display:flex;align-items:center;justify-content:space-between;gap:5px;padding:5px 6px;border-radius:5px;margin-bottom:2px;' +
+                (isSel ? 'background:rgba(6,182,212,0.16);font-weight:600;' : '');
+            const kb = Math.max(1, Math.round((doc.size_bytes || 0) / 1024));
+            const label = document.createElement('div');
+            label.style.cssText = 'flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer;';
+            label.title = doc.name + ' (' + kb + ' KB) — click to attach/detach';
+            label.innerHTML = '<i class="fa ' + (doc.kind === 'pdf' ? 'fa-file-pdf-o text-danger' : 'fa-file-text-o') + '"></i> ' + esc(doc.name);
+            label.addEventListener('click', function () {
+                if (isSel) activeAttachmentIds = activeAttachmentIds.filter(function (x) { return x !== doc.id; });
+                else if (activeAttachmentIds.length < 5) activeAttachmentIds.push(doc.id);
+                renderAttachedChips();
+                renderDocsList();
+            });
+
+            const del = document.createElement('button');
+            del.type = 'button';
+            del.innerHTML = '&times;';
+            del.title = 'Delete file';
+            del.style.cssText = 'background:none;border:none;color:inherit;opacity:0.6;cursor:pointer;font-size:14px;padding:0 3px;';
+            del.addEventListener('click', async function (e) {
+                e.stopPropagation();
+                await fetch(ATTACHMENTS_URL + '/' + encodeURIComponent(doc.id), {
+                    method: 'DELETE',
+                    headers: { 'Accept': 'application/json', 'X-CSRF-TOKEN': CSRF }
+                });
+                allAttachments = allAttachments.filter(function (x) { return x.id !== doc.id; });
+                activeAttachmentIds = activeAttachmentIds.filter(function (x) { return x !== doc.id; });
+                renderAttachedChips();
+                renderDocsList();
+            });
+
+            row.appendChild(label);
+            row.appendChild(del);
+            docsListEl.appendChild(row);
+        });
+    }
+
+    async function handleFileUpload(file) {
+        if (!file) return;
+        const fd = new FormData();
+        fd.append('file', file);
+        const origHtml = attachBtn.innerHTML;
+        attachBtn.disabled = true;
+        attachBtn.innerHTML = '<i class="fa fa-spinner fa-spin"></i>';
+        try {
+            const res = await fetch(ATTACHMENTS_URL, {
+                method: 'POST',
+                headers: { 'Accept': 'application/json', 'X-CSRF-TOKEN': CSRF },
+                body: fd
+            });
+            const data = await res.json();
+            if (res.ok && data.ok && data.attachment) {
+                allAttachments.unshift(data.attachment);
+                if (activeAttachmentIds.length < 5) activeAttachmentIds.push(data.attachment.id);
+                renderAttachedChips();
+                renderDocsList();
+            } else {
+                alert('Upload failed: ' + ((data && data.error) || 'Could not process file'));
+            }
+        } catch (err) {
+            alert('Upload error: ' + err.message);
+        } finally {
+            attachBtn.disabled = false;
+            attachBtn.innerHTML = origHtml;
+            fileInputEl.value = '';
+        }
+    }
+
+    if (attachBtn) attachBtn.addEventListener('click', function () { fileInputEl.click(); });
+    if (sidebarUploadBtn) sidebarUploadBtn.addEventListener('click', function () { fileInputEl.click(); });
+    if (fileInputEl) fileInputEl.addEventListener('change', function () {
+        if (fileInputEl.files && fileInputEl.files[0]) handleFileUpload(fileInputEl.files[0]);
+    });
+
+    renderDocsList();
 })();
 </script>
 @endsection

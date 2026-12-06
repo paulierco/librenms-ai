@@ -12,6 +12,7 @@ use Illuminate\Routing\Controller;
 use Illuminate\View\View;
 use LibreNMS\Plugins\Ai\AiServiceProvider;
 use LibreNMS\Plugins\Ai\Services\AiAgentService;
+use LibreNMS\Plugins\Ai\Services\AttachmentStore;
 use LibreNMS\Plugins\Ai\Services\ChatHistoryStore;
 use LibreNMS\Plugins\Ai\Services\KnowledgeStore;
 use LibreNMS\Plugins\Ai\Services\McpClient;
@@ -52,6 +53,7 @@ final class AiChatController extends Controller
             'deviceLinkMap' => ! empty($cfg['enable_clickable_links']) ? $this->getAuthorizedDeviceLinkMap($user, 500) : [],
             'userPrefs' => $userPrefs,
             'myUsage' => (new TokenUsageStore())->forUser($userId),
+            'attachments' => (new AttachmentStore())->listForUser($userId),
             'features' => [
                 'streaming' => (bool) ($cfg['enable_streaming'] ?? true),
                 'clickable_links' => (bool) ($cfg['enable_clickable_links'] ?? true),
@@ -268,6 +270,58 @@ final class AiChatController extends Controller
         return response()->json(['ok' => true]);
     }
 
+    public function listAttachments(Request $request): JsonResponse
+    {
+        abort_unless(AiServiceProvider::isEnabled(), 404);
+        abort_unless(SettingsStore::canUserUseAi($request->user()), 403);
+
+        $userId = $this->resolveUserId($request->user());
+
+        return response()->json([
+            'ok' => true,
+            'attachments' => (new AttachmentStore())->listForUser($userId),
+        ]);
+    }
+
+    public function uploadAttachment(Request $request): JsonResponse
+    {
+        abort_unless(AiServiceProvider::isEnabled(), 404);
+        abort_unless(SettingsStore::canUserUseAi($request->user()), 403);
+
+        $request->validate([
+            'file' => ['required', 'file', 'max:15360'], // 15 MB
+        ]);
+
+        $file = $request->file('file');
+        if ($file === null || ! $file->isValid()) {
+            return response()->json(['ok' => false, 'error' => 'Invalid file upload.'], 422);
+        }
+
+        try {
+            $userId = $this->resolveUserId($request->user());
+            $meta = (new AttachmentStore())->storeFile(
+                userId: $userId,
+                tmpPath: $file->getRealPath(),
+                originalName: $file->getClientOriginalName(),
+                mimeType: (string) $file->getMimeType(),
+            );
+
+            return response()->json(['ok' => true, 'attachment' => $meta]);
+        } catch (Throwable $e) {
+            return response()->json(['ok' => false, 'error' => $e->getMessage()], 422);
+        }
+    }
+
+    public function deleteAttachment(Request $request, string $attachmentId): JsonResponse
+    {
+        abort_unless(AiServiceProvider::isEnabled(), 404);
+        abort_unless(SettingsStore::canUserUseAi($request->user()), 403);
+
+        $ok = (new AttachmentStore())->deleteForUser($this->resolveUserId($request->user()), $attachmentId);
+
+        return response()->json(['ok' => $ok]);
+    }
+
     public function context(Request $request): JsonResponse
     {
         abort_unless(AiServiceProvider::isEnabled(), 404);
@@ -351,6 +405,8 @@ final class AiChatController extends Controller
             'message' => ['required', 'string', 'min:1', 'max:6000'],
             'conversation_id' => ['nullable', 'string', 'regex:/^c_[a-f0-9]{8,32}$/'],
             'model_profile' => ['nullable', 'string', 'max:64'],
+            'attachment_ids' => ['nullable', 'array', 'max:5'],
+            'attachment_ids.*' => ['string', 'regex:/^att_[a-f0-9]{16}$/'],
             'history' => ['nullable', 'array', 'max:20'],
             'history.*.role' => ['required_with:history', 'string', 'in:user,assistant'],
             'history.*.content' => ['required_with:history', 'string', 'max:12000'],
@@ -387,6 +443,13 @@ final class AiChatController extends Controller
         }
 
         $pageContext = is_array($validated['context'] ?? null) ? $validated['context'] : [];
+        $attIds = is_array($validated['attachment_ids'] ?? null) ? $validated['attachment_ids'] : [];
+        if ($attIds !== [] && $userId > 0) {
+            $attCtx = (new AttachmentStore())->buildContextForQuery($userId, $attIds, (string) $validated['message']);
+            if ($attCtx !== '') {
+                $pageContext['attachment_context'] = $attCtx;
+            }
+        }
         if (! empty($pageContext['device_id']) && class_exists(Device::class)) {
             try {
                 $dev = Device::query()->find((int) $pageContext['device_id']);
@@ -472,6 +535,8 @@ final class AiChatController extends Controller
             'message' => ['required', 'string', 'min:1', 'max:6000'],
             'conversation_id' => ['nullable', 'string', 'regex:/^c_[a-f0-9]{8,32}$/'],
             'model_profile' => ['nullable', 'string', 'max:64'],
+            'attachment_ids' => ['nullable', 'array', 'max:5'],
+            'attachment_ids.*' => ['string', 'regex:/^att_[a-f0-9]{16}$/'],
             'context' => ['nullable', 'array'],
             'context.device_id' => ['nullable', 'integer', 'min:1'],
             'context.alert_id' => ['nullable', 'integer', 'min:1'],
@@ -484,7 +549,14 @@ final class AiChatController extends Controller
         $message = (string) $validated['message'];
         $conversationId = isset($validated['conversation_id']) ? (string) $validated['conversation_id'] : null;
         $modelProfile = isset($validated['model_profile']) ? (string) $validated['model_profile'] : null;
+        $attIds = is_array($validated['attachment_ids'] ?? null) ? $validated['attachment_ids'] : [];
         $pageContext = is_array($validated['context'] ?? null) ? $validated['context'] : [];
+        if ($attIds !== [] && $userId > 0) {
+            $attCtx = (new AttachmentStore())->buildContextForQuery($userId, $attIds, $message);
+            if ($attCtx !== '') {
+                $pageContext['attachment_context'] = $attCtx;
+            }
+        }
 
         return new StreamedResponse(function () use ($user, $userId, $message, $conversationId, $modelProfile, $pageContext): void {
             $sendSse = static function (string $event, array $payload): void {
