@@ -95,6 +95,9 @@ PROMPT;
             'model_profiles' => [],
             'extra_mcp_servers' => [],
             'custom_runbooks' => [],
+            'digest_webhook_url' => '',
+            'digest_webhook_channel' => DigestService::CHANNEL_SLACK,
+            'digest_telegram_chat_id' => '',
         ];
 
         $stored = self::readRawDbSettings();
@@ -202,6 +205,15 @@ PROMPT;
         if (isset($stored['custom_runbooks']) && is_array($stored['custom_runbooks'])) {
             $defaults['custom_runbooks'] = self::sanitizeRunbooks($stored['custom_runbooks']);
         }
+        if (isset($stored['digest_webhook_url']) && is_string($stored['digest_webhook_url'])) {
+            $defaults['digest_webhook_url'] = trim($stored['digest_webhook_url']);
+        }
+        if (isset($stored['digest_webhook_channel']) && is_string($stored['digest_webhook_channel'])) {
+            $defaults['digest_webhook_channel'] = DigestService::normalizeChannel($stored['digest_webhook_channel']);
+        }
+        if (isset($stored['digest_telegram_chat_id']) && is_string($stored['digest_telegram_chat_id'])) {
+            $defaults['digest_telegram_chat_id'] = trim($stored['digest_telegram_chat_id']);
+        }
 
         return self::$memo = $defaults;
     }
@@ -300,6 +312,15 @@ PROMPT;
             }
             if (array_key_exists('custom_runbooks', $input) && is_array($input['custom_runbooks'])) {
                 $next['custom_runbooks'] = self::sanitizeRunbooks($input['custom_runbooks']);
+            }
+            if (array_key_exists('digest_webhook_url', $input)) {
+                $next['digest_webhook_url'] = trim((string) ($input['digest_webhook_url'] ?? ''));
+            }
+            if (array_key_exists('digest_webhook_channel', $input)) {
+                $next['digest_webhook_channel'] = DigestService::normalizeChannel((string) ($input['digest_webhook_channel'] ?? DigestService::CHANNEL_SLACK));
+            }
+            if (array_key_exists('digest_telegram_chat_id', $input)) {
+                $next['digest_telegram_chat_id'] = trim((string) ($input['digest_telegram_chat_id'] ?? ''));
             }
 
             $plugin->settings = $next;
@@ -451,6 +472,21 @@ PROMPT;
                 'command' => '/trace',
                 'label' => 'Trace IP or MAC Address',
                 'prompt' => 'Trace the IP or MAC address across LibreNMS ARP/FDB tables, ports, VLANs, Nautobot, and Akvorado flows to show where it is connected and its uplink health:',
+            ],
+            [
+                'command' => '/upgrade-check',
+                'label' => 'OS Upgrade Readiness & Release Notes Check',
+                'prompt' => 'Run a pre-upgrade readiness check for the target device or OS group: inspect current firmware/hardware/model via LibreNMS, fetch the Oxidized config to identify active features (Virtual Chassis/stacking, LACP, STP, BGP/OSPF, PoE, SPB), and search the indexed Vendor Manual & Release Notes Library (knowledge_search_manuals) for known issues, EOL hardware, deprecated CLI commands, and upgrade caveats. Output a clear Go/Caution verdict and step-by-step pre-upgrade checklist for:',
+            ],
+            [
+                'command' => '/migrate',
+                'label' => 'Cross-Vendor Config Translator (AOS → HPE / Huawei)',
+                'prompt' => 'Fetch the live running configuration from Oxidized for the specified device, analyze its VLANs, LAG/LACP, Spanning Tree, routing, QoS, SNMP/NTP/syslog, and ACLs, and translate it cleanly to the requested target vendor OS (e.g. HPE ArubaOS-CX, Huawei VRP, or AOS8). Search the indexed Vendor Manual Library (knowledge_search_manuals) to verify exact CLI syntax and call out any features that need manual review:',
+            ],
+            [
+                'command' => '/topology',
+                'label' => 'Visual LLDP/CDP Topology & Blast Radius Diagram',
+                'prompt' => 'Query LibreNMS device links (LLDP/CDP neighbors, ports, uplinks, and active alerts) and draw a clean Mermaid diagram (```mermaid flowchart LR ... ```) showing the topology and blast radius if the target device or uplink fails, followed by a brief impact summary for:',
             ],
             [
                 'command' => '/rule',

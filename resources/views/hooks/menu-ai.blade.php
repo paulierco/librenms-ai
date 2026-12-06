@@ -61,12 +61,20 @@
             const cbMatch = line.trim().match(/^@@CODEBLOCK_(\d+)@@$/);
             if (cbMatch) {
                 const cb = codeBlocks[parseInt(cbMatch[1], 10)];
-                html.push(
-                    '<div style="position:relative;margin:6px 0;">' +
-                    '<button type="button" data-drawer-copy="1" style="position:absolute;top:5px;right:5px;font-size:10px;padding:2px 6px;border-radius:4px;border:1px solid rgba(128,128,128,0.35);background:rgba(128,128,128,0.2);color:inherit;cursor:pointer;">Copy</button>' +
-                    '<pre style="background:rgba(0,0,0,0.08);padding:8px 10px;border-radius:6px;overflow-x:auto;font-size:12px;margin:0;"><code>' + escapeHtml(cb.code) + '</code></pre>' +
-                    '</div>'
-                );
+                if ((cb.lang || '').toLowerCase() === 'mermaid') {
+                    html.push(
+                        '<div style="margin:6px 0;padding:8px;border:1px solid rgba(128,128,128,0.25);border-radius:6px;background:rgba(255,255,255,0.94);overflow-x:auto;">' +
+                        '<div class="mermaid">' + escapeHtml(cb.code.trim()) + '</div>' +
+                        '</div>'
+                    );
+                } else {
+                    html.push(
+                        '<div style="position:relative;margin:6px 0;">' +
+                        '<button type="button" data-drawer-copy="1" style="position:absolute;top:5px;right:5px;font-size:10px;padding:2px 6px;border-radius:4px;border:1px solid rgba(128,128,128,0.35);background:rgba(128,128,128,0.2);color:inherit;cursor:pointer;">Copy</button>' +
+                        '<pre style="background:rgba(0,0,0,0.08);padding:8px 10px;border-radius:6px;overflow-x:auto;font-size:12px;margin:0;"><code>' + escapeHtml(cb.code) + '</code></pre>' +
+                        '</div>'
+                    );
+                }
                 i++;
                 continue;
             }
@@ -390,8 +398,34 @@
                 box.appendChild(bar);
             }
             msgsEl.appendChild(box);
+            renderDrawerMermaid(box);
             msgsEl.scrollTop = msgsEl.scrollHeight;
             return box;
+        }
+
+        function renderDrawerMermaid(container) {
+            const nodes = container.querySelectorAll('.mermaid:not([data-processed])');
+            if (!nodes.length) return;
+            const run = function () {
+                if (!window.mermaid) return;
+                try {
+                    if (!window.__lnmsAiMermaidInit) {
+                        window.mermaid.initialize({ startOnLoad: false, theme: 'default', securityLevel: 'strict' });
+                        window.__lnmsAiMermaidInit = true;
+                    }
+                    window.mermaid.run({ nodes: Array.from(nodes) });
+                } catch (e) {}
+            };
+            if (window.mermaid) { run(); return; }
+            if (!document.getElementById('lnms-ai-mermaid-js')) {
+                const s = document.createElement('script');
+                s.id = 'lnms-ai-mermaid-js';
+                s.src = 'https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js';
+                s.onload = run;
+                document.head.appendChild(s);
+            } else {
+                setTimeout(run, 400);
+            }
         }
 
         function renderWelcome() {

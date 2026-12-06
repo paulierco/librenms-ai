@@ -5,12 +5,18 @@ declare(strict_types=1);
 use Illuminate\Support\Facades\Route;
 use LibreNMS\Plugins\Ai\Http\Controllers\AiChatController;
 use LibreNMS\Plugins\Ai\Http\Controllers\AiSettingsController;
+use LibreNMS\Plugins\Ai\Http\Controllers\AiWidgetController;
 
 Route::middleware(['web', 'auth'])->group(function (): void {
     // Native LibreNMS 26.x Device AI Tab route (required by components/device/page-tabs.blade.php)
     Route::get('/device/{device}/ai', [AiChatController::class, 'deviceTab'])
         ->whereNumber('device')
         ->name('device.ai');
+});
+
+// Native LibreNMS Dashboard Widget (auto-discovered via ajax/dash prefix)
+Route::middleware(['web', 'auth'])->prefix('ajax/dash')->group(function (): void {
+    Route::post('ai-assistant', AiWidgetController::class)->name('ai_plugin.widget');
 });
 
 Route::middleware(['web', 'auth'])->prefix('plugin/ai')->name('ai_plugin.')->group(function (): void {
@@ -116,7 +122,14 @@ Route::middleware(['web', 'auth'])->prefix('plugin/ai')->name('ai_plugin.')->gro
     Route::post('/settings/manuals/scan', [AiSettingsController::class, 'scanManualsFolder'])
         ->name('settings.manuals.scan');
 
+    Route::post('/settings/manuals/search', [AiSettingsController::class, 'searchManuals'])
+        ->name('settings.manuals.search');
+
     Route::delete('/settings/manuals/{manualId}', [AiSettingsController::class, 'deleteManual'])
         ->where('manualId', 'man_[a-f0-9]{14}')
         ->name('settings.manuals.delete');
+
+    // Proactive NOC Digest webhook test (admin-only)
+    Route::post('/settings/digest/test', [AiSettingsController::class, 'testDigest'])
+        ->name('settings.digest.test');
 });

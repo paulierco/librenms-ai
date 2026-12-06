@@ -15,10 +15,12 @@ require_once __DIR__.'/../src/Services/SelfDiagnosticsService.php';
 require_once __DIR__.'/../src/Services/WriteActionManager.php';
 require_once __DIR__.'/../src/Services/AttachmentStore.php';
 require_once __DIR__.'/../src/Services/ManualLibraryStore.php';
+require_once __DIR__.'/../src/Services/DigestService.php';
 
 use LibreNMS\Plugins\Ai\Services\AiAgentService;
 use LibreNMS\Plugins\Ai\Services\AttachmentStore;
 use LibreNMS\Plugins\Ai\Services\ChatHistoryStore;
+use LibreNMS\Plugins\Ai\Services\DigestService;
 use LibreNMS\Plugins\Ai\Services\KnowledgeStore;
 use LibreNMS\Plugins\Ai\Services\LlmClient;
 use LibreNMS\Plugins\Ai\Services\ManualLibraryStore;
@@ -301,5 +303,29 @@ assert($fbStore->listManuals() === []);
 @rmdir($fbBase.'/manuals_json');
 @rmdir($fbBase);
 echo "PASS ManualLibraryStore pure-PHP JSON fallback\n";
+
+// 16. Refined ManualLibraryStore doc_type detection (AOS filenames with "Release")
+assert(ManualLibraryStore::detectDocTypeFromFilename('Omniswitch AOS Release 8.11R01 CLI Reference User Guide.pdf') === 'cli_guide');
+assert(ManualLibraryStore::detectDocTypeFromFilename('Omniswitch Aos Release 8.11 R01 Release Notes.pdf') === 'release_notes');
+assert(ManualLibraryStore::detectDocTypeFromFilename('Omniswitch AOS Release 8.11R01 Network Configuration User Guide.pdf') === 'manual');
+assert(ManualLibraryStore::detectDocTypeFromFilename('Omniswitch Aos Release 8.11R01 Specifications Guide.pdf') === 'hardware_guide');
+echo "PASS ManualLibraryStore refined doc_type detection\n";
+
+// 17. DigestService webhook payloads & new built-in runbooks
+assert(DigestService::normalizeChannel('TEAMS') === DigestService::CHANNEL_TEAMS);
+assert(DigestService::normalizeChannel('unknown') === DigestService::CHANNEL_SLACK);
+$slackP = DigestService::buildWebhookPayload('slack', 'NOC Digest', 'All green');
+assert(isset($slackP['text']) && str_contains($slackP['text'], 'NOC Digest'));
+$teamsP = DigestService::buildWebhookPayload('teams', 'NOC Digest', 'All green');
+assert(($teamsP['@type'] ?? '') === 'MessageCard' && ($teamsP['title'] ?? '') === 'NOC Digest');
+$tgP = DigestService::buildWebhookPayload('telegram', 'NOC Digest', 'All green', '-10012345');
+assert(($tgP['chat_id'] ?? '') === '-10012345' && str_contains($tgP['text'], 'All green'));
+$genP = DigestService::buildWebhookPayload('generic', 'NOC Digest', 'All green');
+assert(($genP['source'] ?? '') === 'librenms-ai' && ($genP['markdown'] ?? '') === 'All green');
+$rbCmds = array_column(SettingsStore::allRunbooks(), 'command');
+assert(in_array('/upgrade-check', $rbCmds, true));
+assert(in_array('/migrate', $rbCmds, true));
+assert(in_array('/topology', $rbCmds, true));
+echo "PASS DigestService webhook payloads & v1.3.0 NOC runbooks\n";
 
 echo "All unit tests passed.\n";

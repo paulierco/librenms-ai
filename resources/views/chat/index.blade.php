@@ -494,12 +494,20 @@
             const cbMatch = line.trim().match(/^@@CODEBLOCK_(\d+)@@$/);
             if (cbMatch) {
                 const cb = codeBlocks[parseInt(cbMatch[1], 10)];
-                html.push(
-                    '<div class="lnms-ai-code-wrap">' +
-                    '<button type="button" class="lnms-ai-copy-btn" data-copy-code="1">Copy</button>' +
-                    '<pre style="padding:10px 12px;border-radius:6px;overflow-x:auto;font-size:12px;margin:0;"><code>' + esc(cb.code) + '</code></pre>' +
-                    '</div>'
-                );
+                if ((cb.lang || '').toLowerCase() === 'mermaid') {
+                    html.push(
+                        '<div class="lnms-ai-mermaid-wrap" style="margin:8px 0;padding:10px;border:1px solid rgba(128,128,128,0.25);border-radius:6px;background:rgba(255,255,255,0.94);overflow-x:auto;">' +
+                        '<div class="mermaid">' + esc(cb.code.trim()) + '</div>' +
+                        '</div>'
+                    );
+                } else {
+                    html.push(
+                        '<div class="lnms-ai-code-wrap">' +
+                        '<button type="button" class="lnms-ai-copy-btn" data-copy-code="1">Copy</button>' +
+                        '<pre style="padding:10px 12px;border-radius:6px;overflow-x:auto;font-size:12px;margin:0;"><code>' + esc(cb.code) + '</code></pre>' +
+                        '</div>'
+                    );
+                }
                 i++;
                 continue;
             }
@@ -768,8 +776,34 @@
 
         wrap.appendChild(card);
         msgsEl.appendChild(wrap);
+        renderMermaidIn(card);
         msgsEl.scrollTop = msgsEl.scrollHeight;
         return wrap;
+    }
+
+    function renderMermaidIn(container) {
+        const nodes = container.querySelectorAll('.mermaid:not([data-processed])');
+        if (!nodes.length) return;
+        const run = function () {
+            if (!window.mermaid) return;
+            try {
+                if (!window.__lnmsAiMermaidInit) {
+                    window.mermaid.initialize({ startOnLoad: false, theme: 'default', securityLevel: 'strict' });
+                    window.__lnmsAiMermaidInit = true;
+                }
+                window.mermaid.run({ nodes: Array.from(nodes) });
+            } catch (e) {}
+        };
+        if (window.mermaid) { run(); return; }
+        if (!document.getElementById('lnms-ai-mermaid-js')) {
+            const s = document.createElement('script');
+            s.id = 'lnms-ai-mermaid-js';
+            s.src = 'https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js';
+            s.onload = run;
+            document.head.appendChild(s);
+        } else {
+            setTimeout(run, 400);
+        }
     }
 
     function renderWelcome() {

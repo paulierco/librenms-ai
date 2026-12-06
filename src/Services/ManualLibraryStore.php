@@ -422,9 +422,9 @@ final class ManualLibraryStore
         $n = strtolower($filename);
 
         return match (true) {
-            str_contains($n, 'release') || str_contains($n, 'changelog') || str_contains($n, 'rn') => 'release_notes',
+            str_contains($n, 'release note') || str_contains($n, 'release_note') || str_contains($n, 'release-note') || str_contains($n, 'changelog') || str_contains($n, 'change log') || preg_match('/\brn\b/', $n) === 1 => 'release_notes',
             str_contains($n, 'cli') || str_contains($n, 'command') => 'cli_guide',
-            str_contains($n, 'hardware') || str_contains($n, 'datasheet') => 'hardware_guide',
+            str_contains($n, 'hardware') || str_contains($n, 'datasheet') || str_contains($n, 'specification') || str_contains($n, 'specs') => 'hardware_guide',
             str_contains($n, 'troubleshoot') => 'troubleshooting',
             default => 'manual',
         };

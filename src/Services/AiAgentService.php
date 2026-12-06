@@ -40,11 +40,11 @@ final class AiAgentService
 
     /** Keyword -> tool prefix/substring boosts for smart tool selection. */
     private const KEYWORD_GROUPS = [
-        'oxidized|config|running|backup|diff|startup|ios|junos|forti|eos' => ['oxidized'],
-        'alert|alarm|rule|template|trigger|down|critical|warning' => ['alert', 'outage', 'availability'],
+        'oxidized|config|running|backup|diff|startup|ios|junos|forti|eos|migrate|translate|upgrade' => ['oxidized'],
+        'alert|alarm|rule|template|trigger|down|critical|warning|diagnose' => ['alert', 'outage', 'availability'],
         'bgp|peer|asn|prefix|neighbor' => ['bgp', 'routing', 'vrf'],
         'ospf|area|lsa|route|routing|vrf|ipsec' => ['ospf', 'vrf', 'routing', 'ipsec'],
-        'mac|fdb|arp|ip|vlan|switch|trunk|lldp|cdp|link|neighbor' => ['arp', 'fdb', 'vlan', 'link', 'ip_', 'port'],
+        'mac|fdb|arp|ip|vlan|switch|trunk|lldp|cdp|link|neighbor|topology|diagram|mermaid|blast' => ['arp', 'fdb', 'vlan', 'link', 'ip_', 'port'],
         'graph|chart|plot|traffic|bandwidth|utilization|bps|pps|cpu|mem' => ['graph', 'port', 'sensor', 'device'],
         'bill|billing|quota|percentile|95th' => ['bill'],
         'sensor|temp|fan|power|voltage|psu|optical|sfp|transceiver|health' => ['sensor', 'health', 'inventory'],
@@ -582,6 +582,8 @@ final class AiAgentService
                 ? "\n\nAccess Mode: READ-WRITE (Human-in-the-Loop Guarded). When the administrator explicitly asks to perform a write action (e.g. acknowledge an alert, schedule maintenance, update a device/port), you may invoke the corresponding write tool — it will be queued for the administrator to click Approve before executing."
                 : "\n\nAccess Mode: READ-WRITE (Direct). You may execute write actions when explicitly requested by the administrator; every write action is logged in LibreNMS Eventlog.";
         }
+
+        $prompt .= "\n\nVisual Diagrams: When asked for a network topology, L2/L3 path trace, or blast-radius/impact map, you may include a clean fenced ```mermaid block (e.g. `flowchart LR`) using simple alphanumeric node IDs and quoted labels — the UI renders it visually.";
 
         return $prompt;
     }

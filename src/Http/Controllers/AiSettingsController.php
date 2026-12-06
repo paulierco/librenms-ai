@@ -10,6 +10,7 @@ use Illuminate\Http\Request;
 use Illuminate\Routing\Controller;
 use Illuminate\View\View;
 use LibreNMS\Plugins\Ai\AiServiceProvider;
+use LibreNMS\Plugins\Ai\Services\DigestService;
 use LibreNMS\Plugins\Ai\Services\KnowledgeStore;
 use LibreNMS\Plugins\Ai\Services\LlmClient;
 use LibreNMS\Plugins\Ai\Services\ManualLibraryStore;
@@ -114,6 +115,55 @@ final class AiSettingsController extends Controller
         return response()->json(['ok' => $ok]);
     }
 
+    public function searchManuals(Request $request): JsonResponse
+    {
+        $this->authorizeAdmin($request);
+
+        $query = trim((string) $request->input('query', ''));
+        $vendor = trim((string) $request->input('vendor', '')) ?: null;
+        if ($query === '') {
+            return response()->json(['ok' => false, 'error' => 'Please enter a search query.'], 422);
+        }
+
+        $store = new ManualLibraryStore();
+        $hits = $store->search($query, $vendor, null, 6);
+
+        return response()->json([
+            'ok' => true,
+            'backend' => $store->backendName(),
+            'hits' => $hits,
+        ]);
+    }
+
+    public function testDigest(Request $request): JsonResponse
+    {
+        $this->authorizeAdmin($request);
+
+        $cfg = SettingsStore::all(true);
+        $url = trim((string) $request->input('digest_webhook_url', $cfg['digest_webhook_url'] ?? ''));
+        $channel = trim((string) $request->input('digest_webhook_channel', $cfg['digest_webhook_channel'] ?? DigestService::CHANNEL_SLACK));
+        $chatId = trim((string) $request->input('digest_telegram_chat_id', $cfg['digest_telegram_chat_id'] ?? ''));
+
+        if ($url === '') {
+            return response()->json(['ok' => false, 'error' => 'Please enter a Webhook URL first.'], 422);
+        }
+
+        try {
+            $res = (new DigestService())->sendWebhook(
+                $url,
+                $channel,
+                'LibreNMS AI — Test Webhook Delivery',
+                "Webhook connectivity verified! You can schedule daily NOC briefings with:\n`php artisan ai:digest`\nOr auto-triage alerts with:\n`php artisan ai:triage-alert <alert_id>`",
+                true,
+                $chatId
+            );
+
+            return response()->json($res, ! empty($res['ok']) ? 200 : 422);
+        } catch (Throwable $e) {
+            return response()->json(['ok' => false, 'error' => $e->getMessage()], 422);
+        }
+    }
+
     public function resetUsage(Request $request): RedirectResponse
     {
         $this->authorizeAdmin($request);
@@ -171,6 +221,9 @@ final class AiSettingsController extends Controller
             'model_profiles_json' => ['nullable', 'string', 'max:20000'],
             'extra_mcp_servers_json' => ['nullable', 'string', 'max:20000'],
             'custom_runbooks_json' => ['nullable', 'string', 'max:20000'],
+            'digest_webhook_url' => ['nullable', 'url', 'max:500'],
+            'digest_webhook_channel' => ['nullable', 'string', 'in:slack,teams,telegram,generic'],
+            'digest_telegram_chat_id' => ['nullable', 'string', 'max:64'],
         ]);
 
         $modelProfiles = json_decode((string) ($validated['model_profiles_json'] ?? '[]'), true);
@@ -226,6 +279,9 @@ final class AiSettingsController extends Controller
             'model_profiles' => is_array($modelProfiles) ? $modelProfiles : [],
             'extra_mcp_servers' => is_array($extraMcp) ? $extraMcp : [],
             'custom_runbooks' => is_array($customRunbooks) ? $customRunbooks : [],
+            'digest_webhook_url' => trim((string) ($validated['digest_webhook_url'] ?? '')),
+            'digest_webhook_channel' => (string) ($validated['digest_webhook_channel'] ?? DigestService::CHANNEL_SLACK),
+            'digest_telegram_chat_id' => trim((string) ($validated['digest_telegram_chat_id'] ?? '')),
         ]);
 
         if (! $saved) {

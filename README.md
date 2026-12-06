@@ -65,7 +65,7 @@ Run as the `librenms` user from `/opt/librenms`:
 
 ```bash
 composer config --global repositories.librenms-ai '{"type":"vcs","url":"https://github.com/paulierco/librenms-ai.git","no-api":true}'
-./lnms plugin:add community/librenms-ai 1.2.3
+./lnms plugin:add community/librenms-ai 1.3.0
 php artisan config:clear && php artisan view:clear && php artisan route:clear
 ```
 
@@ -110,7 +110,17 @@ php artisan ai:index-manuals /tmp/manuals --force
 
 > **Tip:** Installing `sudo apt install php-sqlite3 poppler-utils` is optional (the plugin works out-of-the-box with pure-PHP fallbacks), but makes searching 5+ huge PDF manuals instant with exact page numbers. If you install `php-sqlite3` after indexing, re-run `php artisan ai:index-manuals <folder> --force` once to migrate the index to SQLite FTS5.
 
-You can also upload PDFs or scan a local folder directly in the browser under **Overview → Plugins → LibreNMS AI — Settings → Global Vendor Manual & Release Notes Library**.
+You can also upload PDFs, scan a local folder, or run a live **Test Manual Search** directly in the browser under **Overview → Plugins → LibreNMS AI — Settings → Global Vendor Manual & Release Notes Library**.
+
+---
+
+## Proactive NOC Digests, Alert Auto-Triage & Dashboard Widget
+
+- **Scheduled NOC Digest (`php artisan ai:digest`):** Configure a Slack, Microsoft Teams, Telegram, or generic JSON webhook in AI Settings and run via cron (e.g. `30 7 * * * cd /opt/librenms && php artisan ai:digest`). Use `--dry-run` to preview in your terminal.
+- **Alert Auto-Triage (`php artisan ai:triage-alert <alert_id>`):** Automatically investigates an alert across LibreNMS MCP, Graylog, Oxidized, Nautobot, and your indexed vendor manuals, then delivers a root-cause card to your webhook.
+- **Native Dashboard Widget:** On your LibreNMS Dashboard, click **Add Widgets → LibreNMS AI Assistant** for instant 1-click Morning Briefings, Alert Correlation, Self-Health checks, and Quick Ask.
+- **Device AI Tab (`🩺 Diagnose`):** Open any device's **AI** tab and click **Diagnose** (first button on the left) for a zero-prompt full-device health & anomaly investigation, plus **Topology Map** (renders visual Mermaid.js diagrams) and **Upgrade Check**.
+- **New NOC Runbooks:** `/upgrade-check`, `/migrate` (cross-vendor AOS6/AOS8 → HPE/Huawei config translator), and `/topology` (LLDP/CDP Mermaid blast-radius diagram).
 
 ---
 

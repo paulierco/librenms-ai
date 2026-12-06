@@ -9,6 +9,8 @@ use Illuminate\Support\ServiceProvider;
 use LibreNMS\Interfaces\Plugins\Hooks\MenuEntryHook;
 use LibreNMS\Interfaces\Plugins\PluginManagerInterface;
 use LibreNMS\Plugins\Ai\Console\IndexManualsCommand;
+use LibreNMS\Plugins\Ai\Console\RunDigestCommand;
+use LibreNMS\Plugins\Ai\Console\TriageAlertCommand;
 use LibreNMS\Plugins\Ai\Hooks\AiMenu;
 use LibreNMS\Plugins\Ai\Hooks\AiSettingsMenu;
 use LibreNMS\Plugins\Ai\Services\SettingsStore;
@@ -34,7 +36,11 @@ final class AiServiceProvider extends ServiceProvider
         $this->loadRoutesFrom(__DIR__.'/../routes/web.php');
 
         if ($this->app->runningInConsole()) {
-            $this->commands([IndexManualsCommand::class]);
+            $this->commands([
+                IndexManualsCommand::class,
+                RunDigestCommand::class,
+                TriageAlertCommand::class,
+            ]);
         }
 
         if ((bool) SettingsStore::get('device_tab', true) && class_exists(PageTabs::class) && $plugins->pluginEnabled(self::NAME)) {

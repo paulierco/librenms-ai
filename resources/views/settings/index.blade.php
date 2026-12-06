@@ -413,6 +413,59 @@
             </div>
         </div>
 
+        {{-- Proactive NOC Digest & Alert Auto-Triage Webhook --}}
+        <div class="panel panel-default" style="margin-top: 16px;">
+            <div class="panel-heading">
+                <strong><i class="fa fa-bell-o"></i> Proactive NOC Digest &amp; Alert Auto-Triage Webhook</strong>
+            </div>
+            <div class="panel-body">
+                <p class="help-block" style="margin-top:0;">
+                    Configure a Slack, Microsoft Teams, Telegram, or generic JSON webhook to receive scheduled briefings via
+                    <code>php artisan ai:digest</code> or alert auto-triage via <code>php artisan ai:triage-alert &lt;alert_id&gt;</code>.
+                </p>
+                <div class="row">
+                    <div class="col-md-6">
+                        <div class="form-group">
+                            <label for="digest_webhook_url">Webhook URL</label>
+                            <input type="url" class="form-control input-sm" id="digest_webhook_url" name="digest_webhook_url"
+                                   value="{{ old('digest_webhook_url', $settings['digest_webhook_url'] ?? '') }}"
+                                   placeholder="https://hooks.slack.com/services/...">
+                        </div>
+                    </div>
+                    <div class="col-md-3">
+                        <div class="form-group">
+                            <label for="digest_webhook_channel">Channel Format</label>
+                            @php $dCh = old('digest_webhook_channel', $settings['digest_webhook_channel'] ?? 'slack'); @endphp
+                            <select class="form-control input-sm" id="digest_webhook_channel" name="digest_webhook_channel">
+                                <option value="slack" {{ $dCh === 'slack' ? 'selected' : '' }}>Slack</option>
+                                <option value="teams" {{ $dCh === 'teams' ? 'selected' : '' }}>Microsoft Teams</option>
+                                <option value="telegram" {{ $dCh === 'telegram' ? 'selected' : '' }}>Telegram Bot API</option>
+                                <option value="generic" {{ $dCh === 'generic' ? 'selected' : '' }}>Generic JSON</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div class="col-md-3">
+                        <div class="form-group">
+                            <label for="digest_telegram_chat_id">Telegram Chat ID <small class="text-muted">(optional)</small></label>
+                            <input type="text" class="form-control input-sm" id="digest_telegram_chat_id" name="digest_telegram_chat_id"
+                                   value="{{ old('digest_telegram_chat_id', $settings['digest_telegram_chat_id'] ?? '') }}"
+                                   placeholder="-1001234567890">
+                        </div>
+                    </div>
+                </div>
+                <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+                    <button type="button" id="btn-test-digest" class="btn btn-default btn-xs">
+                        <i class="fa fa-paper-plane"></i> Send Test Webhook
+                    </button>
+                    <span id="digest-test-result" style="font-size:12px;"></span>
+                </div>
+                <p class="help-block" style="margin-bottom:0;margin-top:8px;font-size:11px;">
+                    Example daily 07:30 cron (as <code>librenms</code> user):
+                    <code>30 7 * * * cd /opt/librenms &amp;&amp; php artisan ai:digest</code>
+                </p>
+            </div>
+        </div>
+
         <button type="submit" class="btn btn-primary">
             <i class="fa fa-save"></i> Save Settings
         </button>
@@ -614,6 +667,16 @@
                         </div>
                     </form>
                 </div>
+            </div>
+
+            <div style="margin-bottom:14px;padding:10px;border:1px solid rgba(128,128,128,0.22);border-radius:6px;background:rgba(128,128,128,0.04);">
+                <div style="font-weight:700;margin-bottom:6px;font-size:12px;"><i class="fa fa-search"></i> Test Manual Search</div>
+                <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                    <input type="text" id="man-search-q" class="form-control input-sm" placeholder="Search indexed manuals (e.g. virtual-chassis, linkagg lacp, known issues)..." style="flex:1;min-width:220px;">
+                    <input type="text" id="man-search-vendor" class="form-control input-sm" placeholder="Vendor filter (optional)" style="width:160px;">
+                    <button type="button" id="btn-search-manuals" class="btn btn-default btn-sm"><i class="fa fa-search"></i> Search</button>
+                </div>
+                <div id="man-search-results" style="margin-top:8px;font-size:12px;"></div>
             </div>
 
             <h5 style="font-weight:700;">Indexed Manuals ({{ count($indexedManuals ?? []) }})</h5>
@@ -948,6 +1011,60 @@
             if (res.ok) btn.closest('tr').remove();
         });
     });
+
+    const testDigestBtn = document.getElementById('btn-test-digest');
+    if (testDigestBtn) {
+        testDigestBtn.addEventListener('click', async function () {
+            const out = document.getElementById('digest-test-result');
+            out.innerHTML = '<i class="fa fa-spinner fa-spin"></i> Sending test webhook...';
+            try {
+                const { ok, data } = await postJson(@json(route('ai_plugin.settings.digest.test')), {
+                    digest_webhook_url: document.getElementById('digest_webhook_url').value,
+                    digest_webhook_channel: document.getElementById('digest_webhook_channel').value,
+                    digest_telegram_chat_id: document.getElementById('digest_telegram_chat_id').value
+                });
+                if (ok && data.ok) {
+                    out.innerHTML = '<span class="text-success"><strong>Sent!</strong> Webhook returned HTTP ' + (data.http_code || 200) + '.</span>';
+                } else {
+                    out.innerHTML = '<span class="text-danger"><strong>Failed:</strong> ' + escAttr(data.error || 'Unknown error') + '</span>';
+                }
+            } catch (e) {
+                out.innerHTML = '<span class="text-danger"><strong>Error:</strong> ' + escAttr(e.message) + '</span>';
+            }
+        });
+    }
+
+    const searchManBtn = document.getElementById('btn-search-manuals');
+    if (searchManBtn) {
+        searchManBtn.addEventListener('click', async function () {
+            const q = (document.getElementById('man-search-q').value || '').trim();
+            const vendor = (document.getElementById('man-search-vendor').value || '').trim();
+            const out = document.getElementById('man-search-results');
+            if (!q) return;
+            out.innerHTML = '<span class="text-muted"><i class="fa fa-spinner fa-spin"></i> Searching...</span>';
+            try {
+                const { ok, data } = await postJson(@json(route('ai_plugin.settings.manuals.search')), { query: q, vendor: vendor });
+                if (!ok || !data.ok) {
+                    out.innerHTML = '<span class="text-danger">' + escAttr(data.error || 'Search failed') + '</span>';
+                    return;
+                }
+                const hits = data.hits || [];
+                if (!hits.length) {
+                    out.innerHTML = '<span class="text-muted">No matches found (backend: <code>' + escAttr(data.backend || '') + '</code>).</span>';
+                    return;
+                }
+                out.innerHTML = '<div class="text-muted" style="margin-bottom:6px;font-size:11px;">Found ' + hits.length + ' excerpts (backend: <code>' + escAttr(data.backend || '') + '</code>)</div>' +
+                    hits.map(function (h) {
+                        return '<div style="padding:6px 8px;border:1px solid rgba(128,128,128,0.2);border-radius:4px;margin-bottom:6px;">' +
+                            '<strong>' + escAttr(h.filename) + '</strong> <span class="label label-info">' + escAttr(h.vendor) + '</span> <span class="label label-default">p.' + escAttr(h.page_num) + '</span>' +
+                            '<div style="margin-top:4px;white-space:pre-wrap;font-size:11px;opacity:0.9;">' + escAttr(String(h.excerpt || '').slice(0, 400)) + '</div>' +
+                            '</div>';
+                    }).join('');
+            } catch (e) {
+                out.innerHTML = '<span class="text-danger">' + escAttr(e.message) + '</span>';
+            }
+        });
+    }
 })();
 </script>
 @endsection
