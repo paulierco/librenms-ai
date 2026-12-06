@@ -1,6 +1,6 @@
 # LibreNMS AI
 
-A native LibreNMS plugin with **direct PHP/DB LibreNMS access (27 core tools incl. NAC & inline RRD graphs)**, optional **`mhajder/librenms-mcp`** backup, **auto-discovered plugin bridges** (Graylog, Nautobot, Akvorado Flow, Semaphore), **Vendor PDF Manual Library**, **Web Search (with Proxy)**, **Read-Only Live SSH CLI Runner**, and **multi-provider LLM support** (OpenAI, Ollama, vLLM, Anthropic Claude, Google Gemini, OpenRouter) — with **zero extra sidecar containers** and **zero modifications to LibreNMS core**.
+A native LibreNMS v2 Composer plugin (`community/librenms-ai`) bringing **autonomous AIOps, NOC troubleshooting, security auditing, and knowledge management** directly inside LibreNMS — powered by **37 native PHP/DB tools** (incl. NAC, Oxidized diffs, blast radius, alert storm correlation, and inline RRD graphs), optional **`mhajder/librenms-mcp`** backup, **auto-discovered plugin bridges** (Graylog, Nautobot, Akvorado Flow, Semaphore), **Vendor PDF Manual Library (SQLite FTS5)**, **Autonomous AI Memories**, **Editable NOC Skills & Personas**, **Web Search (with Proxy)**, **Read-Only Live SSH CLI Runner**, and **multi-provider LLM support** (OpenAI, Ollama, vLLM, Anthropic Claude, Google Gemini, OpenRouter) — with **zero DB migrations**, **zero extra sidecar containers**, and **zero modifications to LibreNMS core**.
 
 ![LibreNMS AI — Top-Bar AI Button & Slide-Over Drawer](docs/screenshots/01-navbar-drawer.jpg)
 
@@ -21,37 +21,72 @@ A native LibreNMS plugin with **direct PHP/DB LibreNMS access (27 core tools inc
 ### Token Usage & Learned Knowledge Base
 ![Usage & Knowledge](docs/screenshots/07-settings-usage-knowledge.png)
 
-## Features
+---
 
-- **Top-Bar `AI` Button Next to `Alerts` + Slide-Over Chat Drawer:** Click the sparkle **AI** icon on any LibreNMS page to open a context-aware troubleshooting drawer (automatically detects `device_id`, `port_id`, or `alert_id` from the current URL).
-- **Full-Page LibreNMS AI Workspace (`Overview → Plugins → LibreNMS AI`):**
-  - Live **Active Alerts** sidebar (scoped to the viewer's authorized LibreNMS devices) with one-click **Analyze** buttons.
-  - Quick operational prompts for alerts, outages, BGP/OSPF audits, syslogs/eventlogs, and **Oxidized** config checks.
-  - Collapsible **MCP Tools Used** trace showing each tool call, arguments, and latency, plus inline graph rendering when MCP returns graphs.
-- **Native Pure-PHP MCP Streamable HTTP Client:** Connects directly to `mhajder/librenms-mcp` (`MCP_TRANSPORT=http`), supporting `Mcp-Session-Id`, `text/event-stream` & JSON responses, Bearer authentication, and all read-only MCP tools including:
-  - **Alerts & Rules** (`alerts_get`, `alert_get_by_id`, `alert_rules_list`, `logs_alertlog`, ...)
-  - **Oxidized Device Configurations** (`oxidized_list`, `oxidized_config_get`, `oxidized_config_search`)
-  - **Devices, Ports, BGP/OSPF/VRF, ARP/FDB, Sensors, Syslogs/Eventlogs, Graphs**
-- **In-Browser Settings UI (`Overview → Plugins → LibreNMS AI — Settings`):**
-  - No `.env` edits required — all settings are stored in LibreNMS's `plugins.settings` table with MCP Bearer Tokens and LLM API Keys **encrypted at rest**.
-  - **Bring Your Own LLM (Open WebUI-style):** One-click presets for **OpenAI**, **Ollama (Local)**, **Anthropic Claude**, **Google Gemini**, **OpenRouter**, or any custom OpenAI-compatible endpoint.
-  - Built-in **Test MCP Connection**, **Fetch Models**, and **Test LLM Connection** checks.
-- **Strictly Read-Only Design:** Intended to pair with `READ_ONLY_MODE=true` on `librenms-mcp` for safe NOC triage and investigation.
+## Complete Feature List
+
+### 1. Embedded UI Surfaces
+- **Top-Bar `AI` Button & Slide-Over Drawer:** Context-aware sparkle **AI** button next to `Alerts` on every LibreNMS page (auto-detects `device_id`, `port_id`, or `alert_id` from the URL).
+- **Full-Page AI Workspace (`/plugin/ai`):** Live RBAC-scoped **Active Alerts** sidebar, per-user private **Chat History** (search, pin, delete), **Auto Feed** inbox (`ai:watch` & `ai:digest` history), **💡 Memories** manager, **My Prefs**, **AI Persona** & **Model Profile** selectors, file/PDF attachments, clickable **Follow-Up Chips**, **Mermaid.js** topology diagrams, compact click-to-zoom **inline RRD graphs**, and progressive streaming replies.
+- **Native Device AI Tab (`/device/{id}/ai`):** 1-click **Diagnose**, **Timeline**, **Topology Map**, **Upgrade Check**, and **Copy / PDF / `.md` / Share** export buttons.
+- **Native Port-Page AI Tab:** Port-focused AI troubleshooting right on any interface page with inline `port_bits`/`port_errors` RRD graphs and **Copy / PDF / `.md`** export.
+- **Native Dashboard Widget:** Click **Add Widgets → LibreNMS AI Assistant** on any LibreNMS Dashboard for 1-click Morning Briefings, Alert Correlation, Self-Health checks, and Quick Ask.
+
+### 2. Native Direct Engine (37 Tools) + Optional MCP Backup
+Runs in **Native Direct + MCP Backup** (default), **Native Direct Only** (100% standalone, no MCP container needed), or **MCP Only** mode:
+- **Core Inventory & L2/L3:** `devices_list`, `device_get`, `device_ports`, `port_get`, `ports_search`, `alerts_get`, `alert_get_by_id`, `alert_rules_list`, `logs_eventlog`, `logs_syslog`, `logs_alertlog`, `sensors_list`, `bgp_list`, `ospf_list`, `links_list`, `fdb_search`, `arp_search`, `vlans_list`, `nac_list` (`ports_nac`), `device_outages`, `device_availability`.
+- **Oxidized Config & Change Tracking:** `oxidized_list`, `oxidized_config_get`, `oxidized_config_search`, `oxidized_versions`, `oxidized_diff`.
+- **Inline LibreNMS RRD Graphs:** `device_graph`, `port_graph`, `sensor_graph` (rendered side-by-side at the top of replies with click-to-zoom).
+- **AIOps & Security Engines:**
+  - `correlate_active_alerts` — Alert storm root-cause correlator (clusters active alerts by location, LLDP/CDP topology, and time window).
+  - `blast_radius` — Multi-hop LLDP/CDP downstream impact & dependency quantifier.
+  - `alert_noise_audit` — Alert fatigue & noisy rule/device auditor.
+  - `alert_rule_coverage_gap` — Unmonitored blind-spot detector (BGP, SFP DDM optics, port errors, storage, memory) + ready-to-import LibreNMS SQL conditions.
+  - `change_impact_correlation` — Correlates recent reboots, OS/firmware upgrades, and config events against subsequent alert bursts.
+  - `log_pattern_cluster` — Normalizes and clusters noisy syslog/eventlog floods into unique templates.
+  - `fleet_capacity_scan` — Preventive storage, mempool, interface saturation, and optical DDM margin scanner.
+  - `fleet_security_scan` — Audits SNMPv1/v2c vs SNMPv3 exposure, firmware/OS version matrix for CVE matching, NAC posture, and security/DoS syslog talkers.
+- **Auto-Discovered Plugin Bridges & Self-Diagnostics:** Live read-only bridges for **Graylog**, **Nautobot**, **Akvorado Flow**, and **Semaphore**, plus admin-only LibreNMS **Self-Diagnostics** (poller health, MySQL slow queries/locks, disk/update status).
+
+### 3. Autonomous AI Memories, Editable NOC Skills & Editable Personas
+- **Autonomous AI Memories (`memory_save` & `memory_list`):** Tell the AI naturally in chat (*"Remember that port 1/1/7 on switch0-7 is a telemetry sink"* or *"Remember for the whole team that our primary WAN is ISP-A-DIA-0001"*) to persist Personal or Global Team Memories (admin-only), tagged `AI-saved` vs `Manual`, with global + per-user enable/disable toggles and live search in **💡 Memories**.
+- **Editable NOC Skills Library (`skills_list` & `skill_get`):** Ships 5 starter NOC SOPs (`aos8-virtual-chassis-triage`, `bgp-session-flap-investigation`, `nac-8021x-client-troubleshooting`, `failing-sfp-optic-triage`, `aos-to-hpe-huawei-migration`) automatically injected when query keywords match. Every skill can be edited, toggled, or deleted in **Settings → Models & Runbooks** (with a **Restore Starters** button).
+- **Editable AI Agent Personas:** Ships 4 starter roles (`NOC Generalist`, `Security Analyst`, `Switch & AOS8 Specialist`, `Migration & Ansible Architect`) — rename, edit instructions, bind a preferred LLM model profile, add custom personas, or delete/restore starters in **Settings → Models & Runbooks**.
+- **Global Vendor PDF Manual Library (`knowledge_search_manuals`):** Full-text BM25 / SQLite FTS5 search across uploaded or folder-scanned vendor PDFs and release notes with exact filename & page citations.
+- **25+ Built-In Slash Runbooks + Custom Runbooks:** `/digest`, `/health`, `/morning`, `/handover`, `/correlate`, `/incident-correlate`, `/recommend-alerts`, `/regression-check`, `/audit`, `/trace`, `/timeline`, `/capacity`, `/postmortem`, `/alert-audit`, `/changes`, `/blast-radius`, `/security-audit`, `/maintenance`, `/playbook`, `/compliance`, `/compare`, `/upgrade-check`, `/migrate`, `/topology`, `/rule`.
+
+### 4. Autonomous Operations, CLI, Ticketing, ChatOps & Collaboration
+- **CLI Commands:**
+  - `php artisan ai:ask "<question>"` — Interactive terminal AIOps assistant (`--device=`, `--persona=`, `--model=`, `--json`).
+  - `php artisan ai:watch` — Autonomous alert watcher (cron every 5 min) that auto-triages new alerts, records them in the **Auto Feed** inbox, and posts root-cause cards to Slack/Teams/Telegram/Webhook.
+  - `php artisan ai:triage-alert <alert_id>` — On-demand single-alert deep triage to webhook.
+  - `php artisan ai:digest` — Scheduled 24h NOC briefing to Slack/Teams/Telegram/Webhook (`--dry-run` supported).
+  - `php artisan ai:security-report` — Weekly Security & Capacity Scorecard CLI (`--send` to webhook).
+  - `php artisan ai:index-manuals <path>` — Bulk PDF/TXT/MD vendor manual indexer.
+- **1-Click Incident Ticketing:** Create pre-filled incident tickets directly from any AI answer in **Jira**, **ServiceNow**, **GLPI**, or a generic **Webhook**.
+- **Two-Way ChatOps Webhook (`POST /plugin/ai/chatops/webhook`):** Query LibreNMS AI from Slack, Telegram, or custom bots (token-authenticated, strictly read-only).
+- **Shareable Team Investigation Snapshots:** Click **Share** on any AI reply to generate a read-only internal link (`/plugin/ai/shared/{id}`) preserving the prompt, RCA, RRD graphs, and tool trace (with Print/PDF and creator/admin revoke).
+- **AI Answer Feedback (👍 / 👎) & Quality Analytics:** Rate answers with optional notes and track helpfulness %, per-model accuracy, and estimated USD spend in **Settings → Usage & Knowledge**.
+
+### 5. Opt-In Web Search, Read-Only Live SSH & Security Guardrails
+- **Web Search + HTTP/HTTPS/SOCKS5 Proxy (`web_search`):** Supports DuckDuckGo, SearXNG (with automatic HTML fallback), Brave, and Tavily — with optional proxy forwarding for LLM traffic.
+- **Read-Only Live SSH CLI Runner (`device_ssh_show`):** Uses LibreNMS's bundled `phpseclib3` with a strict read-only `show`/`display` allowlist, encrypted credentials, Require-Approval or Auto-Run mode, RBAC, and Eventlog audit logging.
+- **Security & Cost Controls:** Strictly Read-Only by default (optional admin-only Human-in-the-Loop guarded Read-Write with Destructive-Delete Guard), per-user daily token/request budget limits, and all API keys/tokens encrypted at rest in `plugins.settings`.
 
 ---
 
 ## Prerequisites
 
 1. **LibreNMS 26.x+** with Composer plugins enabled and **PHP 8.2+** (with `curl` and `pdo_sqlite` extensions).
-2. A running **`mhajder/librenms-mcp`** instance with `MCP_TRANSPORT=http` reachable from your LibreNMS server.
-3. An LLM endpoint/key of your choice (OpenAI, Anthropic, Google Gemini, OpenRouter, or a local Ollama / vLLM server).
-4. **Optional (Recommended for PDF Manuals & Attachments):** Install `poppler-utils` (`pdftotext`) for the fastest, cleanest page-numbered PDF text extraction on large vendor manuals:
+2. An LLM endpoint/key of your choice (OpenAI, Anthropic, Google Gemini, OpenRouter, or a local Ollama / vLLM server).
+3. **Optional:** A running **`mhajder/librenms-mcp`** instance (`MCP_TRANSPORT=http`) if you want MCP backup or extra MCP tools. *(Not required in Native Direct Only mode.)*
+4. **Optional (Recommended for PDF Manuals & Attachments):** Install `poppler-utils` (`pdftotext`) and `php-sqlite3` for instant FTS5 search with exact page numbers:
    ```bash
-   sudo apt install poppler-utils
+   sudo apt install php-sqlite3 poppler-utils
    ```
-   *(If `poppler-utils` is not installed, `librenms-ai` automatically falls back to a built-in pure-PHP PDF text extractor.)*
+   *(If not installed, `librenms-ai` automatically falls back to built-in pure-PHP PDF extraction and JSON search.)*
 
-### Example `librenms-mcp` Docker Compose
+### Example `librenms-mcp` Docker Compose (Optional Backup)
 
 ```yaml
 services:
@@ -93,52 +128,45 @@ php artisan config:clear && php artisan view:clear && php artisan route:clear
 1. In LibreNMS, go to **Overview → Plugins → Plugin Admin** and enable **ai**.
 2. Refresh the page and open **Overview → Plugins → LibreNMS AI — Settings** (or `/plugin/ai/settings`).
 3. Under **Connections & LLM → 1. LibreNMS Data Backend & MCP Connector**:
-   - Choose **Native Direct + MCP Backup (Recommended)** (default — runs 23 core LibreNMS & Oxidized tools directly in PHP with ~5ms latency, and uses `librenms-mcp` automatically as backup & for extra tools like graphs/billing/writes) or **Native Direct Only** (100% standalone, no MCP server needed).
-   - Optionally enter your MCP URL (e.g. `http://192.168.x.x:8220/mcp`) and `MCP_HTTP_BEARER_TOKEN` (stored encrypted at rest), then click **Test MCP Connection**.
+   - Choose **Native Direct + MCP Backup (Recommended)** (runs all 37 native LibreNMS/Oxidized/AIOps tools directly in PHP with ~5ms latency, using `librenms-mcp` as backup if configured) or **Native Direct Only** (100% standalone).
 4. Under **2. LLM Provider**:
    - Pick a quick preset (**OpenAI**, **Ollama**, **Anthropic Claude**, **Google Gemini**, **OpenRouter**) or enter a custom OpenAI-compatible Base URL.
-   - Enter your API key (optional for local Ollama) and choose a model (use **Fetch** to populate models from your provider).
-   - Click **Test LLM Connection**.
+   - Enter your API key (optional for local Ollama), choose a model (use **Fetch**), and click **Test LLM Connection**.
 5. Click **Save Settings**.
-6. Click the **AI** button right next to **Alerts** in the top navbar (for the slide-over drawer) or open **Overview → Plugins → LibreNMS AI** for the full workspace.
+6. Click the **AI** button next to **Alerts** in the top navbar, open **Overview → Plugins → LibreNMS AI**, or visit any Device/Port **AI** tab.
 
 ---
 
 ## Indexing Global Vendor Manuals & Release Notes
 
-To make large (hundreds-of-pages) vendor PDF manuals and software release notes (e.g., Alcatel-Lucent AOS6/AOS8, HPE/Aruba, Huawei, Cisco, FortiOS) searchable across all chats via `knowledge_search_manuals`:
-
 ```bash
-# Optional, but recommended for instant FTS5 search & exact page numbers on 5+ huge PDF manuals:
-sudo apt install php-sqlite3 poppler-utils
-
-# Bulk index all PDF/TXT/MD files in a folder (recursively skips already-indexed files):
 cd /opt/librenms
+# Bulk index all PDF/TXT/MD files in a folder (skips already-indexed files):
 php artisan ai:index-manuals /tmp/manuals
 
-# Index a single manual:
-php artisan ai:index-manuals "/tmp/manuals/AOS 8.11R01 Release Notes.pdf"
-
-# Specify a vendor/OS tag explicitly (e.g. aos6, aos8, hpe, huawei, cisco, fortios):
+# Index a single manual or specify a vendor tag:
 php artisan ai:index-manuals /tmp/manuals/aos8 --vendor=aos8
 
-# Force re-indexing of manuals that are already in the library:
+# Force re-indexing:
 php artisan ai:index-manuals /tmp/manuals --force
 ```
 
-> **Tip:** Installing `sudo apt install php-sqlite3 poppler-utils` is optional (the plugin works out-of-the-box with pure-PHP fallbacks), but makes searching 5+ huge PDF manuals instant with exact page numbers. If you install `php-sqlite3` after indexing, re-run `php artisan ai:index-manuals <folder> --force` once to migrate the index to SQLite FTS5.
-
-You can also upload PDFs, scan a local folder, or run a live **Test Manual Search** directly in the browser under **Overview → Plugins → LibreNMS AI — Settings → Global Vendor Manual & Release Notes Library**.
+You can also upload PDFs, scan a local folder, or run a live **Test Manual Search** directly in **Settings → Vendor Manuals**.
 
 ---
 
-## Proactive NOC Digests, Alert Auto-Triage & Dashboard Widget
+## Autonomous Operations Cron Examples
 
-- **Scheduled NOC Digest (`php artisan ai:digest`):** Configure a Slack, Microsoft Teams, Telegram, or generic JSON webhook in AI Settings and run via cron (e.g. `30 7 * * * cd /opt/librenms && php artisan ai:digest`). Use `--dry-run` to preview in your terminal.
-- **Alert Auto-Triage (`php artisan ai:triage-alert <alert_id>`):** Automatically investigates an alert across LibreNMS MCP, Graylog, Oxidized, Nautobot, and your indexed vendor manuals, then delivers a root-cause card to your webhook.
-- **Native Dashboard Widget:** On your LibreNMS Dashboard, click **Add Widgets → LibreNMS AI Assistant** for instant 1-click Morning Briefings, Alert Correlation, Self-Health checks, and Quick Ask.
-- **Device AI Tab (`🩺 Diagnose`):** Open any device's **AI** tab and click **Diagnose** (first button on the left) for a zero-prompt full-device health & anomaly investigation, plus **Topology Map** (renders visual Mermaid.js diagrams) and **Upgrade Check**.
-- **New NOC Runbooks:** `/upgrade-check`, `/migrate` (cross-vendor AOS6/AOS8 → HPE/Huawei config translator), and `/topology` (LLDP/CDP Mermaid blast-radius diagram).
+```cron
+# Autonomous Alert Watcher (auto-triage new alerts every 5 minutes)
+*/5 * * * * librenms cd /opt/librenms && php artisan ai:watch
+
+# Daily 07:30 Morning NOC Briefing to Slack/Teams/Telegram
+30 7 * * * librenms cd /opt/librenms && php artisan ai:digest
+
+# Weekly Monday 08:00 Security & Capacity Scorecard
+0 8 * * 1 librenms cd /opt/librenms && php artisan ai:security-report --send
+```
 
 ---
 
@@ -162,7 +190,7 @@ php artisan config:clear && php artisan view:clear && php artisan route:clear
 
 ## Optional `.env` Fallback
 
-In-browser settings at `/plugin/ai/settings` always take precedence, so `.env` edits are not needed. If you prefer environment defaults, these variables are supported:
+In-browser settings at `/plugin/ai/settings` always take precedence. If you prefer environment defaults:
 
 ```dotenv
 AI_PLUGIN_MCP_URL=http://192.168.x.x:8220/mcp
