@@ -60,4 +60,7 @@ Route::middleware(['web', 'auth'])->prefix('plugin/ai')->name('ai_plugin.')->gro
 
     Route::post('/settings/models', [AiSettingsController::class, 'listModels'])
         ->name('settings.models');
+
+    Route::post('/settings/reset-usage', [AiSettingsController::class, 'resetUsage'])
+        ->name('settings.reset_usage');
 });

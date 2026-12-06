@@ -17,6 +17,9 @@
                 @if($llmModel !== '')
                     <span class="label label-default" style="font-size:11px;">{{ $llmModel }}</span>
                 @endif
+                <span id="ai-my-tokens-badge" class="label label-default" style="font-size:11px;" title="Total tokens used by your account">
+                    {{ number_format((int) ($myUsage['total_tokens'] ?? 0)) }} tokens
+                </span>
             </h3>
         </div>
         <div class="col-md-6 text-right">
@@ -806,6 +809,10 @@
                 appendBubble('assistant', '<span class="text-danger"><strong>Error:</strong> ' + esc((data && data.error) || 'Request failed') + '</span>');
             } else {
                 if (data.conversation_id) setActiveConv(data.conversation_id);
+                if (typeof data.my_total_tokens === 'number') {
+                    const tokBadge = document.getElementById('ai-my-tokens-badge');
+                    if (tokBadge) tokBadge.textContent = data.my_total_tokens.toLocaleString() + ' tokens';
+                }
                 const tokens = (data.usage && (data.usage.prompt_tokens || data.usage.completion_tokens))
                     ? ((data.usage.prompt_tokens || 0) + (data.usage.completion_tokens || 0)) + ' tokens'
                     : '';

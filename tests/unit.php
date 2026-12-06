@@ -9,6 +9,7 @@ require_once __DIR__.'/../src/Services/AiAgentService.php';
 require_once __DIR__.'/../src/Services/ChatHistoryStore.php';
 require_once __DIR__.'/../src/Services/PluginBridgeManager.php';
 require_once __DIR__.'/../src/Services/UserPreferencesStore.php';
+require_once __DIR__.'/../src/Services/TokenUsageStore.php';
 
 use LibreNMS\Plugins\Ai\Services\AiAgentService;
 use LibreNMS\Plugins\Ai\Services\ChatHistoryStore;
@@ -16,6 +17,7 @@ use LibreNMS\Plugins\Ai\Services\LlmClient;
 use LibreNMS\Plugins\Ai\Services\McpClient;
 use LibreNMS\Plugins\Ai\Services\PluginBridgeManager;
 use LibreNMS\Plugins\Ai\Services\SettingsStore;
+use LibreNMS\Plugins\Ai\Services\TokenUsageStore;
 use LibreNMS\Plugins\Ai\Services\UserPreferencesStore;
 
 // 1. SettingsStore normalization
@@ -137,5 +139,22 @@ assert($p2['personal_rules'] === '');
 @array_map('unlink', glob($prefDir.'/*') ?: []);
 @rmdir($prefDir);
 echo "PASS UserPreferencesStore per-user isolation\n";
+
+// 9. TokenUsageStore global, per-user, and per-model tracking
+$usageFile = sys_get_temp_dir().'/lnms-ai-usage-'.bin2hex(random_bytes(4)).'.json';
+$usageStore = new TokenUsageStore($usageFile);
+$usageStore->record(1, 'alice', 'gpt-4o-mini', 1000, 250, 3);
+$usageStore->record(1, 'alice', 'gpt-4o-mini', 500, 150, 1);
+$usageStore->record(2, 'bob', 'claude-sonnet-4', 3000, 800, 5);
+$sum = $usageStore->summary();
+assert((int) $sum['totals']['requests'] === 3);
+assert((int) $sum['totals']['total_tokens'] === 5700);
+assert((int) $sum['totals']['tool_calls'] === 9);
+assert(($sum['users'][0]['username'] ?? '') === 'bob'); // sorted by total_tokens desc
+assert($usageStore->forUser(1)['total_tokens'] === 1900);
+$usageStore->reset();
+assert((int) $usageStore->summary()['totals']['total_tokens'] === 0);
+@unlink($usageFile);
+echo "PASS TokenUsageStore global, per-user, and per-model stats\n";
 
 echo "All unit tests passed.\n";

@@ -14,6 +14,7 @@ use LibreNMS\Plugins\Ai\Services\LlmClient;
 use LibreNMS\Plugins\Ai\Services\McpClient;
 use LibreNMS\Plugins\Ai\Services\PluginBridgeManager;
 use LibreNMS\Plugins\Ai\Services\SettingsStore;
+use LibreNMS\Plugins\Ai\Services\TokenUsageStore;
 use Throwable;
 
 final class AiSettingsController extends Controller
@@ -26,7 +27,18 @@ final class AiSettingsController extends Controller
             'settings' => SettingsStore::all(true),
             'defaultPrompt' => SettingsStore::DEFAULT_SYSTEM_PROMPT,
             'pluginDiscovery' => (new PluginBridgeManager($request->user()))->discover(),
+            'usageStats' => (new TokenUsageStore())->summary(),
         ]);
+    }
+
+    public function resetUsage(Request $request): RedirectResponse
+    {
+        $this->authorizeAdmin($request);
+        (new TokenUsageStore())->reset();
+
+        return redirect()
+            ->route('ai_plugin.settings')
+            ->with('ai_success', 'Token usage statistics have been reset.');
     }
 
     public function save(Request $request): RedirectResponse

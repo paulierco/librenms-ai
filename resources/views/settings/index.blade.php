@@ -390,6 +390,117 @@
             <i class="fa fa-save"></i> Save Settings
         </button>
     </form>
+
+    {{-- 7. Token Usage Statistics (Global & Per-User) --}}
+    @php
+        $uTotals = $usageStats['totals'] ?? [];
+        $uUsers = $usageStats['users'] ?? [];
+        $uModels = $usageStats['models'] ?? [];
+    @endphp
+    <div class="panel panel-default" style="margin-top: 24px;">
+        <div class="panel-heading" style="display:flex;justify-content:space-between;align-items:center;">
+            <strong><i class="fa fa-bar-chart"></i> Token Usage Statistics</strong>
+            <form method="POST" action="{{ route('ai_plugin.settings.reset_usage') }}" style="margin:0;" onsubmit="return confirm('Reset all LibreNMS AI token usage statistics?');">
+                @csrf
+                <button type="submit" class="btn btn-danger btn-xs"><i class="fa fa-trash"></i> Reset Stats</button>
+            </form>
+        </div>
+        <div class="panel-body">
+            <div class="row" style="margin-bottom: 14px;">
+                <div class="col-sm-3">
+                    <div class="well well-sm text-center" style="margin-bottom:6px;">
+                        <div class="text-muted" style="font-size:11px;">Total Tokens</div>
+                        <div style="font-size:20px;font-weight:700;">{{ number_format((int) ($uTotals['total_tokens'] ?? 0)) }}</div>
+                        <div class="text-muted" style="font-size:10px;">
+                            In: {{ number_format((int) ($uTotals['prompt_tokens'] ?? 0)) }} · Out: {{ number_format((int) ($uTotals['completion_tokens'] ?? 0)) }}
+                        </div>
+                    </div>
+                </div>
+                <div class="col-sm-3">
+                    <div class="well well-sm text-center" style="margin-bottom:6px;">
+                        <div class="text-muted" style="font-size:11px;">Total Requests</div>
+                        <div style="font-size:20px;font-weight:700;">{{ number_format((int) ($uTotals['requests'] ?? 0)) }}</div>
+                    </div>
+                </div>
+                <div class="col-sm-3">
+                    <div class="well well-sm text-center" style="margin-bottom:6px;">
+                        <div class="text-muted" style="font-size:11px;">MCP &amp; Plugin Tool Calls</div>
+                        <div style="font-size:20px;font-weight:700;">{{ number_format((int) ($uTotals['tool_calls'] ?? 0)) }}</div>
+                    </div>
+                </div>
+                <div class="col-sm-3">
+                    <div class="well well-sm text-center" style="margin-bottom:6px;">
+                        <div class="text-muted" style="font-size:11px;">Active Users</div>
+                        <div style="font-size:20px;font-weight:700;">{{ count($uUsers) }}</div>
+                    </div>
+                </div>
+            </div>
+
+            <h5 style="font-weight:700;margin-top:4px;">Usage by User</h5>
+            @if(count($uUsers) === 0)
+                <p class="text-muted" style="font-size:12px;">No usage recorded yet.</p>
+            @else
+                <div class="table-responsive">
+                    <table class="table table-striped table-condensed" style="font-size:12px;">
+                        <thead>
+                            <tr>
+                                <th>User</th>
+                                <th class="text-right">Requests</th>
+                                <th class="text-right">Prompt Tokens</th>
+                                <th class="text-right">Completion Tokens</th>
+                                <th class="text-right">Total Tokens</th>
+                                <th class="text-right">Tool Calls</th>
+                                <th>Top Model</th>
+                                <th>Last Used (UTC)</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach($uUsers as $uRow)
+                                <tr>
+                                    <td><strong>{{ $uRow['username'] ?? ('user_'.$uRow['user_id']) }}</strong></td>
+                                    <td class="text-right">{{ number_format((int) ($uRow['requests'] ?? 0)) }}</td>
+                                    <td class="text-right">{{ number_format((int) ($uRow['prompt_tokens'] ?? 0)) }}</td>
+                                    <td class="text-right">{{ number_format((int) ($uRow['completion_tokens'] ?? 0)) }}</td>
+                                    <td class="text-right"><strong>{{ number_format((int) ($uRow['total_tokens'] ?? 0)) }}</strong></td>
+                                    <td class="text-right">{{ number_format((int) ($uRow['tool_calls'] ?? 0)) }}</td>
+                                    <td><code>{{ $uRow['top_model'] ?: '—' }}</code></td>
+                                    <td class="text-muted">{{ $uRow['last_used_at'] ? substr((string) $uRow['last_used_at'], 0, 19) : '—' }}</td>
+                                </tr>
+                            @endforeach
+                        </tbody>
+                    </table>
+                </div>
+            @endif
+
+            @if(count($uModels) > 0)
+                <h5 style="font-weight:700;margin-top:14px;">Usage by Model</h5>
+                <div class="table-responsive">
+                    <table class="table table-condensed" style="font-size:12px;margin-bottom:0;">
+                        <thead>
+                            <tr>
+                                <th>Model</th>
+                                <th class="text-right">Requests</th>
+                                <th class="text-right">Prompt Tokens</th>
+                                <th class="text-right">Completion Tokens</th>
+                                <th class="text-right">Total Tokens</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach($uModels as $mRow)
+                                <tr>
+                                    <td><code>{{ $mRow['model'] ?? 'unknown' }}</code></td>
+                                    <td class="text-right">{{ number_format((int) ($mRow['requests'] ?? 0)) }}</td>
+                                    <td class="text-right">{{ number_format((int) ($mRow['prompt_tokens'] ?? 0)) }}</td>
+                                    <td class="text-right">{{ number_format((int) ($mRow['completion_tokens'] ?? 0)) }}</td>
+                                    <td class="text-right"><strong>{{ number_format((int) ($mRow['total_tokens'] ?? 0)) }}</strong></td>
+                                </tr>
+                            @endforeach
+                        </tbody>
+                    </table>
+                </div>
+            @endif
+        </div>
+    </div>
 </div>
 
 <script>

@@ -14,6 +14,7 @@ use LibreNMS\Plugins\Ai\AiServiceProvider;
 use LibreNMS\Plugins\Ai\Services\AiAgentService;
 use LibreNMS\Plugins\Ai\Services\ChatHistoryStore;
 use LibreNMS\Plugins\Ai\Services\SettingsStore;
+use LibreNMS\Plugins\Ai\Services\TokenUsageStore;
 use LibreNMS\Plugins\Ai\Services\UserPreferencesStore;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 use Throwable;
@@ -46,6 +47,7 @@ final class AiChatController extends Controller
             'runbooks' => ! empty($cfg['enable_slash_runbooks']) ? SettingsStore::allRunbooks() : [],
             'deviceLinkMap' => ! empty($cfg['enable_clickable_links']) ? $this->getAuthorizedDeviceLinkMap($user, 500) : [],
             'userPrefs' => $userPrefs,
+            'myUsage' => (new TokenUsageStore())->forUser($userId),
             'features' => [
                 'streaming' => (bool) ($cfg['enable_streaming'] ?? true),
                 'clickable_links' => (bool) ($cfg['enable_clickable_links'] ?? true),
@@ -235,11 +237,26 @@ final class AiChatController extends Controller
                 pageContext: $pageContext,
             );
 
-            $totalTokens = (int) ($result['usage']['prompt_tokens'] ?? 0) + (int) ($result['usage']['completion_tokens'] ?? 0);
+            $promptTok = (int) ($result['usage']['prompt_tokens'] ?? 0);
+            $compTok = (int) ($result['usage']['completion_tokens'] ?? 0);
+            $totalTokens = $promptTok + $compTok;
             $meta = $totalTokens > 0 ? $totalTokens.' tokens' : '';
 
-            $savedConv = null;
+            $resolvedLlm = SettingsStore::resolveLlmConfig($modelProfile ?: ($userPrefs['default_model_profile'] ?? 'default'));
+            $usageStore = new TokenUsageStore();
             if ($userId > 0) {
+                $usageStore->record(
+                    userId: $userId,
+                    username: (string) ($request->user()?->username ?? ('user_'.$userId)),
+                    model: (string) ($resolvedLlm['llm_model'] ?? ''),
+                    promptTokens: $promptTok,
+                    completionTokens: $compTok,
+                    toolCalls: count($result['tools_used']),
+                );
+            }
+
+            $savedConv = null;
+            if ($userId > 0 && (bool) SettingsStore::get('enable_history', true)) {
                 $savedConv = $store->appendExchange(
                     userId: $userId,
                     conversationId: $conversationId,
@@ -259,6 +276,7 @@ final class AiChatController extends Controller
                 'tools_used' => $result['tools_used'],
                 'images' => $result['images'],
                 'usage' => $result['usage'],
+                'my_total_tokens' => $usageStore->forUser($userId)['total_tokens'],
                 'steps' => $result['steps'],
             ]);
         } catch (Throwable $e) {
@@ -352,11 +370,26 @@ final class AiChatController extends Controller
                     }
                 );
 
-                $totalTokens = (int) ($result['usage']['prompt_tokens'] ?? 0) + (int) ($result['usage']['completion_tokens'] ?? 0);
+                $promptTok = (int) ($result['usage']['prompt_tokens'] ?? 0);
+                $compTok = (int) ($result['usage']['completion_tokens'] ?? 0);
+                $totalTokens = $promptTok + $compTok;
                 $meta = $totalTokens > 0 ? $totalTokens.' tokens' : '';
 
-                $savedConv = null;
+                $resolvedLlm = SettingsStore::resolveLlmConfig($modelProfile ?: ($userPrefs['default_model_profile'] ?? 'default'));
+                $usageStore = new TokenUsageStore();
                 if ($userId > 0) {
+                    $usageStore->record(
+                        userId: $userId,
+                        username: (string) ($user?->username ?? ('user_'.$userId)),
+                        model: (string) ($resolvedLlm['llm_model'] ?? ''),
+                        promptTokens: $promptTok,
+                        completionTokens: $compTok,
+                        toolCalls: count($result['tools_used']),
+                    );
+                }
+
+                $savedConv = null;
+                if ($userId > 0 && (bool) SettingsStore::get('enable_history', true)) {
                     $savedConv = $store->appendExchange(
                         userId: $userId,
                         conversationId: $conversationId,
@@ -376,6 +409,7 @@ final class AiChatController extends Controller
                     'tools_used' => $result['tools_used'],
                     'images' => $result['images'],
                     'usage' => $result['usage'],
+                    'my_total_tokens' => $usageStore->forUser($userId)['total_tokens'],
                     'steps' => $result['steps'],
                 ]);
             } catch (Throwable $e) {

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.7.0
+
+- **Token Usage Statistics (`TokenUsageStore`):** Tracks global, per-user, and per-model token usage (requests, prompt tokens, completion tokens, total tokens, tool calls, last used) in `storage/app/librenms-ai/usage.json` with zero DB migrations.
+- **Admin Usage Dashboard (`/plugin/ai/settings`):** Added global summary cards, **Usage by User** table (sorted by total tokens), **Usage by Model** table, and a **Reset Stats** button.
+- **Live Personal Token Badge (`/plugin/ai`):** Displays each user's own total tokens used in the workspace header and updates live after every reply.
+
 ## 0.6.0
 
 - **Per-User Private AI Preferences (`UserPreferencesStore` + `My Prefs` modal):** Every user can customize their own default model, response style (`Concise` / `Balanced` / `Detailed`), "Tools Used" display (`Collapsed` / `Expanded` / `Hidden`), and private **Personal Filtering Notes & Hints** (never shared between users).
