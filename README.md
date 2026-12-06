@@ -91,8 +91,8 @@ php artisan config:clear && php artisan view:clear && php artisan route:clear
 To make large (hundreds-of-pages) vendor PDF manuals and software release notes (e.g., Alcatel-Lucent AOS6/AOS8, HPE/Aruba, Huawei, Cisco, FortiOS) searchable across all chats via `knowledge_search_manuals`:
 
 ```bash
-# Recommended for exact page-numbered extraction on large PDFs:
-sudo apt install poppler-utils
+# Optional, but recommended for instant FTS5 search & exact page numbers on 5+ huge PDF manuals:
+sudo apt install php-sqlite3 poppler-utils
 
 # Bulk index a folder of manuals from /opt/librenms:
 php artisan ai:index-manuals /tmp/manuals
@@ -100,6 +100,8 @@ php artisan ai:index-manuals /tmp/manuals
 # Or specify a vendor/OS tag explicitly:
 php artisan ai:index-manuals /tmp/manuals/aos8 --vendor=aos8
 ```
+
+> **Tip:** Installing `sudo apt install php-sqlite3 poppler-utils` is optional (the plugin works out-of-the-box with pure-PHP fallbacks), but makes searching 5+ huge PDF manuals instant with exact page numbers. If you install `php-sqlite3` after indexing, re-run `php artisan ai:index-manuals <folder> --force` once to migrate the index to SQLite FTS5.
 
 You can also upload PDFs or scan a local folder directly in the browser under **Overview → Plugins → LibreNMS AI — Settings → Global Vendor Manual & Release Notes Library**.
 
