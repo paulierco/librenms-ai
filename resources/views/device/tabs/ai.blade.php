@@ -221,25 +221,33 @@
         const extras = Array.from(c.children).slice(1);
         extras.forEach(function (el) { el.style.display = 'none'; });
 
-        // Anchor to TOP of the new answer so you immediately see the Verdict
-        msgsEl.scrollTo({ top: Math.max(0, w.offsetTop - 10), behavior: 'smooth' });
-
         const text = String(rawMd || '');
         const total = text.length;
         if (total === 0) {
             extras.forEach(function (el) { el.style.display = ''; });
+            msgsEl.scrollTop = msgsEl.scrollHeight;
             return w;
         }
         const step = Math.max(18, Math.min(75, Math.ceil(total / 85)));
         let pos = 0;
         let done = false;
+        let userScrolled = false;
+
+        function onUserScroll() {
+            if (msgsEl.scrollHeight - msgsEl.scrollTop - msgsEl.clientHeight > 48) userScrolled = true;
+        }
+        msgsEl.addEventListener('wheel', onUserScroll, { passive: true });
+        msgsEl.addEventListener('touchmove', onUserScroll, { passive: true });
 
         function finish() {
             if (done) return;
             done = true;
+            msgsEl.removeEventListener('wheel', onUserScroll);
+            msgsEl.removeEventListener('touchmove', onUserScroll);
             body.innerHTML = renderMd(text);
             renderMermaidIn(c);
             extras.forEach(function (el) { el.style.display = ''; });
+            if (!userScrolled) msgsEl.scrollTop = msgsEl.scrollHeight;
         }
 
         c.addEventListener('click', function () { if (!done) finish(); }, { once: true });
@@ -253,8 +261,10 @@
             }
             if (pos >= total) { finish(); return; }
             body.innerHTML = renderMd(text.slice(0, pos) + ' ▍');
+            if (!userScrolled) msgsEl.scrollTop = msgsEl.scrollHeight;
             requestAnimationFrame(tick);
         }
+        msgsEl.scrollTop = msgsEl.scrollHeight;
         requestAnimationFrame(tick);
         return w;
     }

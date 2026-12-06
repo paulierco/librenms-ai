@@ -828,27 +828,42 @@
         const extras = Array.from(card.children).slice(1);
         extras.forEach(function (el) { el.style.display = 'none'; });
 
-        // Anchor viewport to the TOP of the new answer so you read from the Verdict down
-        msgsEl.scrollTo({ top: Math.max(0, wrap.offsetTop - 12), behavior: 'smooth' });
-
         const text = String(rawMd || '');
         const total = text.length;
         if (total === 0) {
             extras.forEach(function (el) { el.style.display = ''; });
+            msgsEl.scrollTop = msgsEl.scrollHeight;
             return wrap;
         }
 
         const step = Math.max(18, Math.min(75, Math.ceil(total / 85)));
         let pos = 0;
         let done = false;
+        let userScrolled = false;
+
+        function onUserScroll() {
+            const distFromBottom = msgsEl.scrollHeight - msgsEl.scrollTop - msgsEl.clientHeight;
+            if (distFromBottom > 48) userScrolled = true;
+        }
+        msgsEl.addEventListener('wheel', onUserScroll, { passive: true });
+        msgsEl.addEventListener('touchmove', onUserScroll, { passive: true });
+
+        function cleanupScrollListeners() {
+            msgsEl.removeEventListener('wheel', onUserScroll);
+            msgsEl.removeEventListener('touchmove', onUserScroll);
+        }
 
         function finish() {
             if (done) return;
             done = true;
+            cleanupScrollListeners();
             bodyDiv.innerHTML = renderMd(text);
             wireCopyButtons(card);
             renderMermaidIn(card);
             extras.forEach(function (el) { el.style.display = ''; });
+            if (!userScrolled) {
+                msgsEl.scrollTop = msgsEl.scrollHeight;
+            }
         }
 
         card.addEventListener('click', function onSkip() {
@@ -868,8 +883,12 @@
                 return;
             }
             bodyDiv.innerHTML = renderMd(text.slice(0, pos) + ' ▍');
+            if (!userScrolled) {
+                msgsEl.scrollTop = msgsEl.scrollHeight;
+            }
             requestAnimationFrame(tick);
         }
+        msgsEl.scrollTop = msgsEl.scrollHeight;
         requestAnimationFrame(tick);
         return wrap;
     }
