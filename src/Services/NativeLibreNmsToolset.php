@@ -1305,8 +1305,12 @@ final class NativeLibreNmsToolset
     private function deviceGraph(array $args): array
     {
         $deviceId = (int) ($args['device_id'] ?? 0);
+        if ($deviceId <= 0 && ! empty($args['hostname'])) {
+            $h = trim((string) $args['hostname']);
+            $deviceId = (int) (DB::table('devices')->where('hostname', $h)->orWhere('sysName', $h)->orWhere('display', $h)->value('device_id') ?? 0);
+        }
         if ($deviceId <= 0) {
-            throw new RuntimeException('device_graph requires a valid device_id.');
+            throw new RuntimeException('device_graph requires a valid device_id or hostname.');
         }
         $this->assertDeviceAllowed($deviceId);
 
@@ -1333,12 +1337,32 @@ final class NativeLibreNmsToolset
     private function portGraph(array $args): array
     {
         $portId = (int) ($args['port_id'] ?? 0);
-        if ($portId <= 0) {
-            throw new RuntimeException('port_graph requires a valid port_id.');
+        $row = null;
+        if ($portId > 0) {
+            $row = DB::table('ports')->select(['port_id', 'device_id', 'ifName', 'ifDescr'])->where('port_id', $portId)->first();
+        } elseif (! empty($args['ifname']) || ! empty($args['ifName'])) {
+            $ifn = trim((string) ($args['ifname'] ?? $args['ifName'] ?? ''));
+            $devId = (int) ($args['device_id'] ?? 0);
+            if ($devId <= 0 && ! empty($args['hostname'])) {
+                $h = trim((string) $args['hostname']);
+                $devId = (int) (DB::table('devices')->where('hostname', $h)->orWhere('sysName', $h)->orWhere('display', $h)->value('device_id') ?? 0);
+            }
+            if ($devId > 0 && $ifn !== '') {
+                $row = DB::table('ports')
+                    ->select(['port_id', 'device_id', 'ifName', 'ifDescr'])
+                    ->where('device_id', $devId)
+                    ->where('deleted', 0)
+                    ->where(static function ($w) use ($ifn): void {
+                        $w->where('ifName', $ifn)->orWhere('ifDescr', $ifn);
+                    })
+                    ->first();
+                if ($row !== null) {
+                    $portId = (int) $row->port_id;
+                }
+            }
         }
-        $row = DB::table('ports')->select(['device_id', 'ifName', 'ifDescr'])->where('port_id', $portId)->first();
-        if ($row === null) {
-            throw new RuntimeException("Port #{$portId} not found.");
+        if ($row === null || $portId <= 0) {
+            throw new RuntimeException('port_graph requires a valid port_id (or hostname + ifname).');
         }
         $this->assertDeviceAllowed((int) $row->device_id);
 
@@ -1351,6 +1375,7 @@ final class NativeLibreNmsToolset
         return $this->renderRrdGraph([
             'type' => $type,
             'id' => $portId,
+            'device' => (int) $row->device_id,
             'from' => self::parseRelativeTime($args['from'] ?? '-24h'),
             'to' => time(),
             'width' => max(320, min(1200, (int) ($args['width'] ?? 720))),
@@ -1382,6 +1407,7 @@ final class NativeLibreNmsToolset
         return $this->renderRrdGraph([
             'type' => $type,
             'id' => $sensorId,
+            'device' => (int) $row->device_id,
             'from' => self::parseRelativeTime($args['from'] ?? '-24h'),
             'to' => time(),
             'width' => max(320, min(1200, (int) ($args['width'] ?? 720))),

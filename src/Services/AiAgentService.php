@@ -363,7 +363,8 @@ final class AiAgentService
                         try {
                             $result = $this->nativeTools->callTool($toolName, $toolArgs, $this->maxToolChars);
                         } catch (Throwable $nativeErr) {
-                            if ($this->mcp !== null && $this->dataBackend === SettingsStore::BACKEND_NATIVE_FIRST) {
+                            $isGraph = in_array($toolName, ['device_graph', 'port_graph', 'sensor_graph'], true);
+                            if (! $isGraph && $this->mcp !== null && $this->dataBackend === SettingsStore::BACKEND_NATIVE_FIRST) {
                                 $result = $this->mcp->callTool($toolName, $toolArgs, $this->maxToolChars);
                             } else {
                                 throw $nativeErr;
