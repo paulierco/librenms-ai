@@ -52,19 +52,38 @@
         @csrf
 
         <div class="ai-tab-pane" data-tab="connections">
-        {{-- 1. MCP Server Settings --}}
+        {{-- 1. LibreNMS Data Backend & Optional MCP Backup --}}
         <div class="panel panel-default">
             <div class="panel-heading">
-                <strong>1. LibreNMS-MCP Server (Streamable HTTP)</strong>
+                <strong>1. LibreNMS Data Backend &amp; MCP Connector (Backup / Optional)</strong>
             </div>
             <div class="panel-body">
+                <div class="form-group">
+                    <label for="data_backend">Data Access Mode</label>
+                    @php $dbMode = old('data_backend', $settings['data_backend'] ?? 'native_first'); @endphp
+                    <select class="form-control" id="data_backend" name="data_backend">
+                        <option value="native_first" {{ $dbMode === 'native_first' ? 'selected' : '' }}>
+                            Native Direct + MCP Backup (Recommended — 23 core LibreNMS &amp; Oxidized tools run directly in PHP; MCP handles fallback &amp; extra tools)
+                        </option>
+                        <option value="native_only" {{ $dbMode === 'native_only' ? 'selected' : '' }}>
+                            Native Direct Only (100% standalone inside LibreNMS — no external MCP server needed)
+                        </option>
+                        <option value="mcp_only" {{ $dbMode === 'mcp_only' ? 'selected' : '' }}>
+                            MCP Primary (route all core LibreNMS &amp; Oxidized queries through librenms-mcp)
+                        </option>
+                    </select>
+                    <p class="help-block">
+                        <strong>Native Direct</strong> queries LibreNMS's database and Oxidized directly inside PHP (~5ms, RBAC-scoped, zero extra hops). Leaving your <code>librenms-mcp</code> URL configured below keeps it ready as an automatic backup and provides specialized tools (graphs, billing, write actions).
+                    </p>
+                </div>
+
                 <div class="row">
                     <div class="col-md-8">
                         <div class="form-group">
-                            <label for="mcp_url">MCP Endpoint URL</label>
+                            <label for="mcp_url">MCP Endpoint URL <small class="text-muted">(optional in Native Direct modes)</small></label>
                             <input type="url" class="form-control" id="mcp_url" name="mcp_url"
                                    placeholder="http://192.168.4.146:8220/mcp"
-                                   value="{{ old('mcp_url', $settings['mcp_url']) }}" required>
+                                   value="{{ old('mcp_url', $settings['mcp_url']) }}">
                             <p class="help-block">Streamable HTTP endpoint of your <code>mhajder/librenms-mcp</code> container (usually ends with <code>/mcp</code>).</p>
                         </div>
                     </div>

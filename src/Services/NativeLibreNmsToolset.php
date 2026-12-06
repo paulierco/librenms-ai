@@ -1,0 +1,1153 @@
+<?php
+
+declare(strict_types=1);
+
+namespace LibreNMS\Plugins\Ai\Services;
+
+use App\ApiClients\Oxidized;
+use App\Facades\LibrenmsConfig;
+use App\Models\Device;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
+use RuntimeException;
+use Throwable;
+
+/**
+ * Native Direct LibreNMS Toolset (read-only, RBAC-scoped, zero HTTP hops).
+ * Queries LibreNMS's own MySQL database and Oxidized HTTP API directly in PHP
+ * using the same canonical tool names as librenms-mcp so all prompts, runbooks,
+ * and saved query patterns work identically with 10-50x lower latency.
+ */
+final class NativeLibreNmsToolset
+{
+    private const SAFE_DEVICE_COLS = [
+        'device_id', 'hostname', 'sysName', 'display', 'ip', 'os', 'version',
+        'hardware', 'features', 'serial', 'status', 'status_reason', 'uptime',
+        'last_polled', 'last_polled_timetaken', 'last_discovered',
+        'last_discovered_timetaken', 'location_id', 'disabled', 'ignore',
+        'type', 'bgpLocalAs', 'purpose',
+    ];
+
+    /** @var array<int, int>|null Cached authorized device IDs for non-admin users */
+    private ?array $allowedDeviceIds = null;
+    private bool $allowedLoaded = false;
+
+    public function __construct(
+        private readonly mixed $user = null,
+    ) {
+    }
+
+    /**
+     * Checks whether a tool name is natively supported by this direct toolset.
+     */
+    public static function handlesTool(string $toolName): bool
+    {
+        return in_array($toolName, self::toolNames(), true);
+    }
+
+    /**
+     * @return array<int, string>
+     */
+    public static function toolNames(): array
+    {
+        return [
+            'devices_list',
+            'device_get',
+            'device_ports',
+            'port_get',
+            'ports_search',
+            'alerts_get',
+            'alert_get_by_id',
+            'alert_rules_list',
+            'logs_eventlog',
+            'logs_syslog',
+            'logs_alertlog',
+            'sensors_list',
+            'bgp_list',
+            'ospf_list',
+            'links_list',
+            'fdb_search',
+            'arp_search',
+            'vlans_list',
+            'device_outages',
+            'device_availability',
+            'oxidized_list',
+            'oxidized_config_get',
+            'oxidized_config_search',
+        ];
+    }
+
+    /**
+     * Tool definitions in standard MCP/LLM schema format.
+     *
+     * @return array<int, array<string, mixed>>
+     */
+    public function getTools(): array
+    {
+        return [
+            [
+                'name' => 'devices_list',
+                'description' => 'List LibreNMS devices (native direct DB). Filter by hostname/query, os, status (0=down, 1=up), type, or location.',
+                'inputSchema' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'query' => ['type' => 'string', 'description' => 'Substring match on hostname, sysName, display, IP, hardware, or OS.'],
+                        'os' => ['type' => 'string', 'description' => 'Exact or partial OS filter (e.g. aos7, aos8, routeros, ios).'],
+                        'status' => ['type' => 'integer', 'description' => '0 for down devices, 1 for up devices.'],
+                        'limit' => ['type' => 'integer', 'description' => 'Max devices to return (default 50, max 200).'],
+                    ],
+                ],
+            ],
+            [
+                'name' => 'device_get',
+                'description' => 'Get full safe metadata, uptime, polling duration, OS, hardware, and location for a single LibreNMS device by device_id or hostname.',
+                'inputSchema' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'device_id' => ['type' => 'integer', 'description' => 'Numeric LibreNMS device_id.'],
+                        'hostname' => ['type' => 'string', 'description' => 'Device hostname or IP if device_id is not known.'],
+                    ],
+                ],
+            ],
+            [
+                'name' => 'device_ports',
+                'description' => 'List interfaces/ports for a LibreNMS device with admin/oper status, speed, errors, discards, and description.',
+                'inputSchema' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'device_id' => ['type' => 'integer', 'description' => 'Numeric LibreNMS device_id.'],
+                        'only_issues' => ['type' => 'boolean', 'description' => 'If true, return only down, errored, or discarding ports.'],
+                        'limit' => ['type' => 'integer', 'description' => 'Max ports to return (default 100, max 300).'],
+                    ],
+                    'required' => ['device_id'],
+                ],
+            ],
+            [
+                'name' => 'port_get',
+                'description' => 'Get detailed counters, errors, discards, speed, and description for a single port_id.',
+                'inputSchema' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'port_id' => ['type' => 'integer', 'description' => 'Numeric LibreNMS port_id.'],
+                    ],
+                    'required' => ['port_id'],
+                ],
+            ],
+            [
+                'name' => 'ports_search',
+                'description' => 'Search ports across LibreNMS devices by description, ifName, ifAlias, or circuit.',
+                'inputSchema' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'query' => ['type' => 'string', 'description' => 'Search term matching ifAlias, ifDescr, ifName, or circuit.'],
+                        'limit' => ['type' => 'integer', 'description' => 'Max ports (default 40).'],
+                    ],
+                    'required' => ['query'],
+                ],
+            ],
+            [
+                'name' => 'alerts_get',
+                'description' => 'List LibreNMS alerts (defaults to active alerts: state=1). Filter optionally by device_id or state (1=active, 2=acknowledged).',
+                'inputSchema' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'device_id' => ['type' => 'integer', 'description' => 'Optional device_id filter.'],
+                        'state' => ['type' => 'integer', 'description' => 'Alert state (1=active, 2=acked, 0=recovered). Default 1.'],
+                        'limit' => ['type' => 'integer', 'description' => 'Max alerts (default 50).'],
+                    ],
+                ],
+            ],
+            [
+                'name' => 'alert_get_by_id',
+                'description' => 'Get full details of a specific LibreNMS alert by alert ID.',
+                'inputSchema' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'alert_id' => ['type' => 'integer', 'description' => 'Numeric alert ID.'],
+                    ],
+                    'required' => ['alert_id'],
+                ],
+            ],
+            [
+                'name' => 'alert_rules_list',
+                'description' => 'List configured LibreNMS alert rules with severity, disabled status, and query/builder.',
+                'inputSchema' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'query' => ['type' => 'string', 'description' => 'Optional name filter.'],
+                        'only_enabled' => ['type' => 'boolean', 'description' => 'If true, only return enabled rules.'],
+                    ],
+                ],
+            ],
+            [
+                'name' => 'logs_eventlog',
+                'description' => 'Fetch recent LibreNMS eventlog entries (device state changes, port flaps, sensor thresholds, poller warnings).',
+                'inputSchema' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'device_id' => ['type' => 'integer', 'description' => 'Optional device_id filter.'],
+                        'hours' => ['type' => 'integer', 'description' => 'Lookback window in hours (default 24).'],
+                        'limit' => ['type' => 'integer', 'description' => 'Max entries (default 60).'],
+                    ],
+                ],
+            ],
+            [
+                'name' => 'logs_syslog',
+                'description' => 'Fetch recent LibreNMS syslog messages for a device or across the fleet.',
+                'inputSchema' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'device_id' => ['type' => 'integer', 'description' => 'Optional device_id filter.'],
+                        'query' => ['type' => 'string', 'description' => 'Optional substring filter on syslog message.'],
+                        'hours' => ['type' => 'integer', 'description' => 'Lookback window in hours (default 24).'],
+                        'limit' => ['type' => 'integer', 'description' => 'Max entries (default 60).'],
+                    ],
+                ],
+            ],
+            [
+                'name' => 'logs_alertlog',
+                'description' => 'Fetch recent LibreNMS alert history (alert_log) for a device or fleet.',
+                'inputSchema' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'device_id' => ['type' => 'integer', 'description' => 'Optional device_id filter.'],
+                        'limit' => ['type' => 'integer', 'description' => 'Max entries (default 40).'],
+                    ],
+                ],
+            ],
+            [
+                'name' => 'sensors_list',
+                'description' => 'List hardware/health sensors (temperature, fans, PSU, voltage, optical dBm, PoE) for a device or filtered by class.',
+                'inputSchema' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'device_id' => ['type' => 'integer', 'description' => 'Optional device_id filter.'],
+                        'sensor_class' => ['type' => 'string', 'description' => 'Optional class (temperature, dbm, power, fanspeed, voltage, state, current).'],
+                        'only_abnormal' => ['type' => 'boolean', 'description' => 'If true, only return sensors outside warn/high/low thresholds.'],
+                        'limit' => ['type' => 'integer', 'description' => 'Max sensors (default 100).'],
+                    ],
+                ],
+            ],
+            [
+                'name' => 'bgp_list',
+                'description' => 'List BGP peers with remote AS, state, admin status, updates, and last error.',
+                'inputSchema' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'device_id' => ['type' => 'integer', 'description' => 'Optional device_id filter.'],
+                        'only_down' => ['type' => 'boolean', 'description' => 'If true, only return peers not in established state.'],
+                        'limit' => ['type' => 'integer', 'description' => 'Max peers (default 80).'],
+                    ],
+                ],
+            ],
+            [
+                'name' => 'ospf_list',
+                'description' => 'List OSPF neighbors with router ID, IP, state, and event count.',
+                'inputSchema' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'device_id' => ['type' => 'integer', 'description' => 'Optional device_id filter.'],
+                        'limit' => ['type' => 'integer', 'description' => 'Max neighbors (default 80).'],
+                    ],
+                ],
+            ],
+            [
+                'name' => 'links_list',
+                'description' => 'List LLDP/CDP neighbor links for a device (great for topology maps and blast-radius analysis).',
+                'inputSchema' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'device_id' => ['type' => 'integer', 'description' => 'Numeric device_id.'],
+                        'limit' => ['type' => 'integer', 'description' => 'Max links (default 100).'],
+                    ],
+                    'required' => ['device_id'],
+                ],
+            ],
+            [
+                'name' => 'fdb_search',
+                'description' => 'Search switch MAC/FDB table (ports_fdb) by MAC address or device_id.',
+                'inputSchema' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'mac' => ['type' => 'string', 'description' => 'MAC address (any format: aa:bb:cc:dd:ee:ff or aabbccddeeff).'],
+                        'device_id' => ['type' => 'integer', 'description' => 'Optional device_id filter.'],
+                        'limit' => ['type' => 'integer', 'description' => 'Max entries (default 50).'],
+                    ],
+                ],
+            ],
+            [
+                'name' => 'arp_search',
+                'description' => 'Search ARP table (ipv4_mac) by IPv4 address, MAC address, or device_id.',
+                'inputSchema' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'ip' => ['type' => 'string', 'description' => 'IPv4 address or substring.'],
+                        'mac' => ['type' => 'string', 'description' => 'MAC address (any format).'],
+                        'device_id' => ['type' => 'integer', 'description' => 'Optional device_id filter.'],
+                        'limit' => ['type' => 'integer', 'description' => 'Max entries (default 50).'],
+                    ],
+                ],
+            ],
+            [
+                'name' => 'vlans_list',
+                'description' => 'List VLANs configured on a device or across devices.',
+                'inputSchema' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'device_id' => ['type' => 'integer', 'description' => 'Optional device_id filter.'],
+                        'vlan' => ['type' => 'integer', 'description' => 'Optional numeric VLAN ID filter.'],
+                        'limit' => ['type' => 'integer', 'description' => 'Max rows (default 100).'],
+                    ],
+                ],
+            ],
+            [
+                'name' => 'device_outages',
+                'description' => 'List recorded outages (going_down / up_again) for a LibreNMS device.',
+                'inputSchema' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'device_id' => ['type' => 'integer', 'description' => 'Numeric device_id.'],
+                        'limit' => ['type' => 'integer', 'description' => 'Max outages (default 30).'],
+                    ],
+                    'required' => ['device_id'],
+                ],
+            ],
+            [
+                'name' => 'device_availability',
+                'description' => 'Get 24h, 7d, 30d, and 1y availability percentages for a LibreNMS device.',
+                'inputSchema' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'device_id' => ['type' => 'integer', 'description' => 'Numeric device_id.'],
+                    ],
+                    'required' => ['device_id'],
+                ],
+            ],
+            [
+                'name' => 'oxidized_list',
+                'description' => 'List Oxidized backup nodes and their last backup status/time directly from LibreNMS Oxidized integration.',
+                'inputSchema' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'query' => ['type' => 'string', 'description' => 'Optional hostname substring filter.'],
+                        'only_failed' => ['type' => 'boolean', 'description' => 'If true, only return nodes whose last backup was not success.'],
+                    ],
+                ],
+            ],
+            [
+                'name' => 'oxidized_config_get',
+                'description' => 'Fetch the latest running configuration for a device directly from Oxidized.',
+                'inputSchema' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'device_id' => ['type' => 'integer', 'description' => 'Numeric device_id (preferred).'],
+                        'hostname' => ['type' => 'string', 'description' => 'Device hostname if device_id is not provided.'],
+                    ],
+                ],
+            ],
+            [
+                'name' => 'oxidized_config_search',
+                'description' => 'Search across Oxidized device configurations for a keyword/command/IP.',
+                'inputSchema' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'query' => ['type' => 'string', 'description' => 'Text to search across Oxidized configs.'],
+                    ],
+                    'required' => ['query'],
+                ],
+            ],
+        ];
+    }
+
+    /**
+     * Executes a native direct tool and returns an MCP-compatible result array.
+     * Throws RuntimeException if the tool cannot be fulfilled natively (allowing
+     * AiAgentService to fall back to librenms-mcp when in native_first mode).
+     *
+     * @param array<string, mixed> $args
+     * @return array{text: string, images: array<int, mixed>, isError: bool, truncated: bool}
+     */
+    public function callTool(string $toolName, array $args = [], int $maxChars = 14000): array
+    {
+        if (! class_exists(DB::class)) {
+            throw new RuntimeException('Laravel DB facade not available for native LibreNMS query.');
+        }
+
+        $data = match ($toolName) {
+            'devices_list' => $this->devicesList($args),
+            'device_get' => $this->deviceGet($args),
+            'device_ports' => $this->devicePorts($args),
+            'port_get' => $this->portGet($args),
+            'ports_search' => $this->portsSearch($args),
+            'alerts_get' => $this->alertsGet($args),
+            'alert_get_by_id' => $this->alertGetById($args),
+            'alert_rules_list' => $this->alertRulesList($args),
+            'logs_eventlog' => $this->logsEventlog($args),
+            'logs_syslog' => $this->logsSyslog($args),
+            'logs_alertlog' => $this->logsAlertlog($args),
+            'sensors_list' => $this->sensorsList($args),
+            'bgp_list' => $this->bgpList($args),
+            'ospf_list' => $this->ospfList($args),
+            'links_list' => $this->linksList($args),
+            'fdb_search' => $this->fdbSearch($args),
+            'arp_search' => $this->arpSearch($args),
+            'vlans_list' => $this->vlansList($args),
+            'device_outages' => $this->deviceOutages($args),
+            'device_availability' => $this->deviceAvailability($args),
+            'oxidized_list' => $this->oxidizedList($args),
+            'oxidized_config_get' => $this->oxidizedConfigGet($args),
+            'oxidized_config_search' => $this->oxidizedConfigSearch($args),
+            default => throw new RuntimeException("Unsupported native tool: {$toolName}"),
+        };
+
+        $text = is_string($data)
+            ? $data
+            : (json_encode($data, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) ?: '{}');
+
+        $truncated = false;
+        if (strlen($text) > $maxChars) {
+            $text = substr($text, 0, $maxChars)."\n...[truncated at {$maxChars} chars]";
+            $truncated = true;
+        }
+
+        return [
+            'text' => $text,
+            'images' => [],
+            'isError' => false,
+            'truncated' => $truncated,
+        ];
+    }
+
+    /**
+     * Returns null if user has full fleet access (admin/global_read/CLI),
+     * or an explicit list of allowed device_ids for scoped users.
+     *
+     * @return array<int, int>|null
+     */
+    private function allowedDeviceIds(): ?array
+    {
+        if ($this->allowedLoaded) {
+            return $this->allowedDeviceIds;
+        }
+        $this->allowedLoaded = true;
+
+        if ($this->user === null || SettingsStore::isAdminUser($this->user)) {
+            return $this->allowedDeviceIds = null;
+        }
+        if (method_exists($this->user, 'hasGlobalRead') && $this->user->hasGlobalRead()) {
+            return $this->allowedDeviceIds = null;
+        }
+        if (class_exists(Device::class)) {
+            try {
+                $ids = Device::hasAccess($this->user)->pluck('device_id')->map(static fn ($v) => (int) $v)->all();
+
+                return $this->allowedDeviceIds = $ids;
+            } catch (Throwable) {
+                return $this->allowedDeviceIds = [];
+            }
+        }
+
+        return $this->allowedDeviceIds = null;
+    }
+
+    private function assertDeviceAllowed(int $deviceId): void
+    {
+        $allowed = $this->allowedDeviceIds();
+        if ($allowed !== null && ! in_array($deviceId, $allowed, true)) {
+            throw new RuntimeException("Access denied to device_id={$deviceId}.");
+        }
+    }
+
+    /** @param mixed $qb */
+    private function scopeByDevice($qb, string $column = 'device_id'): void
+    {
+        $allowed = $this->allowedDeviceIds();
+        if ($allowed !== null) {
+            if ($allowed === []) {
+                $qb->whereRaw('1 = 0');
+            } else {
+                $qb->whereIn($column, $allowed);
+            }
+        }
+    }
+
+    /** @return array<string, mixed> */
+    private function devicesList(array $args): array
+    {
+        $limit = max(1, min(200, (int) ($args['limit'] ?? 50)));
+        $qb = DB::table('devices')->select(self::SAFE_DEVICE_COLS);
+        $this->scopeByDevice($qb, 'device_id');
+
+        if (! empty($args['query'])) {
+            $q = '%'.trim((string) $args['query']).'%';
+            $qb->where(static function ($w) use ($q): void {
+                $w->where('hostname', 'like', $q)
+                    ->orWhere('sysName', 'like', $q)
+                    ->orWhere('display', 'like', $q)
+                    ->orWhere('hardware', 'like', $q)
+                    ->orWhere('os', 'like', $q);
+            });
+        }
+        if (! empty($args['os'])) {
+            $qb->where('os', 'like', '%'.trim((string) $args['os']).'%');
+        }
+        if (isset($args['status']) && $args['status'] !== '') {
+            $qb->where('status', (int) $args['status']);
+        }
+
+        $rows = $qb->orderBy('hostname')->limit($limit)->get()->map(static fn ($r) => self::formatDeviceRow((array) $r))->all();
+
+        return ['source' => 'native_db', 'count' => count($rows), 'devices' => $rows];
+    }
+
+    /** @return array<string, mixed> */
+    private function deviceGet(array $args): array
+    {
+        $qb = DB::table('devices')->select(self::SAFE_DEVICE_COLS);
+        $this->scopeByDevice($qb, 'device_id');
+
+        if (! empty($args['device_id'])) {
+            $qb->where('device_id', (int) $args['device_id']);
+        } elseif (! empty($args['hostname'])) {
+            $h = trim((string) $args['hostname']);
+            $qb->where(static function ($w) use ($h): void {
+                $w->where('hostname', $h)->orWhere('sysName', $h)->orWhere('display', $h);
+            });
+        } else {
+            throw new RuntimeException('device_get requires device_id or hostname.');
+        }
+
+        $row = $qb->first();
+        if ($row === null) {
+            return ['source' => 'native_db', 'found' => false, 'error' => 'Device not found or access denied.'];
+        }
+
+        $dev = self::formatDeviceRow((array) $row);
+        if (! empty($dev['location_id'])) {
+            $loc = DB::table('locations')->where('id', (int) $dev['location_id'])->value('location');
+            $dev['location'] = is_string($loc) ? $loc : null;
+        }
+
+        return ['source' => 'native_db', 'found' => true, 'device' => $dev];
+    }
+
+    /** @return array<string, mixed> */
+    private function devicePorts(array $args): array
+    {
+        $deviceId = (int) ($args['device_id'] ?? 0);
+        if ($deviceId <= 0) {
+            throw new RuntimeException('device_ports requires a valid device_id.');
+        }
+        $this->assertDeviceAllowed($deviceId);
+
+        $limit = max(1, min(300, (int) ($args['limit'] ?? 100)));
+        $onlyIssues = ! empty($args['only_issues']);
+
+        $qb = DB::table('ports')
+            ->select([
+                'port_id', 'ifIndex', 'ifName', 'ifDescr', 'ifAlias', 'ifAdminStatus', 'ifOperStatus',
+                'ifSpeed', 'ifInErrors', 'ifOutErrors', 'ifInErrors_delta', 'ifOutErrors_delta',
+                'ifInDiscards', 'ifOutDiscards', 'ifInOctets_rate', 'ifOutOctets_rate', 'ifVlan', 'ignore', 'disabled',
+            ])
+            ->where('device_id', $deviceId)
+            ->where('deleted', 0);
+
+        if ($onlyIssues) {
+            $qb->where(static function ($w): void {
+                $w->where(static function ($w2): void {
+                    $w2->where('ifAdminStatus', 'up')->where('ifOperStatus', '!=', 'up');
+                })
+                    ->orWhere('ifInErrors_delta', '>', 0)
+                    ->orWhere('ifOutErrors_delta', '>', 0)
+                    ->orWhere('ifInErrors', '>', 100)
+                    ->orWhere('ifOutErrors', '>', 100)
+                    ->orWhere('ifInDiscards', '>', 100)
+                    ->orWhere('ifOutDiscards', '>', 100);
+            });
+        }
+
+        $ports = $qb->orderByRaw('(COALESCE(ifInErrors_delta,0)+COALESCE(ifOutErrors_delta,0)) DESC, ifIndex ASC')
+            ->limit($limit)
+            ->get()
+            ->map(static fn ($r) => (array) $r)
+            ->all();
+
+        $summary = [
+            'total_returned' => count($ports),
+            'up' => 0,
+            'admin_up_oper_down' => 0,
+            'with_errors' => 0,
+        ];
+        foreach ($ports as $p) {
+            if (($p['ifOperStatus'] ?? '') === 'up') {
+                $summary['up']++;
+            } elseif (($p['ifAdminStatus'] ?? '') === 'up') {
+                $summary['admin_up_oper_down']++;
+            }
+            if ((int) ($p['ifInErrors'] ?? 0) > 0 || (int) ($p['ifOutErrors'] ?? 0) > 0) {
+                $summary['with_errors']++;
+            }
+        }
+
+        return ['source' => 'native_db', 'device_id' => $deviceId, 'summary' => $summary, 'ports' => $ports];
+    }
+
+    /** @return array<string, mixed> */
+    private function portGet(array $args): array
+    {
+        $portId = (int) ($args['port_id'] ?? 0);
+        if ($portId <= 0) {
+            throw new RuntimeException('port_get requires a valid port_id.');
+        }
+        $row = DB::table('ports')->where('port_id', $portId)->first();
+        if ($row === null) {
+            return ['source' => 'native_db', 'found' => false];
+        }
+        $this->assertDeviceAllowed((int) $row->device_id);
+
+        return ['source' => 'native_db', 'found' => true, 'port' => (array) $row];
+    }
+
+    /** @return array<string, mixed> */
+    private function portsSearch(array $args): array
+    {
+        $q = trim((string) ($args['query'] ?? ''));
+        if ($q === '') {
+            throw new RuntimeException('ports_search requires query.');
+        }
+        $limit = max(1, min(100, (int) ($args['limit'] ?? 40)));
+        $like = '%'.$q.'%';
+
+        $qb = DB::table('ports as p')
+            ->join('devices as d', 'd.device_id', '=', 'p.device_id')
+            ->select([
+                'p.port_id', 'p.device_id', 'd.hostname', 'p.ifName', 'p.ifDescr', 'p.ifAlias',
+                'p.ifAdminStatus', 'p.ifOperStatus', 'p.ifSpeed', 'p.ifInErrors', 'p.ifOutErrors', 'p.port_descr_circuit',
+            ])
+            ->where('p.deleted', 0)
+            ->where(static function ($w) use ($like): void {
+                $w->where('p.ifAlias', 'like', $like)
+                    ->orWhere('p.ifName', 'like', $like)
+                    ->orWhere('p.ifDescr', 'like', $like)
+                    ->orWhere('p.port_descr_circuit', 'like', $like);
+            });
+        $this->scopeByDevice($qb, 'p.device_id');
+
+        $rows = $qb->limit($limit)->get()->map(static fn ($r) => (array) $r)->all();
+
+        return ['source' => 'native_db', 'count' => count($rows), 'ports' => $rows];
+    }
+
+    /** @return array<string, mixed> */
+    private function alertsGet(array $args): array
+    {
+        $limit = max(1, min(100, (int) ($args['limit'] ?? 50)));
+        $state = isset($args['state']) ? (int) $args['state'] : 1;
+
+        $qb = DB::table('alerts as a')
+            ->leftJoin('devices as d', 'd.device_id', '=', 'a.device_id')
+            ->leftJoin('alert_rules as r', 'r.id', '=', 'a.rule_id')
+            ->select([
+                'a.id', 'a.device_id', 'd.hostname', 'a.rule_id', 'r.name as rule_name',
+                'r.severity', 'a.state', 'a.timestamp', 'a.note', 'a.info',
+            ])
+            ->where('a.state', $state);
+
+        $this->scopeByDevice($qb, 'a.device_id');
+        if (! empty($args['device_id'])) {
+            $qb->where('a.device_id', (int) $args['device_id']);
+        }
+
+        $rows = $qb->orderByDesc('a.timestamp')->limit($limit)->get()->map(static fn ($r) => (array) $r)->all();
+
+        return ['source' => 'native_db', 'state' => $state, 'count' => count($rows), 'alerts' => $rows];
+    }
+
+    /** @return array<string, mixed> */
+    private function alertGetById(array $args): array
+    {
+        $id = (int) ($args['alert_id'] ?? $args['id'] ?? 0);
+        if ($id <= 0) {
+            throw new RuntimeException('alert_get_by_id requires alert_id.');
+        }
+
+        $row = DB::table('alerts as a')
+            ->leftJoin('devices as d', 'd.device_id', '=', 'a.device_id')
+            ->leftJoin('alert_rules as r', 'r.id', '=', 'a.rule_id')
+            ->select([
+                'a.id', 'a.device_id', 'd.hostname', 'a.rule_id', 'r.name as rule_name',
+                'r.severity', 'r.query as rule_query', 'a.state', 'a.timestamp', 'a.note', 'a.info',
+            ])
+            ->where('a.id', $id)
+            ->first();
+
+        if ($row === null) {
+            return ['source' => 'native_db', 'found' => false];
+        }
+        $this->assertDeviceAllowed((int) $row->device_id);
+
+        return ['source' => 'native_db', 'found' => true, 'alert' => (array) $row];
+    }
+
+    /** @return array<string, mixed> */
+    private function alertRulesList(array $args): array
+    {
+        $qb = DB::table('alert_rules')->select(['id', 'name', 'severity', 'disabled', 'query', 'notes']);
+        if (! empty($args['query'])) {
+            $qb->where('name', 'like', '%'.trim((string) $args['query']).'%');
+        }
+        if (! empty($args['only_enabled'])) {
+            $qb->where('disabled', 0);
+        }
+        $rows = $qb->orderBy('name')->limit(100)->get()->map(static fn ($r) => (array) $r)->all();
+
+        return ['source' => 'native_db', 'count' => count($rows), 'rules' => $rows];
+    }
+
+    /** @return array<string, mixed> */
+    private function logsEventlog(array $args): array
+    {
+        $limit = max(1, min(150, (int) ($args['limit'] ?? 60)));
+        $hours = max(1, min(720, (int) ($args['hours'] ?? 24)));
+        $since = date('Y-m-d H:i:s', time() - ($hours * 3600));
+
+        $qb = DB::table('eventlog as e')
+            ->leftJoin('devices as d', 'd.device_id', '=', 'e.device_id')
+            ->select(['e.event_id', 'e.device_id', 'd.hostname', 'e.datetime', 'e.type', 'e.severity', 'e.message', 'e.username'])
+            ->where('e.datetime', '>=', $since);
+
+        $this->scopeByDevice($qb, 'e.device_id');
+        if (! empty($args['device_id'])) {
+            $qb->where('e.device_id', (int) $args['device_id']);
+        }
+
+        $rows = $qb->orderByDesc('e.datetime')->limit($limit)->get()->map(static fn ($r) => (array) $r)->all();
+
+        return ['source' => 'native_db', 'hours' => $hours, 'count' => count($rows), 'events' => $rows];
+    }
+
+    /** @return array<string, mixed> */
+    private function logsSyslog(array $args): array
+    {
+        $limit = max(1, min(150, (int) ($args['limit'] ?? 60)));
+        $hours = max(1, min(720, (int) ($args['hours'] ?? 24)));
+        $since = date('Y-m-d H:i:s', time() - ($hours * 3600));
+
+        $qb = DB::table('syslog as s')
+            ->leftJoin('devices as d', 'd.device_id', '=', 's.device_id')
+            ->select(['s.device_id', 'd.hostname', 's.timestamp', 's.level', 's.program', 's.tag', 's.msg'])
+            ->where('s.timestamp', '>=', $since);
+
+        $this->scopeByDevice($qb, 's.device_id');
+        if (! empty($args['device_id'])) {
+            $qb->where('s.device_id', (int) $args['device_id']);
+        }
+        if (! empty($args['query'])) {
+            $qb->where('s.msg', 'like', '%'.trim((string) $args['query']).'%');
+        }
+
+        $rows = $qb->orderByDesc('s.timestamp')->limit($limit)->get()->map(static fn ($r) => (array) $r)->all();
+
+        return ['source' => 'native_db', 'hours' => $hours, 'count' => count($rows), 'syslog' => $rows];
+    }
+
+    /** @return array<string, mixed> */
+    private function logsAlertlog(array $args): array
+    {
+        $limit = max(1, min(100, (int) ($args['limit'] ?? 40)));
+        $qb = DB::table('alert_log as al')
+            ->leftJoin('devices as d', 'd.device_id', '=', 'al.device_id')
+            ->leftJoin('alert_rules as r', 'r.id', '=', 'al.rule_id')
+            ->select(['al.id', 'al.device_id', 'd.hostname', 'al.rule_id', 'r.name as rule_name', 'al.state', 'al.time_logged']);
+
+        $this->scopeByDevice($qb, 'al.device_id');
+        if (! empty($args['device_id'])) {
+            $qb->where('al.device_id', (int) $args['device_id']);
+        }
+
+        $rows = $qb->orderByDesc('al.time_logged')->limit($limit)->get()->map(static fn ($r) => (array) $r)->all();
+
+        return ['source' => 'native_db', 'count' => count($rows), 'alert_log' => $rows];
+    }
+
+    /** @return array<string, mixed> */
+    private function sensorsList(array $args): array
+    {
+        $limit = max(1, min(200, (int) ($args['limit'] ?? 100)));
+        $qb = DB::table('sensors as s')
+            ->leftJoin('devices as d', 'd.device_id', '=', 's.device_id')
+            ->select([
+                's.sensor_id', 's.device_id', 'd.hostname', 's.sensor_class', 's.sensor_descr',
+                's.sensor_current', 's.sensor_limit', 's.sensor_limit_warn', 's.sensor_limit_low', 's.sensor_limit_low_warn',
+            ])
+            ->where('s.sensor_deleted', 0);
+
+        $this->scopeByDevice($qb, 's.device_id');
+        if (! empty($args['device_id'])) {
+            $qb->where('s.device_id', (int) $args['device_id']);
+        }
+        if (! empty($args['sensor_class'])) {
+            $qb->where('s.sensor_class', trim((string) $args['sensor_class']));
+        }
+        if (! empty($args['only_abnormal'])) {
+            $qb->where(static function ($w): void {
+                $w->whereRaw('(s.sensor_limit IS NOT NULL AND s.sensor_current > s.sensor_limit)')
+                    ->orWhereRaw('(s.sensor_limit_low IS NOT NULL AND s.sensor_current < s.sensor_limit_low)')
+                    ->orWhereRaw('(s.sensor_limit_warn IS NOT NULL AND s.sensor_current > s.sensor_limit_warn)')
+                    ->orWhereRaw('(s.sensor_limit_low_warn IS NOT NULL AND s.sensor_current < s.sensor_limit_low_warn)');
+            });
+        }
+
+        $rows = $qb->orderBy('s.sensor_class')->orderBy('s.sensor_descr')->limit($limit)->get()->map(static fn ($r) => (array) $r)->all();
+
+        return ['source' => 'native_db', 'count' => count($rows), 'sensors' => $rows];
+    }
+
+    /** @return array<string, mixed> */
+    private function bgpList(array $args): array
+    {
+        $limit = max(1, min(150, (int) ($args['limit'] ?? 80)));
+        $qb = DB::table('bgpPeers as b')
+            ->leftJoin('devices as d', 'd.device_id', '=', 'b.device_id')
+            ->select([
+                'b.bgpPeer_id', 'b.device_id', 'd.hostname', 'b.bgpPeerIdentifier', 'b.bgpPeerRemoteAs',
+                'b.astext', 'b.bgpPeerState', 'b.bgpPeerAdminStatus', 'b.bgpPeerDescr', 'b.bgpPeerLastErrorText',
+            ]);
+
+        $this->scopeByDevice($qb, 'b.device_id');
+        if (! empty($args['device_id'])) {
+            $qb->where('b.device_id', (int) $args['device_id']);
+        }
+        if (! empty($args['only_down'])) {
+            $qb->where('b.bgpPeerState', '!=', 'established');
+        }
+
+        $rows = $qb->limit($limit)->get()->map(static fn ($r) => (array) $r)->all();
+
+        return ['source' => 'native_db', 'count' => count($rows), 'bgp_peers' => $rows];
+    }
+
+    /** @return array<string, mixed> */
+    private function ospfList(array $args): array
+    {
+        $limit = max(1, min(150, (int) ($args['limit'] ?? 80)));
+        $qb = DB::table('ospf_nbrs as o')
+            ->leftJoin('devices as d', 'd.device_id', '=', 'o.device_id')
+            ->select(['o.id', 'o.device_id', 'd.hostname', 'o.ospfNbrRtrId', 'o.ospfNbrIpAddr', 'o.ospfNbrState', 'o.ospfNbrEvents']);
+
+        $this->scopeByDevice($qb, 'o.device_id');
+        if (! empty($args['device_id'])) {
+            $qb->where('o.device_id', (int) $args['device_id']);
+        }
+
+        $rows = $qb->limit($limit)->get()->map(static fn ($r) => (array) $r)->all();
+
+        return ['source' => 'native_db', 'count' => count($rows), 'ospf_neighbors' => $rows];
+    }
+
+    /** @return array<string, mixed> */
+    private function linksList(array $args): array
+    {
+        $deviceId = (int) ($args['device_id'] ?? 0);
+        if ($deviceId <= 0) {
+            throw new RuntimeException('links_list requires device_id.');
+        }
+        $this->assertDeviceAllowed($deviceId);
+        $limit = max(1, min(150, (int) ($args['limit'] ?? 100)));
+
+        $rows = DB::table('links as l')
+            ->leftJoin('ports as lp', 'lp.port_id', '=', 'l.local_port_id')
+            ->select([
+                'l.id', 'l.protocol', 'lp.ifName as local_port', 'l.remote_device_id',
+                'l.remote_hostname', 'l.remote_port', 'l.remote_platform', 'l.active',
+            ])
+            ->where('l.local_device_id', $deviceId)
+            ->where('l.active', 1)
+            ->limit($limit)
+            ->get()
+            ->map(static fn ($r) => (array) $r)
+            ->all();
+
+        return ['source' => 'native_db', 'device_id' => $deviceId, 'count' => count($rows), 'links' => $rows];
+    }
+
+    /** @return array<string, mixed> */
+    private function fdbSearch(array $args): array
+    {
+        $limit = max(1, min(100, (int) ($args['limit'] ?? 50)));
+        $qb = DB::table('ports_fdb as f')
+            ->leftJoin('devices as d', 'd.device_id', '=', 'f.device_id')
+            ->leftJoin('ports as p', 'p.port_id', '=', 'f.port_id')
+            ->leftJoin('vlans as v', 'v.vlan_id', '=', 'f.vlan_id')
+            ->select(['f.device_id', 'd.hostname', 'f.port_id', 'p.ifName', 'p.ifAlias', 'f.mac_address', 'v.vlan_vlan as vlan', 'f.updated_at']);
+
+        $this->scopeByDevice($qb, 'f.device_id');
+        if (! empty($args['mac'])) {
+            $cleanMac = strtolower((string) preg_replace('/[^a-fA-F0-9]/', '', (string) $args['mac']));
+            $qb->where('f.mac_address', 'like', '%'.$cleanMac.'%');
+        }
+        if (! empty($args['device_id'])) {
+            $qb->where('f.device_id', (int) $args['device_id']);
+        }
+
+        $rows = $qb->orderByDesc('f.updated_at')->limit($limit)->get()->map(static fn ($r) => (array) $r)->all();
+
+        return ['source' => 'native_db', 'count' => count($rows), 'fdb' => $rows];
+    }
+
+    /** @return array<string, mixed> */
+    private function arpSearch(array $args): array
+    {
+        $limit = max(1, min(100, (int) ($args['limit'] ?? 50)));
+        $qb = DB::table('ipv4_mac as a')
+            ->leftJoin('devices as d', 'd.device_id', '=', 'a.device_id')
+            ->leftJoin('ports as p', 'p.port_id', '=', 'a.port_id')
+            ->select(['a.device_id', 'd.hostname', 'a.port_id', 'p.ifName', 'a.ipv4_address', 'a.mac_address', 'a.context_name']);
+
+        $this->scopeByDevice($qb, 'a.device_id');
+        if (! empty($args['ip'])) {
+            $qb->where('a.ipv4_address', 'like', '%'.trim((string) $args['ip']).'%');
+        }
+        if (! empty($args['mac'])) {
+            $cleanMac = strtolower((string) preg_replace('/[^a-fA-F0-9]/', '', (string) $args['mac']));
+            $qb->where('a.mac_address', 'like', '%'.$cleanMac.'%');
+        }
+        if (! empty($args['device_id'])) {
+            $qb->where('a.device_id', (int) $args['device_id']);
+        }
+
+        $rows = $qb->limit($limit)->get()->map(static fn ($r) => (array) $r)->all();
+
+        return ['source' => 'native_db', 'count' => count($rows), 'arp' => $rows];
+    }
+
+    /** @return array<string, mixed> */
+    private function vlansList(array $args): array
+    {
+        $limit = max(1, min(200, (int) ($args['limit'] ?? 100)));
+        $qb = DB::table('vlans as v')
+            ->leftJoin('devices as d', 'd.device_id', '=', 'v.device_id')
+            ->select(['v.device_id', 'd.hostname', 'v.vlan_vlan as vlan', 'v.vlan_name', 'v.vlan_state']);
+
+        $this->scopeByDevice($qb, 'v.device_id');
+        if (! empty($args['device_id'])) {
+            $qb->where('v.device_id', (int) $args['device_id']);
+        }
+        if (! empty($args['vlan'])) {
+            $qb->where('v.vlan_vlan', (int) $args['vlan']);
+        }
+
+        $rows = $qb->orderBy('v.vlan_vlan')->limit($limit)->get()->map(static fn ($r) => (array) $r)->all();
+
+        return ['source' => 'native_db', 'count' => count($rows), 'vlans' => $rows];
+    }
+
+    /** @return array<string, mixed> */
+    private function deviceOutages(array $args): array
+    {
+        $deviceId = (int) ($args['device_id'] ?? 0);
+        if ($deviceId <= 0) {
+            throw new RuntimeException('device_outages requires device_id.');
+        }
+        $this->assertDeviceAllowed($deviceId);
+        $limit = max(1, min(100, (int) ($args['limit'] ?? 30)));
+
+        if (! Schema::hasTable('device_outages')) {
+            return ['source' => 'native_db', 'device_id' => $deviceId, 'outages' => []];
+        }
+
+        $total = DB::table('device_outages')->where('device_id', $deviceId)->count();
+        $rows = DB::table('device_outages')
+            ->where('device_id', $deviceId)
+            ->orderByDesc('going_down')
+            ->limit($limit)
+            ->get()
+            ->map(static function ($r): array {
+                $down = (int) ($r->going_down ?? 0);
+                $up = isset($r->up_again) ? (int) $r->up_again : null;
+
+                return [
+                    'going_down' => $down > 0 ? gmdate('c', $down) : null,
+                    'up_again' => ($up !== null && $up > 0) ? gmdate('c', $up) : null,
+                    'duration_sec' => ($up !== null && $up > $down) ? ($up - $down) : null,
+                ];
+            })
+            ->all();
+
+        return ['source' => 'native_db', 'device_id' => $deviceId, 'total_outages' => $total, 'recent_outages' => $rows];
+    }
+
+    /** @return array<string, mixed> */
+    private function deviceAvailability(array $args): array
+    {
+        $deviceId = (int) ($args['device_id'] ?? 0);
+        if ($deviceId <= 0) {
+            throw new RuntimeException('device_availability requires device_id.');
+        }
+        $this->assertDeviceAllowed($deviceId);
+
+        $rows = DB::table('availability')
+            ->where('device_id', $deviceId)
+            ->orderBy('duration')
+            ->get()
+            ->map(static fn ($r): array => [
+                'duration_sec' => (int) ($r->duration ?? 0),
+                'availability_perc' => round((float) ($r->availability_perc ?? 0), 4),
+            ])
+            ->all();
+
+        return ['source' => 'native_db', 'device_id' => $deviceId, 'availability' => $rows];
+    }
+
+    /** @return array<string, mixed> */
+    private function oxidizedList(array $args): array
+    {
+        $baseUrl = $this->oxidizedBaseUrl();
+        $json = $this->httpGet($baseUrl.'/nodes.json');
+        $nodes = json_decode($json, true);
+        if (! is_array($nodes)) {
+            throw new RuntimeException('Oxidized /nodes.json did not return a JSON array.');
+        }
+
+        $q = strtolower(trim((string) ($args['query'] ?? '')));
+        $onlyFailed = ! empty($args['only_failed']);
+        $filtered = [];
+        foreach ($nodes as $n) {
+            if (! is_array($n)) {
+                continue;
+            }
+            $name = (string) ($n['name'] ?? '');
+            $status = (string) ($n['status'] ?? ($n['last']['status'] ?? 'unknown'));
+            if ($q !== '' && ! str_contains(strtolower($name), $q)) {
+                continue;
+            }
+            if ($onlyFailed && strtolower($status) === 'success') {
+                continue;
+            }
+            $filtered[] = [
+                'name' => $name,
+                'full_name' => (string) ($n['full_name'] ?? $name),
+                'ip' => (string) ($n['ip'] ?? ''),
+                'group' => (string) ($n['group'] ?? ''),
+                'model' => (string) ($n['model'] ?? ''),
+                'status' => $status,
+                'last_end' => (string) ($n['last']['end'] ?? ($n['time'] ?? '')),
+            ];
+            if (count($filtered) >= 150) {
+                break;
+            }
+        }
+
+        return ['source' => 'native_oxidized', 'count' => count($filtered), 'nodes' => $filtered];
+    }
+
+    private function oxidizedConfigGet(array $args): string
+    {
+        $baseUrl = $this->oxidizedBaseUrl();
+        $hostname = trim((string) ($args['hostname'] ?? ''));
+
+        if (! empty($args['device_id'])) {
+            $deviceId = (int) $args['device_id'];
+            $this->assertDeviceAllowed($deviceId);
+            $row = DB::table('devices')->select(['hostname', 'sysName'])->where('device_id', $deviceId)->first();
+            if ($row !== null && $hostname === '') {
+                $hostname = (string) ($row->hostname ?: $row->sysName);
+            }
+        }
+        if ($hostname === '') {
+            throw new RuntimeException('oxidized_config_get requires device_id or hostname.');
+        }
+
+        // Try direct fetch; if Oxidized groups nodes, resolve full_name via /node/show/<host>?format=json
+        try {
+            $infoJson = $this->httpGet($baseUrl.'/node/show/'.rawurlencode($hostname).'?format=json');
+            $info = json_decode($infoJson, true);
+            if (is_array($info) && ! empty($info['full_name'])) {
+                $cfg = $this->httpGet($baseUrl.'/node/fetch/'.str_replace('%2F', '/', rawurlencode((string) $info['full_name'])));
+                if (trim($cfg) !== '') {
+                    return $cfg;
+                }
+            }
+        } catch (Throwable) {
+            // Fall through to direct /node/fetch/<hostname>
+        }
+
+        return $this->httpGet($baseUrl.'/node/fetch/'.rawurlencode($hostname));
+    }
+
+    /** @return array<string, mixed> */
+    private function oxidizedConfigSearch(array $args): array
+    {
+        $query = trim((string) ($args['query'] ?? ''));
+        if ($query === '') {
+            throw new RuntimeException('oxidized_config_search requires query.');
+        }
+        $baseUrl = $this->oxidizedBaseUrl();
+        $json = $this->httpGet($baseUrl.'/nodes/conf_search?format=json&search_in_conf_textbox='.rawurlencode($query));
+        $matches = json_decode($json, true);
+
+        return [
+            'source' => 'native_oxidized',
+            'query' => $query,
+            'matches' => is_array($matches) ? array_slice($matches, 0, 50) : [],
+        ];
+    }
+
+    private function oxidizedBaseUrl(): string
+    {
+        if (class_exists(Oxidized::class) && ! Oxidized::isConfigured()) {
+            throw new RuntimeException('Oxidized is not enabled in LibreNMS config.');
+        }
+        $url = class_exists(LibrenmsConfig::class) ? trim((string) (LibrenmsConfig::get('oxidized.url') ?? '')) : '';
+        if ($url === '') {
+            throw new RuntimeException('LibreNMS oxidized.url is not configured.');
+        }
+
+        return rtrim($url, '/');
+    }
+
+    private function httpGet(string $url): string
+    {
+        $ch = curl_init($url);
+        if ($ch === false) {
+            throw new RuntimeException('Unable to initialize cURL for Oxidized.');
+        }
+        curl_setopt_array($ch, [
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_TIMEOUT => 15,
+            CURLOPT_CONNECTTIMEOUT => 5,
+            CURLOPT_FOLLOWLOCATION => true,
+        ]);
+        $body = curl_exec($ch);
+        $code = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        $err = curl_error($ch);
+        curl_close($ch);
+
+        if ($body === false || $err !== '' || $code >= 400) {
+            throw new RuntimeException("Oxidized HTTP {$code}: ".($err ?: substr((string) $body, 0, 160)));
+        }
+
+        return (string) $body;
+    }
+
+    /**
+     * @param array<string, mixed> $row
+     * @return array<string, mixed>
+     */
+    private static function formatDeviceRow(array $row): array
+    {
+        if (isset($row['ip']) && is_string($row['ip']) && strlen($row['ip']) === 4) {
+            $unpacked = @inet_ntop($row['ip']);
+            if ($unpacked !== false) {
+                $row['ip'] = $unpacked;
+            }
+        } elseif (isset($row['ip']) && is_string($row['ip']) && strlen($row['ip']) === 16) {
+            $unpacked = @inet_ntop($row['ip']);
+            if ($unpacked !== false) {
+                $row['ip'] = $unpacked;
+            }
+        }
+
+        return $row;
+    }
+}

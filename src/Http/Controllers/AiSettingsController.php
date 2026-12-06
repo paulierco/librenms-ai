@@ -224,7 +224,8 @@ final class AiSettingsController extends Controller
         $this->authorizeAdmin($request);
 
         $validated = $request->validate([
-            'mcp_url' => ['required', 'url', 'max:500'],
+            'data_backend' => ['nullable', 'string', 'in:native_first,native_only,mcp_only'],
+            'mcp_url' => ['nullable', 'url', 'max:500'],
             'mcp_bearer_token' => ['nullable', 'string', 'max:500'],
             'clear_mcp_token' => ['nullable', 'boolean'],
             'mcp_verify_ssl' => ['nullable', 'boolean'],
@@ -277,7 +278,8 @@ final class AiSettingsController extends Controller
         $rawBridges = is_array($request->input('enabled_bridges')) ? $request->input('enabled_bridges') : [];
 
         $saved = SettingsStore::save([
-            'mcp_url' => $validated['mcp_url'],
+            'data_backend' => $validated['data_backend'] ?? SettingsStore::BACKEND_NATIVE_FIRST,
+            'mcp_url' => (string) ($validated['mcp_url'] ?? ''),
             'mcp_bearer_token' => $validated['mcp_bearer_token'] ?? '',
             'clear_mcp_token' => $request->boolean('clear_mcp_token'),
             'mcp_verify_ssl' => $request->boolean('mcp_verify_ssl'),

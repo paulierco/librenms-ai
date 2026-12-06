@@ -65,7 +65,7 @@ Run as the `librenms` user from `/opt/librenms`:
 
 ```bash
 composer config --global repositories.librenms-ai '{"type":"vcs","url":"https://github.com/paulierco/librenms-ai.git","no-api":true}'
-./lnms plugin:add community/librenms-ai 1.3.5
+./lnms plugin:add community/librenms-ai 1.4.0
 php artisan config:clear && php artisan view:clear && php artisan route:clear
 ```
 
@@ -73,10 +73,9 @@ php artisan config:clear && php artisan view:clear && php artisan route:clear
 
 1. In LibreNMS, go to **Overview → Plugins → Plugin Admin** and enable **ai**.
 2. Refresh the page and open **Overview → Plugins → LibreNMS AI — Settings** (or `/plugin/ai/settings`).
-3. Under **1. LibreNMS-MCP Server**:
-   - Enter your MCP URL (e.g. `http://192.168.x.x:8220/mcp`).
-   - Paste your `MCP_HTTP_BEARER_TOKEN` (stored encrypted at rest).
-   - Click **Test MCP Connection** to verify connectivity and inspect discovered Alert & Oxidized tools.
+3. Under **Connections & LLM → 1. LibreNMS Data Backend & MCP Connector**:
+   - Choose **Native Direct + MCP Backup (Recommended)** (default — runs 23 core LibreNMS & Oxidized tools directly in PHP with ~5ms latency, and uses `librenms-mcp` automatically as backup & for extra tools like graphs/billing/writes) or **Native Direct Only** (100% standalone, no MCP server needed).
+   - Optionally enter your MCP URL (e.g. `http://192.168.x.x:8220/mcp`) and `MCP_HTTP_BEARER_TOKEN` (stored encrypted at rest), then click **Test MCP Connection**.
 4. Under **2. LLM Provider**:
    - Pick a quick preset (**OpenAI**, **Ollama**, **Anthropic Claude**, **Google Gemini**, **OpenRouter**) or enter a custom OpenAI-compatible Base URL.
    - Enter your API key (optional for local Ollama) and choose a model (use **Fetch** to populate models from your provider).

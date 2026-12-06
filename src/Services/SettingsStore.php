@@ -26,6 +26,9 @@ final class SettingsStore
     public const FILTER_ALL = 'all';
     public const MODE_READ_ONLY = 'read_only';
     public const MODE_READ_WRITE = 'read_write';
+    public const BACKEND_NATIVE_FIRST = 'native_first';
+    public const BACKEND_NATIVE_ONLY = 'native_only';
+    public const BACKEND_MCP_ONLY = 'mcp_only';
 
     public const DEFAULT_SYSTEM_PROMPT = <<<'PROMPT'
 You are LibreNMS AI, an expert read-only Network Operations (NOC) and SRE assistant embedded inside LibreNMS.
@@ -53,6 +56,7 @@ PROMPT;
 
         $cfgKey = self::CONFIG_KEY;
         $defaults = [
+            'data_backend' => self::normalizeDataBackend((string) self::cfg($cfgKey.'.data_backend', self::BACKEND_NATIVE_FIRST)),
             'mcp_url' => rtrim((string) self::cfg($cfgKey.'.mcp_url', ''), '/'),
             'mcp_bearer_token' => trim((string) self::cfg($cfgKey.'.mcp_bearer_token', '')),
             'mcp_verify_ssl' => (bool) self::cfg($cfgKey.'.mcp_verify_ssl', true),
@@ -105,6 +109,9 @@ PROMPT;
             return self::$memo = $defaults;
         }
 
+        if (isset($stored['data_backend']) && is_string($stored['data_backend'])) {
+            $defaults['data_backend'] = self::normalizeDataBackend($stored['data_backend']);
+        }
         if (isset($stored['mcp_url']) && is_string($stored['mcp_url'])) {
             $defaults['mcp_url'] = rtrim(trim($stored['mcp_url']), '/');
         }
@@ -243,6 +250,7 @@ PROMPT;
             $existing = is_array($plugin->settings) ? $plugin->settings : [];
             $next = $existing;
 
+            $next['data_backend'] = self::normalizeDataBackend((string) ($input['data_backend'] ?? self::BACKEND_NATIVE_FIRST));
             $next['mcp_url'] = rtrim(trim((string) ($input['mcp_url'] ?? '')), '/');
             $next['mcp_verify_ssl'] = ! empty($input['mcp_verify_ssl']);
             $next['mcp_timeout'] = self::clampInt((int) ($input['mcp_timeout'] ?? 30), 5, 120);
@@ -410,8 +418,23 @@ PROMPT;
     public static function isConfigured(): bool
     {
         $all = self::all();
+        if ($all['llm_model'] === '' || $all['llm_base_url'] === '') {
+            return false;
+        }
+        if (($all['data_backend'] ?? self::BACKEND_NATIVE_FIRST) === self::BACKEND_MCP_ONLY) {
+            return $all['mcp_url'] !== '';
+        }
 
-        return $all['mcp_url'] !== '' && $all['llm_model'] !== '' && $all['llm_base_url'] !== '';
+        return true;
+    }
+
+    public static function normalizeDataBackend(string $mode): string
+    {
+        $m = strtolower(trim($mode));
+
+        return in_array($m, [self::BACKEND_NATIVE_FIRST, self::BACKEND_NATIVE_ONLY, self::BACKEND_MCP_ONLY], true)
+            ? $m
+            : self::BACKEND_NATIVE_FIRST;
     }
 
     public static function isAdminUser(mixed $user): bool

@@ -63,7 +63,7 @@ final class AiAgentService
      * @param array<string, mixed> $userPrefs Per-user preferences (response_style, personal_rules)
      */
     public function __construct(
-        private readonly McpClient $mcp,
+        private readonly ?McpClient $mcp,
         private readonly LlmClient $llm,
         private readonly int $maxSteps = 8,
         private readonly int $maxToolChars = 14000,
@@ -79,6 +79,8 @@ final class AiAgentService
         private readonly bool $requireWriteConfirmation = true,
         private readonly bool $blockDestructive = true,
         private readonly string $username = '',
+        private readonly string $dataBackend = SettingsStore::BACKEND_NATIVE_FIRST,
+        private readonly ?NativeLibreNmsToolset $nativeTools = null,
     ) {
     }
 
@@ -90,6 +92,11 @@ final class AiAgentService
         $cfg = SettingsStore::resolveLlmConfig($effectiveProfile);
         $bridge = ! empty($cfg['enable_plugin_bridges']) ? new PluginBridgeManager($user) : null;
         $selfDiag = ! empty($cfg['enable_self_diagnostics']) ? new SelfDiagnosticsService($user) : null;
+        $dataBackend = SettingsStore::normalizeDataBackend((string) ($cfg['data_backend'] ?? SettingsStore::BACKEND_NATIVE_FIRST));
+        $nativeTools = $dataBackend !== SettingsStore::BACKEND_MCP_ONLY ? new NativeLibreNmsToolset($user) : null;
+        $mcpClient = ($dataBackend !== SettingsStore::BACKEND_NATIVE_ONLY && trim((string) ($cfg['mcp_url'] ?? '')) !== '')
+            ? McpClient::fromSettings($cfg)
+            : null;
 
         $userId = 0;
         $username = '';
@@ -112,7 +119,7 @@ final class AiAgentService
         }
 
         return new self(
-            mcp: McpClient::fromSettings($cfg),
+            mcp: $mcpClient,
             llm: LlmClient::fromSettings($cfg),
             maxSteps: (int) ($cfg['max_tool_steps'] ?? 8),
             maxToolChars: (int) ($cfg['max_tool_chars'] ?? 14000),
@@ -128,6 +135,8 @@ final class AiAgentService
             requireWriteConfirmation: (bool) ($cfg['require_write_confirmation'] ?? true),
             blockDestructive: (bool) ($cfg['block_destructive_deletes'] ?? true),
             username: $username,
+            dataBackend: $dataBackend,
+            nativeTools: $nativeTools,
         );
     }
 
@@ -153,8 +162,36 @@ final class AiAgentService
             }
         };
 
-        $emit(['type' => 'status', 'text' => 'Connecting to LibreNMS tools…']);
-        $mcpTools = $this->mcp->listTools();
+        $emit(['type' => 'status', 'text' => 'Loading LibreNMS tools…']);
+        $nativeToolList = $this->nativeTools !== null ? $this->nativeTools->getTools() : [];
+        $nativeNameSet = [];
+        foreach ($nativeToolList as $nt) {
+            if (! empty($nt['name'])) {
+                $nativeNameSet[(string) $nt['name']] = true;
+            }
+        }
+
+        $mcpTools = [];
+        if ($this->mcp !== null && $this->dataBackend !== SettingsStore::BACKEND_NATIVE_ONLY) {
+            try {
+                foreach ($this->mcp->listTools() as $mt) {
+                    if (! is_array($mt) || empty($mt['name'])) {
+                        continue;
+                    }
+                    // In native_first mode, native direct tools take precedence over duplicate MCP tool names
+                    if ($this->dataBackend === SettingsStore::BACKEND_NATIVE_FIRST && isset($nativeNameSet[(string) $mt['name']])) {
+                        continue;
+                    }
+                    $mcpTools[] = $mt;
+                }
+            } catch (Throwable $e) {
+                // In native_first mode, an unreachable MCP backup is non-fatal
+                if ($this->dataBackend === SettingsStore::BACKEND_MCP_ONLY) {
+                    throw $e;
+                }
+            }
+        }
+
         $pluginTools = $this->pluginBridge !== null ? $this->pluginBridge->listTools() : [];
         $selfTools = $this->selfDiagnostics !== null ? $this->selfDiagnostics->listTools() : [];
         $manualStore = new ManualLibraryStore();
@@ -198,7 +235,7 @@ final class AiAgentService
         }
 
         $allTools = WriteActionManager::filterToolsForPolicy(
-            array_merge($manualTools, $selfTools, $pluginTools, $extraTools, $mcpTools),
+            array_merge($manualTools, $selfTools, $pluginTools, $extraTools, $nativeToolList, $mcpTools),
             $this->canWrite,
             $this->blockDestructive
         );
@@ -295,8 +332,10 @@ final class AiAgentService
                             if (isset($extraToolMap[$toolName])) {
                                 $metaExt = $extraToolMap[$toolName];
                                 $result = $this->extraMcpClients[$metaExt['slug']]->callTool($metaExt['orig'], $toolArgs, $this->maxToolChars);
-                            } else {
+                            } elseif ($this->mcp !== null) {
                                 $result = $this->mcp->callTool($toolName, $toolArgs, $this->maxToolChars);
+                            } else {
+                                throw new \RuntimeException("Write tool '{$toolName}' requires LibreNMS-MCP.");
                             }
                             WriteActionManager::logAuditEvent($this->username, $toolName, $toolArgs, empty($result['isError']));
                         }
@@ -320,8 +359,20 @@ final class AiAgentService
                     } elseif (isset($extraToolMap[$toolName])) {
                         $metaExt = $extraToolMap[$toolName];
                         $result = $this->extraMcpClients[$metaExt['slug']]->callTool($metaExt['orig'], $toolArgs, $this->maxToolChars);
-                    } else {
+                    } elseif ($this->nativeTools !== null && NativeLibreNmsToolset::handlesTool($toolName)) {
+                        try {
+                            $result = $this->nativeTools->callTool($toolName, $toolArgs, $this->maxToolChars);
+                        } catch (Throwable $nativeErr) {
+                            if ($this->mcp !== null && $this->dataBackend === SettingsStore::BACKEND_NATIVE_FIRST) {
+                                $result = $this->mcp->callTool($toolName, $toolArgs, $this->maxToolChars);
+                            } else {
+                                throw $nativeErr;
+                            }
+                        }
+                    } elseif ($this->mcp !== null) {
                         $result = $this->mcp->callTool($toolName, $toolArgs, $this->maxToolChars);
+                    } else {
+                        throw new \RuntimeException("Tool '{$toolName}' requires LibreNMS-MCP, which is not configured.");
                     }
                     $durationMs = (int) round((microtime(true) - $t0) * 1000);
 

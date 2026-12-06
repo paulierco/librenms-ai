@@ -16,6 +16,7 @@ require_once __DIR__.'/../src/Services/WriteActionManager.php';
 require_once __DIR__.'/../src/Services/AttachmentStore.php';
 require_once __DIR__.'/../src/Services/ManualLibraryStore.php';
 require_once __DIR__.'/../src/Services/DigestService.php';
+require_once __DIR__.'/../src/Services/NativeLibreNmsToolset.php';
 
 use LibreNMS\Plugins\Ai\Services\AiAgentService;
 use LibreNMS\Plugins\Ai\Services\AttachmentStore;
@@ -25,6 +26,7 @@ use LibreNMS\Plugins\Ai\Services\KnowledgeStore;
 use LibreNMS\Plugins\Ai\Services\LlmClient;
 use LibreNMS\Plugins\Ai\Services\ManualLibraryStore;
 use LibreNMS\Plugins\Ai\Services\McpClient;
+use LibreNMS\Plugins\Ai\Services\NativeLibreNmsToolset;
 use LibreNMS\Plugins\Ai\Services\PluginBridgeManager;
 use LibreNMS\Plugins\Ai\Services\SelfDiagnosticsService;
 use LibreNMS\Plugins\Ai\Services\SettingsStore;
@@ -342,5 +344,20 @@ assert(str_contains($digest, 'Diagnose switch0-7') && str_contains($digest, '[1]
 assert(AiAgentService::stitchContinuation('| **Ak', 'vorado** | OK |') === '| **Akvorado** | OK |');
 assert(AiAgentService::stitchContinuation("Line 1.", "Line 2.") === "Line 1.\nLine 2.");
 echo "PASS AiAgentService context compaction, digest fallback & continuation stitching\n";
+
+// 19. NativeLibreNmsToolset & data backend normalization
+assert(SettingsStore::normalizeDataBackend('native_first') === SettingsStore::BACKEND_NATIVE_FIRST);
+assert(SettingsStore::normalizeDataBackend('NATIVE_ONLY') === SettingsStore::BACKEND_NATIVE_ONLY);
+assert(SettingsStore::normalizeDataBackend('mcp_only') === SettingsStore::BACKEND_MCP_ONLY);
+assert(SettingsStore::normalizeDataBackend('invalid') === SettingsStore::BACKEND_NATIVE_FIRST);
+$native = new NativeLibreNmsToolset();
+$nativeSchemas = $native->getTools();
+assert(count($nativeSchemas) === 23);
+assert(NativeLibreNmsToolset::handlesTool('device_get') === true);
+assert(NativeLibreNmsToolset::handlesTool('device_ports') === true);
+assert(NativeLibreNmsToolset::handlesTool('oxidized_config_get') === true);
+assert(NativeLibreNmsToolset::handlesTool('links_list') === true);
+assert(NativeLibreNmsToolset::handlesTool('nonexistent_tool') === false);
+echo "PASS NativeLibreNmsToolset tool schemas & backend mode normalization\n";
 
 echo "All unit tests passed.\n";
