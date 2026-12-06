@@ -328,4 +328,16 @@ assert(in_array('/migrate', $rbCmds, true));
 assert(in_array('/topology', $rbCmds, true));
 echo "PASS DigestService webhook payloads & v1.3.0 NOC runbooks\n";
 
+// 18. AiAgentService context compaction & compact digest fallback
+$hugeMsgs = [
+    ['role' => 'user', 'content' => 'Diagnose switch0-7'],
+    ['role' => 'tool', 'name' => 'device_ports', 'content' => str_repeat('port_data_', 5000)],
+    ['role' => 'tool', 'name' => 'sensors_list', 'content' => str_repeat('sensor_data_', 5000)],
+];
+$compacted = AiAgentService::compactMessagesForContext($hugeMsgs, 4000);
+assert(strlen($compacted[1]['content']) < 2000 && str_contains($compacted[1]['content'], 'compacted for context budget'));
+$digest = AiAgentService::buildCompactToolDigest('Diagnose switch0-7', [['name' => 'device_ports'], ['name' => 'sensors_list']], $hugeMsgs, 5000);
+assert(str_contains($digest, 'Diagnose switch0-7') && str_contains($digest, '[1] device_ports') && strlen($digest) <= 5500);
+echo "PASS AiAgentService context compaction & compact digest fallback\n";
+
 echo "All unit tests passed.\n";

@@ -234,7 +234,8 @@ final class AiAgentService
         for ($step = 1; $step <= $this->maxSteps; $step++) {
             $steps = $step;
             $emit(['type' => 'status', 'text' => $step === 1 ? 'Thinking…' : 'Analyzing results…']);
-            $response = $this->llm->chat($system, $messages, $selectedTools);
+            $payloadMessages = self::compactMessagesForContext($messages, 90000);
+            $response = $this->llm->chat($system, $payloadMessages, $selectedTools);
             $totalPromptTokens += (int) ($response['usage']['prompt_tokens'] ?? 0);
             $totalCompletionTokens += (int) ($response['usage']['completion_tokens'] ?? 0);
 
@@ -385,14 +386,34 @@ final class AiAgentService
         // If we hit maxSteps while still calling tools, ask for a final summary without tools
         if ($finalReply === '') {
             $emit(['type' => 'status', 'text' => 'Summarizing findings…']);
-            $messages[] = [
+            $summaryMessages = self::compactMessagesForContext($messages, 60000);
+            $summaryMessages[] = [
                 'role' => 'user',
-                'content' => 'Please summarize your findings so far based on the tool outputs above.',
+                'content' => 'Stop calling tools. Based on all the tool outputs gathered above, write your complete, structured final answer now.',
             ];
-            $summary = $this->llm->chat($system, $messages, []);
-            $totalPromptTokens += (int) ($summary['usage']['prompt_tokens'] ?? 0);
-            $totalCompletionTokens += (int) ($summary['usage']['completion_tokens'] ?? 0);
-            $finalReply = trim($summary['content']);
+            try {
+                $summary = $this->llm->chat($system, $summaryMessages, []);
+                $totalPromptTokens += (int) ($summary['usage']['prompt_tokens'] ?? 0);
+                $totalCompletionTokens += (int) ($summary['usage']['completion_tokens'] ?? 0);
+                $finalReply = trim($summary['content']);
+            } catch (Throwable) {
+                $finalReply = '';
+            }
+        }
+
+        // Guaranteed fallback: if the provider returned empty content or choked on a large tool-call transcript,
+        // synthesize from a clean single-message digest of all collected tool outputs.
+        if ($finalReply === '' && $toolsUsed !== []) {
+            $emit(['type' => 'status', 'text' => 'Compiling compact diagnostic summary…']);
+            $digestPrompt = self::buildCompactToolDigest($question, $toolsUsed, $messages, 24000);
+            try {
+                $fallback = $this->llm->chat($system, [['role' => 'user', 'content' => $digestPrompt]], []);
+                $totalPromptTokens += (int) ($fallback['usage']['prompt_tokens'] ?? 0);
+                $totalCompletionTokens += (int) ($fallback['usage']['completion_tokens'] ?? 0);
+                $finalReply = trim($fallback['content']);
+            } catch (Throwable) {
+                $finalReply = '';
+            }
         }
 
         return [
@@ -586,5 +607,88 @@ final class AiAgentService
         $prompt .= "\n\nVisual Diagrams: When asked for a network topology, L2/L3 path trace, or blast-radius/impact map, you may include a clean fenced ```mermaid block (e.g. `flowchart LR`) using simple alphanumeric node IDs and quoted labels — the UI renders it visually.";
 
         return $prompt;
+    }
+
+    /**
+     * Prevents multi-step tool-calling loops from overflowing LLM context limits
+     * by compacting older tool outputs when total message size exceeds $maxTotalChars.
+     *
+     * @param array<int, array<string, mixed>> $messages
+     * @return array<int, array<string, mixed>>
+     */
+    public static function compactMessagesForContext(array $messages, int $maxTotalChars = 90000): array
+    {
+        $total = 0;
+        foreach ($messages as $m) {
+            $total += strlen((string) ($m['content'] ?? ''));
+        }
+        if ($total <= $maxTotalChars) {
+            return $messages;
+        }
+
+        $toolIndices = [];
+        foreach ($messages as $idx => $m) {
+            if (($m['role'] ?? '') === 'tool') {
+                $toolIndices[] = $idx;
+            }
+        }
+        if ($toolIndices === []) {
+            return $messages;
+        }
+
+        $perToolCap = max(600, (int) floor(($maxTotalChars * 0.75) / count($toolIndices)));
+        $out = $messages;
+        foreach ($toolIndices as $idx) {
+            $content = (string) ($out[$idx]['content'] ?? '');
+            if (strlen($content) > $perToolCap) {
+                $out[$idx]['content'] = substr($content, 0, $perToolCap)."\n...[compacted for context budget]";
+            }
+        }
+
+        return $out;
+    }
+
+    /**
+     * Builds a clean, single-turn synthesis prompt from collected tool outputs
+     * so the LLM can always produce a final report even after 20+ tool calls.
+     *
+     * @param array<int, array<string, mixed>> $toolsUsed
+     * @param array<int, array<string, mixed>> $messages
+     */
+    public static function buildCompactToolDigest(string $question, array $toolsUsed, array $messages, int $maxChars = 24000): string
+    {
+        $toolOutputs = [];
+        foreach ($messages as $m) {
+            if (($m['role'] ?? '') === 'tool') {
+                $toolOutputs[] = [
+                    'name' => (string) ($m['name'] ?? 'tool'),
+                    'content' => (string) ($m['content'] ?? ''),
+                ];
+            }
+        }
+
+        $count = max(1, count($toolOutputs));
+        $perCap = max(400, min(2000, (int) floor(($maxChars - 1500) / $count)));
+
+        $parts = [
+            "Original Request:\n".$question,
+            "\nCollected Tool Evidence (".count($toolsUsed)." calls — synthesize these into your complete, structured final answer without calling any tools):",
+        ];
+
+        $used = 0;
+        foreach ($toolOutputs as $idx => $to) {
+            $snippet = trim($to['content']);
+            if (strlen($snippet) > $perCap) {
+                $snippet = substr($snippet, 0, $perCap).'…[truncated]';
+            }
+            $entry = "\n[".($idx + 1)."] {$to['name']}:\n{$snippet}";
+            if ($used + strlen($entry) > $maxChars) {
+                break;
+            }
+            $parts[] = $entry;
+            $used += strlen($entry);
+        }
+
+        return implode("\n", $parts);
     }
 }

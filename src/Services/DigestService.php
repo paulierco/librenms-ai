@@ -58,7 +58,7 @@ PROMPT;
             return [
                 'ok' => true,
                 'title' => $title,
-                'markdown' => (string) ($res['answer'] ?? ''),
+                'markdown' => (string) ($res['reply'] ?? ''),
                 'tools_used' => (array) ($res['tools_used'] ?? []),
                 'generated_at' => gmdate('c'),
             ];
@@ -111,7 +111,7 @@ PROMPT;
             return [
                 'ok' => true,
                 'title' => $title,
-                'markdown' => (string) ($res['answer'] ?? ''),
+                'markdown' => (string) ($res['reply'] ?? ''),
                 'tools_used' => (array) ($res['tools_used'] ?? []),
                 'generated_at' => gmdate('c'),
             ];
