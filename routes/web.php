@@ -60,6 +60,15 @@ Route::middleware(['web', 'auth'])->prefix('plugin/ai')->name('ai_plugin.')->gro
         ->where('patternId', 'p_[a-f0-9]{8,24}')
         ->name('knowledge.pattern.delete');
 
+    // Human-in-the-Loop write action approval endpoints (admin-only, read_write mode)
+    Route::post('/actions/{actionId}/approve', [AiChatController::class, 'approveAction'])
+        ->where('actionId', 'act_[a-f0-9]{16}')
+        ->name('actions.approve');
+
+    Route::post('/actions/{actionId}/cancel', [AiChatController::class, 'cancelAction'])
+        ->where('actionId', 'act_[a-f0-9]{16}')
+        ->name('actions.cancel');
+
     // Admin Settings UI
     Route::get('/settings', [AiSettingsController::class, 'show'])
         ->name('settings');

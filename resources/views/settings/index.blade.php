@@ -291,6 +291,30 @@
                 <div class="row">
                     <div class="col-md-4">
                         <div class="form-group">
+                            <label for="access_mode">Access Mode</label>
+                            <select class="form-control" id="access_mode" name="access_mode">
+                                <option value="read_only" @selected(old('access_mode', $settings['access_mode'] ?? 'read_only') === 'read_only')>Read-Only (default — blocks all write tools)</option>
+                                <option value="read_write" @selected(old('access_mode', $settings['access_mode'] ?? 'read_only') === 'read_write')>Read-Write (Admin-only opt-in; requires MCP READ_ONLY_MODE=false)</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div class="col-md-4" style="padding-top: 22px;">
+                        <label style="font-weight:normal;">
+                            <input type="checkbox" name="require_write_confirmation" value="1" @checked(old('require_write_confirmation', $settings['require_write_confirmation'] ?? true))>
+                            Require <strong>Approve</strong> card before write actions
+                        </label>
+                    </div>
+                    <div class="col-md-4" style="padding-top: 22px;">
+                        <label style="font-weight:normal;">
+                            <input type="checkbox" name="block_destructive_deletes" value="1" @checked(old('block_destructive_deletes', $settings['block_destructive_deletes'] ?? true))>
+                            Block destructive delete/remove tools
+                        </label>
+                    </div>
+                </div>
+
+                <div class="row">
+                    <div class="col-md-4">
+                        <div class="form-group">
                             <label for="allowed_access">Who Can Use LibreNMS AI</label>
                             <select class="form-control" id="allowed_access" name="allowed_access">
                                 <option value="all" @selected(old('allowed_access', $settings['allowed_access'] ?? 'all') === 'all')>All logged-in LibreNMS users</option>

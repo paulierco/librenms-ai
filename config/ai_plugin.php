@@ -34,6 +34,9 @@ return [
     'history_max_conversations' => (int) env('AI_PLUGIN_HISTORY_MAX', 30),
     'history_retention_days' => (int) env('AI_PLUGIN_HISTORY_RETENTION_DAYS', 0),
     'allowed_access' => env('AI_PLUGIN_ALLOWED_ACCESS', 'all'), // all | global_read | admin
+    'access_mode' => env('AI_PLUGIN_ACCESS_MODE', 'read_only'), // read_only | read_write
+    'require_write_confirmation' => filter_var(env('AI_PLUGIN_REQUIRE_WRITE_CONFIRM', true), FILTER_VALIDATE_BOOL),
+    'block_destructive_deletes' => filter_var(env('AI_PLUGIN_BLOCK_DESTRUCTIVE', true), FILTER_VALIDATE_BOOL),
     'report_header_title' => env('AI_PLUGIN_REPORT_TITLE', 'LibreNMS AI — Investigation Report'),
     'report_include_tools' => filter_var(env('AI_PLUGIN_REPORT_INCLUDE_TOOLS', true), FILTER_VALIDATE_BOOL),
     'device_tab' => filter_var(env('AI_PLUGIN_DEVICE_TAB', true), FILTER_VALIDATE_BOOL),

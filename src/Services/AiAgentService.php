@@ -75,6 +75,10 @@ final class AiAgentService
         private readonly array $userPrefs = [],
         private readonly int $userId = 0,
         private readonly ?SelfDiagnosticsService $selfDiagnostics = null,
+        private readonly bool $canWrite = false,
+        private readonly bool $requireWriteConfirmation = true,
+        private readonly bool $blockDestructive = true,
+        private readonly string $username = '',
     ) {
     }
 
@@ -88,8 +92,10 @@ final class AiAgentService
         $selfDiag = ! empty($cfg['enable_self_diagnostics']) ? new SelfDiagnosticsService($user) : null;
 
         $userId = 0;
+        $username = '';
         if ($user !== null) {
             $userId = isset($user->user_id) ? (int) $user->user_id : (int) ($user->getAuthIdentifier() ?? 0);
+            $username = (string) ($user->username ?? ('user_'.$userId));
         }
 
         $extraClients = [];
@@ -118,6 +124,10 @@ final class AiAgentService
             userPrefs: $userPrefs,
             userId: $userId,
             selfDiagnostics: $selfDiag,
+            canWrite: SettingsStore::canUserWrite($user),
+            requireWriteConfirmation: (bool) ($cfg['require_write_confirmation'] ?? true),
+            blockDestructive: (bool) ($cfg['block_destructive_deletes'] ?? true),
+            username: $username,
         );
     }
 
@@ -168,7 +178,11 @@ final class AiAgentService
             }
         }
 
-        $allTools = array_merge($selfTools, $pluginTools, $extraTools, $mcpTools);
+        $allTools = WriteActionManager::filterToolsForPolicy(
+            array_merge($selfTools, $pluginTools, $extraTools, $mcpTools),
+            $this->canWrite,
+            $this->blockDestructive
+        );
 
         $selectedTools = $this->toolFilterMode === SettingsStore::FILTER_ALL
             ? $allTools
@@ -176,6 +190,8 @@ final class AiAgentService
 
         $learned = (new KnowledgeStore())->matchForQuery($this->userId, $question);
         $system = $this->buildSystemPrompt($pageContext, $learned);
+        $pendingActions = [];
+        $writeMgr = new WriteActionManager();
 
         // Sanitize prior history (keep last 10 turns max)
         $messages = [];
@@ -227,7 +243,42 @@ final class AiAgentService
                 ]);
 
                 try {
-                    if ($this->selfDiagnostics !== null && SelfDiagnosticsService::handlesTool($toolName)) {
+                    if (WriteActionManager::isWriteTool($toolName)) {
+                        if (! $this->canWrite) {
+                            $result = [
+                                'text' => "Blocked: '{$toolName}' is a write action and LibreNMS AI is currently in Read-Only mode.",
+                                'images' => [],
+                                'isError' => true,
+                                'truncated' => false,
+                            ];
+                        } elseif ($this->blockDestructive && WriteActionManager::isDestructiveTool($toolName)) {
+                            $result = [
+                                'text' => "Blocked: '{$toolName}' is a destructive delete/remove action blocked by the Destructive-Delete Guard in AI Settings.",
+                                'images' => [],
+                                'isError' => true,
+                                'truncated' => false,
+                            ];
+                        } elseif ($this->requireWriteConfirmation) {
+                            $extSlug = isset($extraToolMap[$toolName]) ? $extraToolMap[$toolName]['slug'] : null;
+                            $extOrig = isset($extraToolMap[$toolName]) ? $extraToolMap[$toolName]['orig'] : null;
+                            $queued = $writeMgr->queue($this->userId, $toolName, $toolArgs, $extSlug, $extOrig);
+                            $pendingActions[] = $queued;
+                            $result = [
+                                'text' => "Write action queued for human administrator approval (action_id={$queued['id']}). Do NOT claim it has executed yet; clearly explain the proposed change and ask the administrator to click Approve in the UI.",
+                                'images' => [],
+                                'isError' => false,
+                                'truncated' => false,
+                            ];
+                        } else {
+                            if (isset($extraToolMap[$toolName])) {
+                                $metaExt = $extraToolMap[$toolName];
+                                $result = $this->extraMcpClients[$metaExt['slug']]->callTool($metaExt['orig'], $toolArgs, $this->maxToolChars);
+                            } else {
+                                $result = $this->mcp->callTool($toolName, $toolArgs, $this->maxToolChars);
+                            }
+                            WriteActionManager::logAuditEvent($this->username, $toolName, $toolArgs, empty($result['isError']));
+                        }
+                    } elseif ($this->selfDiagnostics !== null && SelfDiagnosticsService::handlesTool($toolName)) {
                         $result = $this->selfDiagnostics->callTool($toolName, $toolArgs, $this->maxToolChars);
                     } elseif ($this->pluginBridge !== null && PluginBridgeManager::handlesTool($toolName)) {
                         $result = $this->pluginBridge->callTool($toolName, $toolArgs, $this->maxToolChars);
@@ -317,6 +368,7 @@ final class AiAgentService
             'tools_used' => $toolsUsed,
             'images' => $images,
             'suggested_hints' => KnowledgeStore::suggestHintsFromTrace($toolsUsed),
+            'pending_actions' => $pendingActions,
             'usage' => [
                 'prompt_tokens' => $totalPromptTokens,
                 'completion_tokens' => $totalCompletionTokens,
@@ -477,6 +529,12 @@ final class AiAgentService
             if ($lines !== []) {
                 $prompt .= "\n\nPreviously Successful Query Patterns (use these tool sequences as guidance when relevant):\n- ".implode("\n- ", $lines);
             }
+        }
+
+        if ($this->canWrite) {
+            $prompt .= $this->requireWriteConfirmation
+                ? "\n\nAccess Mode: READ-WRITE (Human-in-the-Loop Guarded). When the administrator explicitly asks to perform a write action (e.g. acknowledge an alert, schedule maintenance, update a device/port), you may invoke the corresponding write tool — it will be queued for the administrator to click Approve before executing."
+                : "\n\nAccess Mode: READ-WRITE (Direct). You may execute write actions when explicitly requested by the administrator; every write action is logged in LibreNMS Eventlog.";
         }
 
         return $prompt;

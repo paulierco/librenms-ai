@@ -14,9 +14,11 @@ use LibreNMS\Plugins\Ai\AiServiceProvider;
 use LibreNMS\Plugins\Ai\Services\AiAgentService;
 use LibreNMS\Plugins\Ai\Services\ChatHistoryStore;
 use LibreNMS\Plugins\Ai\Services\KnowledgeStore;
+use LibreNMS\Plugins\Ai\Services\McpClient;
 use LibreNMS\Plugins\Ai\Services\SettingsStore;
 use LibreNMS\Plugins\Ai\Services\TokenUsageStore;
 use LibreNMS\Plugins\Ai\Services\UserPreferencesStore;
+use LibreNMS\Plugins\Ai\Services\WriteActionManager;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 use Throwable;
 
@@ -41,6 +43,7 @@ final class AiChatController extends Controller
             'llmProvider' => (string) ($cfg['llm_provider'] ?? SettingsStore::PROVIDER_OPENAI_COMPAT),
             'llmModel' => (string) ($cfg['llm_model'] ?? ''),
             'isAdmin' => $isAdmin,
+            'canWrite' => SettingsStore::canUserWrite($user),
             'userId' => $userId,
             'activeAlerts' => $activeAlerts,
             'conversations' => $conversations,
@@ -189,6 +192,80 @@ final class AiChatController extends Controller
         $ok = (new KnowledgeStore())->deletePattern($patternId, $scope, $this->resolveUserId($user));
 
         return response()->json(['ok' => $ok]);
+    }
+
+    public function approveAction(Request $request, string $actionId): JsonResponse
+    {
+        abort_unless(AiServiceProvider::isEnabled(), 404);
+        $user = $request->user();
+        abort_unless(SettingsStore::canUserWrite($user), 403, 'Read-Write mode and Administrator privileges are required.');
+
+        $userId = $this->resolveUserId($user);
+        $username = (string) ($user?->username ?? ('user_'.$userId));
+        $mgr = new WriteActionManager();
+        $action = $mgr->consume($userId, $actionId);
+        if ($action === null) {
+            return response()->json(['ok' => false, 'error' => 'Pending action not found or expired (15m TTL).'], 404);
+        }
+
+        $toolName = (string) ($action['tool'] ?? '');
+        $toolArgs = is_array($action['arguments'] ?? null) ? $action['arguments'] : [];
+
+        if ((bool) SettingsStore::get('block_destructive_deletes', true) && WriteActionManager::isDestructiveTool($toolName)) {
+            WriteActionManager::logAuditEvent($username, $toolName, $toolArgs, false);
+
+            return response()->json(['ok' => false, 'error' => 'Blocked by Destructive-Delete Guard in AI Settings.'], 403);
+        }
+
+        try {
+            $cfg = SettingsStore::all();
+            $maxChars = (int) ($cfg['max_tool_chars'] ?? 14000);
+            $extSlug = $action['ext_slug'] ?? null;
+            $extOrig = $action['ext_orig_tool'] ?? null;
+
+            if (is_string($extSlug) && $extSlug !== '' && is_string($extOrig) && $extOrig !== '') {
+                $targetClient = null;
+                foreach ((array) ($cfg['extra_mcp_servers'] ?? []) as $srv) {
+                    if (is_array($srv) && ($srv['slug'] ?? '') === $extSlug && ! empty($srv['url'])) {
+                        $targetClient = new McpClient(
+                            url: McpClient::normalizeUrl((string) $srv['url']),
+                            bearerToken: (string) ($srv['bearer_token'] ?? ''),
+                            verifySsl: (bool) ($srv['verify_ssl'] ?? true),
+                            timeout: max(5, min(60, (int) ($cfg['mcp_timeout'] ?? 30))),
+                        );
+                        break;
+                    }
+                }
+                if ($targetClient === null) {
+                    throw new \RuntimeException("External MCP server '{$extSlug}' is no longer configured.");
+                }
+                $res = $targetClient->callTool($extOrig, $toolArgs, $maxChars);
+            } else {
+                $res = McpClient::fromSettings($cfg)->callTool($toolName, $toolArgs, $maxChars);
+            }
+
+            $ok = empty($res['isError']);
+            WriteActionManager::logAuditEvent($username, $toolName, $toolArgs, $ok);
+
+            return response()->json([
+                'ok' => $ok,
+                'tool' => $toolName,
+                'output' => $res['text'],
+            ], $ok ? 200 : 422);
+        } catch (Throwable $e) {
+            WriteActionManager::logAuditEvent($username, $toolName, $toolArgs, false);
+
+            return response()->json(['ok' => false, 'error' => $e->getMessage()], 500);
+        }
+    }
+
+    public function cancelAction(Request $request, string $actionId): JsonResponse
+    {
+        abort_unless(AiServiceProvider::isEnabled(), 404);
+        $userId = $this->resolveUserId($request->user());
+        (new WriteActionManager())->consume($userId, $actionId);
+
+        return response()->json(['ok' => true]);
     }
 
     public function context(Request $request): JsonResponse
@@ -370,6 +447,7 @@ final class AiChatController extends Controller
                 'tools_used' => $result['tools_used'],
                 'images' => $result['images'],
                 'suggested_hints' => $result['suggested_hints'] ?? [],
+                'pending_actions' => $result['pending_actions'] ?? [],
                 'usage' => $result['usage'],
                 'my_total_tokens' => $usageStore->forUser($userId)['total_tokens'],
                 'steps' => $result['steps'],

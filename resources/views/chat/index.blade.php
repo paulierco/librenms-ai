@@ -13,7 +13,11 @@
                     </svg>
                 </span>
                 <span>LibreNMS AI</span>
-                <span class="label label-info" style="font-size:11px;">Read-Only</span>
+                @if(!empty($canWrite))
+                    <span class="label label-warning" style="font-size:11px;" title="Admin Read-Write mode enabled (logged to Eventlog)">Read-Write</span>
+                @else
+                    <span class="label label-info" style="font-size:11px;">Read-Only</span>
+                @endif
                 @if($llmModel !== '')
                     <span class="label label-default" style="font-size:11px;">{{ $llmModel }}</span>
                 @endif
@@ -327,6 +331,7 @@
     const PREFS_URL = @json(route('ai_plugin.preferences.save'));
     const KB_RULE_URL = @json(route('ai_plugin.knowledge.rule.save'));
     const KB_PATTERN_URL = @json(route('ai_plugin.knowledge.pattern.save'));
+    const ACTIONS_BASE_URL = @json(url('/plugin/ai/actions'));
     const IS_ADMIN = @json((bool) ($isAdmin ?? false));
     const HOME_URL = @json(url('/'));
     const USER_ID = @json((int) ($userId ?? 0));
@@ -896,6 +901,55 @@
                     : '';
                 currentMessages.push({ role: 'assistant', content: data.reply, tools: data.tools_used || [], images: data.images || [], meta: tokens });
                 const ansWrap = appendBubble('assistant', renderMd(data.reply), data.tools_used || [], data.images || [], tokens, data.reply);
+                if (data.pending_actions && data.pending_actions.length) {
+                    data.pending_actions.forEach(function (act) {
+                        const card = document.createElement('div');
+                        card.className = 'alert alert-warning';
+                        card.style.cssText = 'margin:8px 0 0;padding:10px 12px;font-size:12px;max-width:94%;border-left:4px solid #d97706;';
+                        card.innerHTML =
+                            '<div style="font-weight:700;margin-bottom:4px;"><i class="fa fa-shield"></i> Approval Required — Write Action: <code>' + esc(act.tool) + '</code></div>' +
+                            '<pre style="margin:6px 0;padding:6px 8px;font-size:11px;max-height:140px;overflow:auto;">' + esc(JSON.stringify(act.arguments || {}, null, 2)) + '</pre>' +
+                            '<div style="display:flex;gap:8px;align-items:center;">' +
+                                '<button type="button" class="btn btn-success btn-xs act-approve"><i class="fa fa-check"></i> Approve &amp; Execute</button>' +
+                                '<button type="button" class="btn btn-default btn-xs act-cancel">Cancel</button>' +
+                                '<span class="act-msg" style="font-size:11px;"></span>' +
+                            '</div>';
+                        const msgEl = card.querySelector('.act-msg');
+                        const appBtn = card.querySelector('.act-approve');
+                        const canBtn = card.querySelector('.act-cancel');
+                        appBtn.addEventListener('click', async function () {
+                            appBtn.disabled = true; canBtn.disabled = true;
+                            msgEl.innerHTML = '<i class="fa fa-spinner fa-spin"></i> Executing…';
+                            try {
+                                const r = await fetch(ACTIONS_BASE_URL + '/' + encodeURIComponent(act.id) + '/approve', {
+                                    method: 'POST',
+                                    headers: { 'Accept': 'application/json', 'X-CSRF-TOKEN': CSRF }
+                                });
+                                const res = await r.json();
+                                if (r.ok && res.ok) {
+                                    card.className = 'alert alert-success';
+                                    card.innerHTML = '<strong><i class="fa fa-check-circle"></i> Executed <code>' + esc(act.tool) + '</code></strong> (logged to LibreNMS Eventlog)' +
+                                        '<pre style="margin:6px 0 0;padding:6px 8px;font-size:11px;max-height:180px;overflow:auto;">' + esc(res.output || 'Done') + '</pre>';
+                                } else {
+                                    card.className = 'alert alert-danger';
+                                    msgEl.textContent = 'Failed: ' + (res.error || res.output || 'Unknown error');
+                                }
+                            } catch (e) {
+                                msgEl.textContent = 'Network error: ' + e.message;
+                            }
+                        });
+                        canBtn.addEventListener('click', async function () {
+                            await fetch(ACTIONS_BASE_URL + '/' + encodeURIComponent(act.id) + '/cancel', {
+                                method: 'POST',
+                                headers: { 'Accept': 'application/json', 'X-CSRF-TOKEN': CSRF }
+                            });
+                            card.className = 'alert alert-default';
+                            card.innerHTML = '<span class="text-muted"><i class="fa fa-ban"></i> Cancelled write action <code>' + esc(act.tool) + '</code>.</span>';
+                        });
+                        ansWrap.appendChild(card);
+                        msgsEl.scrollTop = msgsEl.scrollHeight;
+                    });
+                }
                 if (data.suggested_hints && data.suggested_hints.length) {
                     data.suggested_hints.forEach(function (h) {
                         const banner = document.createElement('div');

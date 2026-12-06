@@ -17,6 +17,7 @@
     const AI_MODEL_CHOICES = @json($model_choices ?? []);
     const AI_RUNBOOKS = @json($runbooks ?? []);
     const AI_DEVICE_BASE = @json(url('/device/device='));
+    const AI_ACTIONS_BASE = @json(url('/plugin/ai/actions'));
 
     const ACTIVE_CONV_KEY = 'lnms_ai_active_conv_u' + AI_USER_ID;
     const WIDTH_KEY = 'lnms_ai_drawer_width_u' + AI_USER_ID;
@@ -607,6 +608,37 @@
                         setActiveConvId(activeConvId);
                     }
                     appendMsg('assistant', renderMarkdown(data.reply), data.tools_used || [], data.images || [], data.reply);
+                    if (data.pending_actions && data.pending_actions.length) {
+                        data.pending_actions.forEach(function (act) {
+                            const card = document.createElement('div');
+                            card.style.cssText = 'flex-shrink:0;padding:9px 10px;border-radius:8px;border:1px solid #d97706;background:rgba(245,158,11,0.12);font-size:12px;';
+                            card.innerHTML =
+                                '<div style="font-weight:700;margin-bottom:4px;">Approval Required: <code>' + escapeHtml(act.tool) + '</code></div>' +
+                                '<pre style="margin:4px 0 6px;padding:5px;font-size:11px;overflow:auto;max-height:110px;background:rgba(0,0,0,0.08);border-radius:4px;">' + escapeHtml(JSON.stringify(act.arguments || {}, null, 2)) + '</pre>' +
+                                '<div style="display:flex;gap:6px;">' +
+                                    '<button type="button" class="d-act-ok" style="padding:3px 9px;border:none;border-radius:4px;background:#16a34a;color:#fff;font-weight:600;cursor:pointer;">Approve &amp; Execute</button>' +
+                                    '<button type="button" class="d-act-no" style="padding:3px 9px;border:1px solid ' + borderCol + ';border-radius:4px;background:transparent;color:inherit;cursor:pointer;">Cancel</button>' +
+                                '</div>';
+                            const csrf = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '';
+                            card.querySelector('.d-act-ok').addEventListener('click', async function () {
+                                const r = await fetch(AI_ACTIONS_BASE + '/' + encodeURIComponent(act.id) + '/approve', {
+                                    method: 'POST', headers: { 'Accept': 'application/json', 'X-CSRF-TOKEN': csrf }
+                                });
+                                const res = await r.json();
+                                card.innerHTML = (r.ok && res.ok)
+                                    ? '<strong style="color:#16a34a;">Executed ' + escapeHtml(act.tool) + '</strong><pre style="margin:4px 0 0;font-size:11px;overflow:auto;max-height:120px;">' + escapeHtml(res.output || 'Done') + '</pre>'
+                                    : '<span style="color:#ef4444;">Failed: ' + escapeHtml(res.error || res.output || 'Error') + '</span>';
+                            });
+                            card.querySelector('.d-act-no').addEventListener('click', async function () {
+                                await fetch(AI_ACTIONS_BASE + '/' + encodeURIComponent(act.id) + '/cancel', {
+                                    method: 'POST', headers: { 'Accept': 'application/json', 'X-CSRF-TOKEN': csrf }
+                                });
+                                card.innerHTML = '<span style="opacity:0.7;">Cancelled <code>' + escapeHtml(act.tool) + '</code>.</span>';
+                            });
+                            msgsEl.appendChild(card);
+                            msgsEl.scrollTop = msgsEl.scrollHeight;
+                        });
+                    }
                     if (historyOpen) refreshHistoryPanel();
                 }
             } catch (err) {

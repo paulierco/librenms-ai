@@ -24,6 +24,8 @@ final class SettingsStore
 
     public const FILTER_SMART = 'smart';
     public const FILTER_ALL = 'all';
+    public const MODE_READ_ONLY = 'read_only';
+    public const MODE_READ_WRITE = 'read_write';
 
     public const DEFAULT_SYSTEM_PROMPT = <<<'PROMPT'
 You are LibreNMS AI, an expert read-only Network Operations (NOC) and SRE assistant embedded inside LibreNMS.
@@ -81,6 +83,9 @@ PROMPT;
             'history_max_conversations' => self::clampInt((int) self::cfg($cfgKey.'.history_max_conversations', 30), 5, 100),
             'history_retention_days' => self::clampInt((int) self::cfg($cfgKey.'.history_retention_days', 0), 0, 365),
             'allowed_access' => self::normalizeAccess((string) self::cfg($cfgKey.'.allowed_access', 'all')),
+            'access_mode' => self::normalizeAccessMode((string) self::cfg($cfgKey.'.access_mode', self::MODE_READ_ONLY)),
+            'require_write_confirmation' => (bool) self::cfg($cfgKey.'.require_write_confirmation', true),
+            'block_destructive_deletes' => (bool) self::cfg($cfgKey.'.block_destructive_deletes', true),
             'report_header_title' => trim((string) self::cfg($cfgKey.'.report_header_title', 'LibreNMS AI — Investigation Report')) ?: 'LibreNMS AI — Investigation Report',
             'report_include_tools' => (bool) self::cfg($cfgKey.'.report_include_tools', true),
             'device_tab' => (bool) self::cfg($cfgKey.'.device_tab', true),
@@ -162,7 +167,7 @@ PROMPT;
                 }
             }
         }
-        foreach (['enable_self_diagnostics', 'enable_streaming', 'enable_clickable_links', 'enable_export', 'enable_slash_runbooks', 'enable_history', 'report_include_tools', 'device_tab', 'navbar_button'] as $bk) {
+        foreach (['enable_self_diagnostics', 'require_write_confirmation', 'block_destructive_deletes', 'enable_streaming', 'enable_clickable_links', 'enable_export', 'enable_slash_runbooks', 'enable_history', 'report_include_tools', 'device_tab', 'navbar_button'] as $bk) {
             if (array_key_exists($bk, $stored)) {
                 $defaults[$bk] = (bool) $stored[$bk];
             }
@@ -175,6 +180,9 @@ PROMPT;
         }
         if (isset($stored['allowed_access']) && is_string($stored['allowed_access'])) {
             $defaults['allowed_access'] = self::normalizeAccess($stored['allowed_access']);
+        }
+        if (isset($stored['access_mode']) && is_string($stored['access_mode'])) {
+            $defaults['access_mode'] = self::normalizeAccessMode($stored['access_mode']);
         }
         if (isset($stored['report_header_title']) && is_string($stored['report_header_title']) && trim($stored['report_header_title']) !== '') {
             $defaults['report_header_title'] = trim($stored['report_header_title']);
@@ -268,6 +276,9 @@ PROMPT;
             $next['history_max_conversations'] = self::clampInt((int) ($input['history_max_conversations'] ?? 30), 5, 100);
             $next['history_retention_days'] = self::clampInt((int) ($input['history_retention_days'] ?? 0), 0, 365);
             $next['allowed_access'] = self::normalizeAccess((string) ($input['allowed_access'] ?? 'all'));
+            $next['access_mode'] = self::normalizeAccessMode((string) ($input['access_mode'] ?? self::MODE_READ_ONLY));
+            $next['require_write_confirmation'] = ! empty($input['require_write_confirmation']);
+            $next['block_destructive_deletes'] = ! empty($input['block_destructive_deletes']);
             $next['report_header_title'] = trim((string) ($input['report_header_title'] ?? '')) ?: 'LibreNMS AI — Investigation Report';
             $next['report_include_tools'] = ! empty($input['report_include_tools']);
             $next['device_tab'] = ! empty($input['device_tab']);
@@ -320,6 +331,19 @@ PROMPT;
         return strtolower(trim($mode)) === self::FILTER_ALL
             ? self::FILTER_ALL
             : self::FILTER_SMART;
+    }
+
+    public static function normalizeAccessMode(string $mode): string
+    {
+        return strtolower(trim($mode)) === self::MODE_READ_WRITE
+            ? self::MODE_READ_WRITE
+            : self::MODE_READ_ONLY;
+    }
+
+    public static function canUserWrite(mixed $user): bool
+    {
+        return self::get('access_mode', self::MODE_READ_ONLY) === self::MODE_READ_WRITE
+            && self::isAdminUser($user);
     }
 
     public static function normalizeAccess(string $access): string

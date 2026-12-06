@@ -12,6 +12,7 @@ require_once __DIR__.'/../src/Services/UserPreferencesStore.php';
 require_once __DIR__.'/../src/Services/TokenUsageStore.php';
 require_once __DIR__.'/../src/Services/KnowledgeStore.php';
 require_once __DIR__.'/../src/Services/SelfDiagnosticsService.php';
+require_once __DIR__.'/../src/Services/WriteActionManager.php';
 
 use LibreNMS\Plugins\Ai\Services\AiAgentService;
 use LibreNMS\Plugins\Ai\Services\ChatHistoryStore;
@@ -23,6 +24,7 @@ use LibreNMS\Plugins\Ai\Services\SelfDiagnosticsService;
 use LibreNMS\Plugins\Ai\Services\SettingsStore;
 use LibreNMS\Plugins\Ai\Services\TokenUsageStore;
 use LibreNMS\Plugins\Ai\Services\UserPreferencesStore;
+use LibreNMS\Plugins\Ai\Services\WriteActionManager;
 
 // 1. SettingsStore normalization
 assert(SettingsStore::normalizeProvider('anthropic') === SettingsStore::PROVIDER_ANTHROPIC);
@@ -197,5 +199,34 @@ assert((new SelfDiagnosticsService($nonAdmin))->listTools() === []);
 assert(count((new SelfDiagnosticsService($admin))->listTools()) === 4);
 assert((new SelfDiagnosticsService($nonAdmin))->callTool('self_poller_health')['isError'] === true);
 echo "PASS SelfDiagnosticsService admin guard and tool routing\n";
+
+// 12. WriteActionManager classification, policy filtering & per-user approval queue
+assert(WriteActionManager::isWriteTool('alerts_get') === false);
+assert(WriteActionManager::isWriteTool('device_maintenance_status') === false);
+assert(WriteActionManager::isWriteTool('self_mysql_diagnostics') === false);
+assert(WriteActionManager::isWriteTool('alert_ack') === true);
+assert(WriteActionManager::isWriteTool('device_delete') === true);
+assert(WriteActionManager::isDestructiveTool('device_delete') === true);
+assert(WriteActionManager::isDestructiveTool('alert_ack') === false);
+
+$sampleTools = [
+    ['name' => 'alerts_get'],
+    ['name' => 'alert_ack'],
+    ['name' => 'device_delete'],
+];
+assert(count(WriteActionManager::filterToolsForPolicy($sampleTools, false, true)) === 1);
+assert(count(WriteActionManager::filterToolsForPolicy($sampleTools, true, true)) === 2);
+assert(count(WriteActionManager::filterToolsForPolicy($sampleTools, true, false)) === 3);
+
+$actDir = sys_get_temp_dir().'/lnms-ai-act-'.bin2hex(random_bytes(4));
+$actMgr = new WriteActionManager($actDir);
+$queued = $actMgr->queue(10, 'alert_ack', ['alert_id' => 42]);
+assert($actMgr->consume(99, $queued['id']) === null); // Other user cannot consume
+$consumed = $actMgr->consume(10, $queued['id']);
+assert($consumed !== null && $consumed['tool'] === 'alert_ack');
+assert($actMgr->consume(10, $queued['id']) === null); // One-time consumption
+@array_map('unlink', glob($actDir.'/*') ?: []);
+@rmdir($actDir);
+echo "PASS WriteActionManager policy filtering and approval queue isolation\n";
 
 echo "All unit tests passed.\n";

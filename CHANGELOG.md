@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.0.0
+
+- **Configurable Read-Only / Read-Write Access Mode (`WriteActionManager`):**
+  - **Read-Only (default):** Server-side policy filter blocks all mutating MCP tools even if `librenms-mcp` has `READ_ONLY_MODE=false`.
+  - **Read-Write (admin-only opt-in):** Enables write MCP tools (`alert_ack`, `device_maintenance`, `device_update`, `oxidized_reload`, etc.) exclusively for LibreNMS administrators.
+- **Human-in-the-Loop Approval Cards:** When enabled (default), proposed write actions pause and display an amber **Approve & Execute / Cancel** card in both `/plugin/ai` and the slide-over drawer showing the exact tool and JSON arguments (15-minute TTL, single-use, strictly scoped to the requesting admin).
+- **Destructive-Delete Guard:** Enabled by default to block `*_delete`, `*_remove`, `*_destroy`, `*_purge`, and `*_reboot` tools even in Read-Write mode.
+- **LibreNMS Eventlog Audit Logging:** Every approved/executed write action is automatically recorded in LibreNMS's `eventlog` (`type = ai-plugin`) with username, tool, arguments, and status.
+
 ## 0.9.0
 
 - **LibreNMS Self-Diagnostics & Performance Troubleshooting (`SelfDiagnosticsService`, Admin-Only & Read-Only):**
