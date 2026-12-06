@@ -86,6 +86,9 @@ final class NativeLibreNmsToolset
             'log_pattern_cluster',
             'blast_radius',
             'fleet_security_scan',
+            'correlate_active_alerts',
+            'alert_rule_coverage_gap',
+            'change_impact_correlation',
         ];
     }
 
@@ -510,6 +513,37 @@ final class NativeLibreNmsToolset
                     ],
                 ],
             ],
+            [
+                'name' => 'correlate_active_alerts',
+                'description' => 'Datadog Event Management style alert storm correlator: groups active LibreNMS alerts by shared location, LLDP/CDP upstream topology links, and 5-minute time windows to pinpoint the probable root-cause device vs downstream symptom alerts.',
+                'inputSchema' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'window_minutes' => ['type' => 'integer', 'description' => 'Time clustering window in minutes (default 10, max 120).'],
+                    ],
+                ],
+            ],
+            [
+                'name' => 'alert_rule_coverage_gap',
+                'description' => 'Monitor Recommendations & coverage gap auditor: inspects enabled LibreNMS alert rules and identifies blind spots (BGP peers, optical DDM sensors, high-error ports, storage/memory) plus returns ready-to-import LibreNMS Alert Rule SQL/JSON recommendations.',
+                'inputSchema' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'limit' => ['type' => 'integer', 'description' => 'Max sample devices per blind spot (default 15).'],
+                    ],
+                ],
+            ],
+            [
+                'name' => 'change_impact_correlation',
+                'description' => 'Change Tracking / Regression detector: correlates recent device reboots, OS/firmware changes, and config events in LibreNMS eventlog/alert_log against subsequent alert spikes, BGP flaps, or interface errors over the last 24h-168h.',
+                'inputSchema' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'hours' => ['type' => 'integer', 'description' => 'Lookback window in hours (default 48, max 168).'],
+                        'device_id' => ['type' => 'integer', 'description' => 'Optional single device_id filter.'],
+                    ],
+                ],
+            ],
         ];
     }
 
@@ -567,6 +601,9 @@ final class NativeLibreNmsToolset
             'log_pattern_cluster' => $this->logPatternCluster($args),
             'blast_radius' => $this->blastRadius($args),
             'fleet_security_scan' => $this->fleetSecurityScan($args),
+            'correlate_active_alerts' => $this->correlateActiveAlerts($args),
+            'alert_rule_coverage_gap' => $this->alertRuleCoverageGap($args),
+            'change_impact_correlation' => $this->changeImpactCorrelation($args),
             default => throw new RuntimeException("Unsupported native tool: {$toolName}"),
         };
 
@@ -2129,6 +2166,310 @@ final class NativeLibreNmsToolset
             'firmware_version_matrix' => $firmwareMatrix,
             'active_nac_posture' => $nacSummary,
             'recent_24h_security_syslog_talkers' => $secLogTalkers,
+        ];
+    }
+
+    /** @return array<string, mixed> */
+    private function correlateActiveAlerts(array $args): array
+    {
+        $windowMin = max(1, min(120, (int) ($args['window_minutes'] ?? 10)));
+        $qb = DB::table('alerts as a')
+            ->join('devices as d', 'd.device_id', '=', 'a.device_id')
+            ->leftJoin('alert_rules as r', 'r.id', '=', 'a.rule_id')
+            ->leftJoin('locations as loc', 'loc.id', '=', 'd.location_id')
+            ->select([
+                'a.id as alert_id',
+                'a.device_id',
+                'd.hostname',
+                'd.status as device_up',
+                'd.os',
+                'loc.location',
+                'r.name as rule_name',
+                'r.severity',
+                'a.timestamp',
+                'a.state',
+            ])
+            ->where('a.state', 1)
+            ->orderBy('a.timestamp');
+        $this->scopeByDevice($qb, 'a.device_id');
+        $alerts = $qb->limit(200)->get()->map(static fn ($r) => (array) $r)->all();
+
+        if ($alerts === []) {
+            return [
+                'source' => 'native_db',
+                'active_alert_count' => 0,
+                'clusters' => [],
+                'message' => 'No active firing alerts to correlate.',
+            ];
+        }
+
+        $alertDevIds = array_values(array_unique(array_map(static fn (array $a): int => (int) $a['device_id'], $alerts)));
+        $links = DB::table('links')
+            ->select(['local_device_id', 'remote_device_id'])
+            ->where('active', 1)
+            ->where(static function ($w) use ($alertDevIds): void {
+                $w->whereIn('local_device_id', $alertDevIds)->orWhereIn('remote_device_id', $alertDevIds);
+            })
+            ->limit(500)
+            ->get();
+
+        // Build adjacency & degree counts among alerting devices
+        $adj = [];
+        foreach ($links as $lk) {
+            $u = (int) $lk->local_device_id;
+            $v = (int) ($lk->remote_device_id ?? 0);
+            if ($u > 0 && $v > 0 && $u !== $v) {
+                $adj[$u][$v] = true;
+                $adj[$v][$u] = true;
+            }
+        }
+
+        // Group alerts by location (or "Unassigned") and time bucket
+        $clusters = [];
+        foreach ($alerts as $al) {
+            $loc = trim((string) ($al['location'] ?? '')) ?: 'Unassigned';
+            $ts = strtotime((string) ($al['timestamp'] ?? '')) ?: time();
+            $bucket = (int) floor($ts / ($windowMin * 60));
+            $key = $loc.'|'.$bucket;
+            if (! isset($clusters[$key])) {
+                $clusters[$key] = [
+                    'location' => $loc,
+                    'window_start' => gmdate('Y-m-d H:i:s', $bucket * $windowMin * 60).' UTC',
+                    'alert_count' => 0,
+                    'devices' => [],
+                    'alerts' => [],
+                ];
+            }
+            $did = (int) $al['device_id'];
+            $clusters[$key]['alert_count']++;
+            $clusters[$key]['devices'][$did] = [
+                'device_id' => $did,
+                'hostname' => (string) $al['hostname'],
+                'device_up' => (int) ($al['device_up'] ?? 1),
+                'connected_alerting_peers' => count(array_intersect_key($adj[$did] ?? [], array_flip($alertDevIds))),
+                'earliest_alert' => min($clusters[$key]['devices'][$did]['earliest_alert'] ?? $al['timestamp'], (string) $al['timestamp']),
+            ];
+            if (count($clusters[$key]['alerts']) < 25) {
+                $clusters[$key]['alerts'][] = [
+                    'alert_id' => (int) $al['alert_id'],
+                    'hostname' => (string) $al['hostname'],
+                    'rule' => (string) ($al['rule_name'] ?? 'Unknown'),
+                    'severity' => (string) ($al['severity'] ?? 'critical'),
+                    'timestamp' => (string) $al['timestamp'],
+                ];
+            }
+        }
+
+        $outClusters = [];
+        foreach ($clusters as $c) {
+            $devs = array_values($c['devices']);
+            // Rank probable root cause: device down first, then highest connected alerting peers, then earliest timestamp
+            usort($devs, static function (array $a, array $b): int {
+                if ($a['device_up'] !== $b['device_up']) {
+                    return $a['device_up'] <=> $b['device_up'];
+                }
+                if ($b['connected_alerting_peers'] !== $a['connected_alerting_peers']) {
+                    return $b['connected_alerting_peers'] <=> $a['connected_alerting_peers'];
+                }
+
+                return strcmp((string) $a['earliest_alert'], (string) $b['earliest_alert']);
+            });
+            $c['probable_root_cause'] = $devs[0] ?? null;
+            $c['affected_device_count'] = count($devs);
+            $c['devices'] = array_slice($devs, 0, 15);
+            $outClusters[] = $c;
+        }
+
+        usort($outClusters, static fn (array $a, array $b): int => $b['alert_count'] <=> $a['alert_count']);
+
+        return [
+            'source' => 'native_db',
+            'window_minutes' => $windowMin,
+            'active_alert_count' => count($alerts),
+            'cluster_count' => count($outClusters),
+            'clusters' => array_slice($outClusters, 0, 12),
+        ];
+    }
+
+    /** @return array<string, mixed> */
+    private function alertRuleCoverageGap(array $args): array
+    {
+        $limit = max(5, min(30, (int) ($args['limit'] ?? 15)));
+        $rules = DB::table('alert_rules')
+            ->select(['id', 'name', 'rule', 'builder', 'severity', 'disabled'])
+            ->where('disabled', 0)
+            ->get()
+            ->map(static fn ($r) => (array) $r)
+            ->all();
+
+        $ruleBlob = strtolower(json_encode($rules) ?: '');
+        $hasBgpRule = str_contains($ruleBlob, 'bgppeers') || str_contains($ruleBlob, 'bgp');
+        $hasOpticRule = str_contains($ruleBlob, 'dbm') || str_contains($ruleBlob, 'sensor_current') || str_contains($ruleBlob, 'sensors.');
+        $hasPortErrRule = str_contains($ruleBlob, 'ifinerrors') || str_contains($ruleBlob, 'ifouterrors');
+        $hasStorageRule = str_contains($ruleBlob, 'storage_perc');
+        $hasMemRule = str_contains($ruleBlob, 'mempool_perc');
+
+        $bgpCount = (int) DB::table('bgpPeers')->count();
+        $opticCount = (int) DB::table('sensors')->where('sensor_class', 'dbm')->count();
+        $errPortsQb = DB::table('ports as p')
+            ->join('devices as d', 'd.device_id', '=', 'p.device_id')
+            ->select(['p.port_id', 'd.hostname', 'p.ifName', 'p.ifInErrors_delta', 'p.ifOutErrors_delta'])
+            ->where('p.deleted', 0)
+            ->where('p.ifOperStatus', 'up')
+            ->whereRaw('(COALESCE(p.ifInErrors_delta,0) > 0 OR COALESCE(p.ifOutErrors_delta,0) > 0)');
+        $this->scopeByDevice($errPortsQb, 'p.device_id');
+        $errPorts = $errPortsQb->limit($limit)->get()->map(static fn ($r) => (array) $r)->all();
+
+        $recommendations = [];
+        if ($bgpCount > 0 && ! $hasBgpRule) {
+            $recommendations[] = [
+                'gap' => 'BGP Session Down (no enabled BGP alert rule found)',
+                'monitored_entities' => $bgpCount,
+                'suggested_rule_name' => 'BGP Peer Down',
+                'severity' => 'critical',
+                'sql_condition' => 'bgpPeers.bgpPeerState != "established" AND bgpPeers.bgpPeerAdminStatus = "start"',
+            ];
+        }
+        if ($opticCount > 0 && ! $hasOpticRule) {
+            $recommendations[] = [
+                'gap' => 'Optical SFP/QSFP DDM Power Degradation (no enabled sensor/dBm alert rule found)',
+                'monitored_entities' => $opticCount,
+                'suggested_rule_name' => 'Optical Transceiver RX/TX Power Out of Range',
+                'severity' => 'warning',
+                'sql_condition' => 'sensors.sensor_class = "dbm" AND (sensors.sensor_current <= sensors.sensor_limit_low OR sensors.sensor_current >= sensors.sensor_limit)',
+            ];
+        }
+        if ($errPorts !== [] && ! $hasPortErrRule) {
+            $recommendations[] = [
+                'gap' => 'Active Interface CRC / Input-Output Errors (no enabled port error alert rule found)',
+                'monitored_entities' => count($errPorts),
+                'suggested_rule_name' => 'Port Errors Incrementing',
+                'severity' => 'warning',
+                'sql_condition' => 'ports.ifOperStatus = "up" AND (ports.ifInErrors_delta > 0 OR ports.ifOutErrors_delta > 0)',
+                'sample_ports' => $errPorts,
+            ];
+        }
+        if (! $hasStorageRule) {
+            $recommendations[] = [
+                'gap' => 'Storage / Disk Utilization (no enabled storage_perc rule found)',
+                'suggested_rule_name' => 'Storage Utilization > 85%',
+                'severity' => 'warning',
+                'sql_condition' => 'storage.storage_perc >= 85',
+            ];
+        }
+        if (! $hasMemRule) {
+            $recommendations[] = [
+                'gap' => 'Memory Pool Utilization (no enabled mempool_perc rule found)',
+                'suggested_rule_name' => 'Memory Pool Utilization > 90%',
+                'severity' => 'warning',
+                'sql_condition' => 'mempools.mempool_perc >= 90',
+            ];
+        }
+
+        return [
+            'source' => 'native_db',
+            'enabled_alert_rules_count' => count($rules),
+            'coverage_checks' => [
+                'bgp_peers_monitored' => $bgpCount,
+                'has_bgp_rule' => $hasBgpRule,
+                'optical_dbm_sensors' => $opticCount,
+                'has_optical_rule' => $hasOpticRule,
+                'active_error_ports_sample' => count($errPorts),
+                'has_port_error_rule' => $hasPortErrRule,
+                'has_storage_rule' => $hasStorageRule,
+                'has_mempool_rule' => $hasMemRule,
+            ],
+            'recommendations' => $recommendations,
+        ];
+    }
+
+    /** @return array<string, mixed> */
+    private function changeImpactCorrelation(array $args): array
+    {
+        $hours = max(1, min(168, (int) ($args['hours'] ?? 48)));
+        $deviceId = ! empty($args['device_id']) ? (int) $args['device_id'] : null;
+        if ($deviceId !== null) {
+            $this->assertDeviceAllowed($deviceId);
+        }
+        $since = date('Y-m-d H:i:s', time() - ($hours * 3600));
+
+        // 1. Recent change events in eventlog (reboots, OS/version/hardware changes, config/interface admin changes)
+        $evQb = DB::table('eventlog as e')
+            ->join('devices as d', 'd.device_id', '=', 'e.device_id')
+            ->select(['e.device_id', 'd.hostname', 'e.type', 'e.message', 'e.datetime'])
+            ->where('e.datetime', '>=', $since)
+            ->where(static function ($w): void {
+                $w->where('e.type', 'reboot')
+                    ->orWhere('e.message', 'like', '%reboot%')
+                    ->orWhere('e.message', 'like', '%OS version%')
+                    ->orWhere('e.message', 'like', '%version changed%')
+                    ->orWhere('e.message', 'like', '%sysDescr%')
+                    ->orWhere('e.message', 'like', '%config%')
+                    ->orWhere('e.message', 'like', '%ifAdminStatus%');
+            })
+            ->orderByDesc('e.datetime');
+        $this->scopeByDevice($evQb, 'e.device_id');
+        if ($deviceId !== null) {
+            $evQb->where('e.device_id', $deviceId);
+        }
+        $changes = $evQb->limit(60)->get()->map(static fn ($r) => (array) $r)->all();
+
+        $changedDevIds = array_values(array_unique(array_map(static fn (array $c): int => (int) $c['device_id'], $changes)));
+
+        // 2. Subsequent alert_log fires on those changed devices
+        $postChangeAlerts = [];
+        if ($changedDevIds !== []) {
+            $alQb = DB::table('alert_log as al')
+                ->join('devices as d', 'd.device_id', '=', 'al.device_id')
+                ->leftJoin('alert_rules as r', 'r.id', '=', 'al.rule_id')
+                ->select(['al.device_id', 'd.hostname', 'r.name as rule_name', 'al.state', 'al.time_logged'])
+                ->whereIn('al.device_id', $changedDevIds)
+                ->where('al.state', 1)
+                ->where('al.time_logged', '>=', $since)
+                ->orderByDesc('al.time_logged');
+            $this->scopeByDevice($alQb, 'al.device_id');
+            $postChangeAlerts = $alQb->limit(50)->get()->map(static fn ($r) => (array) $r)->all();
+        }
+
+        // Group correlations per device
+        $byDevice = [];
+        foreach ($changes as $ch) {
+            $did = (int) $ch['device_id'];
+            if (! isset($byDevice[$did])) {
+                $byDevice[$did] = [
+                    'device_id' => $did,
+                    'hostname' => (string) $ch['hostname'],
+                    'changes' => [],
+                    'subsequent_alerts' => [],
+                ];
+            }
+            if (count($byDevice[$did]['changes']) < 6) {
+                $byDevice[$did]['changes'][] = [
+                    'datetime' => (string) $ch['datetime'],
+                    'type' => (string) $ch['type'],
+                    'message' => substr((string) $ch['message'], 0, 200),
+                ];
+            }
+        }
+        foreach ($postChangeAlerts as $pa) {
+            $did = (int) $pa['device_id'];
+            if (isset($byDevice[$did]) && count($byDevice[$did]['subsequent_alerts']) < 8) {
+                $byDevice[$did]['subsequent_alerts'][] = [
+                    'time_logged' => (string) $pa['time_logged'],
+                    'rule_name' => (string) ($pa['rule_name'] ?? 'Unknown'),
+                ];
+            }
+        }
+
+        $correlated = array_values($byDevice);
+        usort($correlated, static fn (array $a, array $b): int => count($b['subsequent_alerts']) <=> count($a['subsequent_alerts']));
+
+        return [
+            'source' => 'native_db',
+            'lookback_hours' => $hours,
+            'devices_with_changes' => count($correlated),
+            'total_change_events' => count($changes),
+            'correlated_devices' => array_slice($correlated, 0, 15),
         ];
     }
 }

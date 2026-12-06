@@ -622,7 +622,7 @@
                 <button type="button" id="btn-add-runbook" class="btn btn-default btn-xs"><i class="fa fa-plus"></i> Add Runbook</button>
             </div>
             <div class="panel-body">
-                <p class="help-block" style="margin-top:0;">Built-in commands: <code>/digest</code>, <code>/health</code>, <code>/morning</code>, <code>/handover</code>, <code>/correlate</code>, <code>/audit</code>, <code>/trace</code>, <code>/timeline</code>, <code>/capacity</code>, <code>/postmortem</code>, <code>/alert-audit</code>, <code>/changes</code>, <code>/blast-radius</code>, <code>/security-audit</code>, <code>/maintenance</code>, <code>/playbook</code>, <code>/compliance</code>, <code>/compare</code>, <code>/upgrade-check</code>, <code>/migrate</code>, <code>/topology</code>, <code>/rule</code>. Add your own custom <code>/commands</code> below.</p>
+                <p class="help-block" style="margin-top:0;">Built-in commands: <code>/digest</code>, <code>/health</code>, <code>/morning</code>, <code>/handover</code>, <code>/correlate</code>, <code>/audit</code>, <code>/trace</code>, <code>/timeline</code>, <code>/capacity</code>, <code>/postmortem</code>, <code>/alert-audit</code>, <code>/changes</code>, <code>/blast-radius</code>, <code>/security-audit</code>, <code>/maintenance</code>, <code>/playbook</code>, <code>/compliance</code>, <code>/compare</code>, <code>/incident-correlate</code>, <code>/recommend-alerts</code>, <code>/regression-check</code>, <code>/upgrade-check</code>, <code>/migrate</code>, <code>/topology</code>, <code>/rule</code>. Add your own custom <code>/commands</code> below.</p>
                 <div id="runbooks-container" style="display:flex;flex-direction:column;gap:8px;"></div>
                 <input type="hidden" name="custom_runbooks_json" id="custom_runbooks_json" value="[]">
             </div>
@@ -1041,6 +1041,93 @@
                                 <div style="margin-top:2px;">Tools: <code>{{ implode(' -> ', (array) ($pat['tools'] ?? [])) }}</code></div>
                             </div>
                             <button type="button" class="btn btn-danger btn-xs kb-del-pattern" data-id="{{ $pat['id'] ?? '' }}">&times;</button>
+                        </li>
+                    @endforeach
+                </ul>
+            @endif
+        </div>
+    </div>
+
+    {{-- 8b. AI Answer Feedback & Quality Analytics + Shared Snapshots --}}
+    @php
+        $fbStats = $feedbackStats ?? ['total' => 0, 'up' => 0, 'down' => 0, 'helpful_pct' => 0, 'avg_steps' => 0, 'by_model' => [], 'top_skills' => [], 'recent_negative' => []];
+        $sharedList = $sharedSnapshots ?? [];
+    @endphp
+    <div class="panel panel-default" style="margin-top: 20px;">
+        <div class="panel-heading">
+            <strong><i class="fa fa-thumbs-up"></i> AI Answer Quality Analytics &amp; Shared Snapshots</strong>
+        </div>
+        <div class="panel-body">
+            <div class="row" style="margin-bottom: 12px;">
+                <div class="col-md-3">
+                    <div class="well well-sm" style="margin-bottom:0;text-align:center;">
+                        <div style="font-size:20px;font-weight:700;">{{ $fbStats['helpful_pct'] }}%</div>
+                        <div class="text-muted" style="font-size:11px;">Helpful Rate ({{ $fbStats['up'] }} 👍 / {{ $fbStats['down'] }} 👎)</div>
+                    </div>
+                </div>
+                <div class="col-md-3">
+                    <div class="well well-sm" style="margin-bottom:0;text-align:center;">
+                        <div style="font-size:20px;font-weight:700;">{{ $fbStats['total'] }}</div>
+                        <div class="text-muted" style="font-size:11px;">Total Rated Answers</div>
+                    </div>
+                </div>
+                <div class="col-md-3">
+                    <div class="well well-sm" style="margin-bottom:0;text-align:center;">
+                        <div style="font-size:20px;font-weight:700;">{{ $fbStats['avg_steps'] }}</div>
+                        <div class="text-muted" style="font-size:11px;">Avg Tool Calls / Rated Reply</div>
+                    </div>
+                </div>
+                <div class="col-md-3">
+                    <div class="well well-sm" style="margin-bottom:0;text-align:center;">
+                        <div style="font-size:20px;font-weight:700;">{{ count($sharedList) }}</div>
+                        <div class="text-muted" style="font-size:11px;">Recent Shared Snapshots</div>
+                    </div>
+                </div>
+            </div>
+
+            @if(! empty($fbStats['by_model']))
+                <h5 style="font-weight:700;">Helpfulness by Model Profile</h5>
+                <table class="table table-condensed table-bordered" style="font-size:12px;">
+                    <thead><tr><th>Model Profile</th><th class="text-right">👍</th><th class="text-right">👎</th><th class="text-right">Helpful %</th></tr></thead>
+                    <tbody>
+                        @foreach($fbStats['by_model'] as $bm)
+                            <tr>
+                                <td><code>{{ $bm['model'] }}</code></td>
+                                <td class="text-right">{{ $bm['up'] }}</td>
+                                <td class="text-right">{{ $bm['down'] }}</td>
+                                <td class="text-right"><strong>{{ $bm['helpful_pct'] }}%</strong></td>
+                            </tr>
+                        @endforeach
+                    </tbody>
+                </table>
+            @endif
+
+            @if(! empty($fbStats['recent_negative']))
+                <h5 style="font-weight:700;">Recent 👎 Feedback Notes</h5>
+                <ul class="list-group" style="font-size:12px;">
+                    @foreach($fbStats['recent_negative'] as $neg)
+                        <li class="list-group-item">
+                            <span class="label label-warning">{{ $neg['model'] ?? 'default' }}</span>
+                            <strong>{{ $neg['username'] ?? 'noc' }}</strong>:
+                            {{ ($neg['reason'] ?? '') !== '' ? $neg['reason'] : '(no comment provided)' }}
+                            <span class="text-muted" style="font-size:11px;"> — {{ $neg['ts'] ?? '' }}</span>
+                        </li>
+                    @endforeach
+                </ul>
+            @endif
+
+            @if($sharedList !== [])
+                <h5 style="font-weight:700;margin-top:12px;">Recent Shareable Team Snapshots</h5>
+                <ul class="list-group" style="font-size:12px;margin-bottom:0;">
+                    @foreach($sharedList as $sh)
+                        <li class="list-group-item" style="display:flex;justify-content:space-between;align-items:center;">
+                            <div>
+                                <a href="{{ route('ai_plugin.share.view', ['shareId' => $sh['id']]) }}" target="_blank" rel="noopener">
+                                    <strong>{{ $sh['title'] }}</strong>
+                                </a>
+                                <span class="text-muted" style="font-size:11px;"> — by {{ $sh['created_by'] }} ({{ $sh['created_at'] }})</span>
+                            </div>
+                            <code>{{ $sh['id'] }}</code>
                         </li>
                     @endforeach
                 </ul>

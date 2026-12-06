@@ -11,12 +11,14 @@ use Illuminate\Routing\Controller;
 use Illuminate\View\View;
 use LibreNMS\Plugins\Ai\AiServiceProvider;
 use LibreNMS\Plugins\Ai\Services\DigestService;
+use LibreNMS\Plugins\Ai\Services\FeedbackStore;
 use LibreNMS\Plugins\Ai\Services\KnowledgeStore;
 use LibreNMS\Plugins\Ai\Services\LlmClient;
 use LibreNMS\Plugins\Ai\Services\ManualLibraryStore;
 use LibreNMS\Plugins\Ai\Services\McpClient;
 use LibreNMS\Plugins\Ai\Services\PluginBridgeManager;
 use LibreNMS\Plugins\Ai\Services\SettingsStore;
+use LibreNMS\Plugins\Ai\Services\SharedInvestigationStore;
 use LibreNMS\Plugins\Ai\Services\SkillLibraryStore;
 use LibreNMS\Plugins\Ai\Services\TokenUsageStore;
 use LibreNMS\Plugins\Ai\Services\WebSearchService;
@@ -39,6 +41,8 @@ final class AiSettingsController extends Controller
             'globalQueryPatterns' => $kb->listGlobalPatterns(),
             'indexedManuals' => (new ManualLibraryStore())->listManuals(),
             'skills' => (new SkillLibraryStore())->listAll(),
+            'feedbackStats' => (new FeedbackStore())->summary(),
+            'sharedSnapshots' => (new SharedInvestigationStore())->listRecent(15),
         ]);
     }
 

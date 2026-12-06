@@ -62,6 +62,9 @@ final class AiAgentService
         'postmortem|fatigue|noisy|noise|blind|audit|cluster|pattern|flood' => ['alert_noise_audit', 'log_pattern_cluster', 'oxidized_diff', 'oxidized_versions'],
         'blast|radius|impact|dependency|downstream|smartscape|hop' => ['blast_radius', 'links_list'],
         'security|cve|snmpv1|snmpv2|hardening|compliance|posture|playbook|ansible|maintenance|compare' => ['fleet_security_scan', 'oxidized_config_get', 'oxidized_diff', 'blast_radius'],
+        'storm|correlat|cluster|root cause|symptom|incident' => ['correlate_active_alerts', 'blast_radius'],
+        'recommend|coverage|gap|blind spot|monitor|missing alert' => ['alert_rule_coverage_gap', 'alert_noise_audit'],
+        'regression|change|reboot|upgrade|after change' => ['change_impact_correlation', 'oxidized_diff', 'oxidized_versions'],
     ];
 
     /**
@@ -728,6 +731,9 @@ final class AiAgentService
             $n === 'memory_save' => 'Saving to AI Memories…',
             $n === 'memory_list' => 'Reading AI Memories…',
             $n === 'skills_list' || $n === 'skill_get' => 'Consulting NOC Skills Library…',
+            $n === 'correlate_active_alerts' => 'Correlating active alert storm & topology…',
+            $n === 'alert_rule_coverage_gap' => 'Auditing alert rule coverage gaps…',
+            $n === 'change_impact_correlation' => 'Correlating recent changes & regressions…',
             $n === 'web_search' => 'Searching the web…',
             $n === 'device_ssh_show' => 'Running read-only SSH command on device…',
             $n === 'knowledge_search_manuals' => 'Searching vendor manuals & release notes…',

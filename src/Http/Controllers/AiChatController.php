@@ -18,9 +18,11 @@ use LibreNMS\Plugins\Ai\Services\AutonomousFeedStore;
 use LibreNMS\Plugins\Ai\Services\ChatHistoryStore;
 use LibreNMS\Plugins\Ai\Services\DeviceSshService;
 use LibreNMS\Plugins\Ai\Services\DigestService;
+use LibreNMS\Plugins\Ai\Services\FeedbackStore;
 use LibreNMS\Plugins\Ai\Services\KnowledgeStore;
 use LibreNMS\Plugins\Ai\Services\McpClient;
 use LibreNMS\Plugins\Ai\Services\SettingsStore;
+use LibreNMS\Plugins\Ai\Services\SharedInvestigationStore;
 use LibreNMS\Plugins\Ai\Services\TicketingService;
 use LibreNMS\Plugins\Ai\Services\TokenUsageStore;
 use LibreNMS\Plugins\Ai\Services\UserPreferencesStore;
@@ -715,6 +717,7 @@ final class AiChatController extends Controller
                 'tools_used' => $result['tools_used'],
                 'images' => $result['images'],
                 'followups' => $result['followups'] ?? [],
+                'matched_skills' => $result['matched_skills'] ?? [],
                 'suggested_hints' => $result['suggested_hints'] ?? [],
                 'pending_actions' => $result['pending_actions'] ?? [],
                 'usage' => $result['usage'],
@@ -875,6 +878,7 @@ final class AiChatController extends Controller
                     'tools_used' => $result['tools_used'],
                     'images' => $result['images'],
                     'followups' => $result['followups'] ?? [],
+                    'matched_skills' => $result['matched_skills'] ?? [],
                     'suggested_hints' => $result['suggested_hints'] ?? [],
                     'pending_actions' => $result['pending_actions'] ?? [],
                     'usage' => $result['usage'],
@@ -979,5 +983,109 @@ final class AiChatController extends Controller
         } catch (Throwable) {
             return [];
         }
+    }
+
+    public function createShare(Request $request): JsonResponse
+    {
+        abort_unless(AiServiceProvider::isEnabled(), 404);
+        abort_unless(SettingsStore::canUserUseAi($request->user()), 403);
+
+        $validated = $request->validate([
+            'title' => ['nullable', 'string', 'max:180'],
+            'question' => ['nullable', 'string', 'max:2000'],
+            'reply' => ['required', 'string', 'min:1', 'max:60000'],
+            'tools_used' => ['nullable', 'array'],
+            'images' => ['nullable', 'array'],
+            'matched_skills' => ['nullable', 'array'],
+        ]);
+
+        $user = $request->user();
+        $userId = $this->resolveUserId($user);
+        $username = (string) ($user?->username ?? ('user_'.$userId));
+
+        $snap = (new SharedInvestigationStore())->create([
+            'title' => $validated['title'] ?? mb_substr(trim((string) ($validated['question'] ?? 'LibreNMS AI Investigation')), 0, 120),
+            'question' => $validated['question'] ?? '',
+            'reply' => $validated['reply'],
+            'tools_used' => $validated['tools_used'] ?? [],
+            'images' => $validated['images'] ?? [],
+            'matched_skills' => $validated['matched_skills'] ?? [],
+            'created_by' => $username,
+            'created_by_id' => $userId,
+        ]);
+
+        return response()->json([
+            'ok' => true,
+            'id' => $snap['id'],
+            'url' => route('ai_plugin.share.view', ['shareId' => $snap['id']]),
+        ]);
+    }
+
+    public function viewShared(Request $request, string $shareId): View
+    {
+        abort_unless(AiServiceProvider::isEnabled(), 404);
+        abort_unless(SettingsStore::canUserUseAi($request->user()), 403);
+
+        $snapshot = (new SharedInvestigationStore())->get($shareId);
+        abort_if($snapshot === null, 404, 'Shared investigation snapshot not found or revoked.');
+
+        $user = $request->user();
+        $userId = $this->resolveUserId($user);
+        $canRevoke = SettingsStore::isAdminUser($user) || ((int) ($snapshot['created_by_id'] ?? -1) === $userId);
+
+        return view('ai_plugin::chat.shared', [
+            'snapshot' => $snapshot,
+            'canRevoke' => $canRevoke,
+        ]);
+    }
+
+    public function deleteShared(Request $request, string $shareId): JsonResponse
+    {
+        abort_unless(AiServiceProvider::isEnabled(), 404);
+        abort_unless(SettingsStore::canUserUseAi($request->user()), 403);
+
+        $store = new SharedInvestigationStore();
+        $snapshot = $store->get($shareId);
+        if ($snapshot === null) {
+            return response()->json(['ok' => false, 'error' => 'Not found.'], 404);
+        }
+
+        $user = $request->user();
+        $userId = $this->resolveUserId($user);
+        if (! SettingsStore::isAdminUser($user) && ((int) ($snapshot['created_by_id'] ?? -1) !== $userId)) {
+            return response()->json(['ok' => false, 'error' => 'Forbidden.'], 403);
+        }
+
+        return response()->json(['ok' => $store->delete($shareId)]);
+    }
+
+    public function submitFeedback(Request $request): JsonResponse
+    {
+        abort_unless(AiServiceProvider::isEnabled(), 404);
+        abort_unless(SettingsStore::canUserUseAi($request->user()), 403);
+
+        $validated = $request->validate([
+            'rating' => ['required', 'string', 'in:up,down'],
+            'reason' => ['nullable', 'string', 'max:300'],
+            'model' => ['nullable', 'string', 'max:80'],
+            'steps' => ['nullable', 'integer', 'min:0', 'max:30'],
+            'matched_skills' => ['nullable', 'array'],
+        ]);
+
+        $user = $request->user();
+        $userId = $this->resolveUserId($user);
+        $username = (string) ($user?->username ?? ('user_'.$userId));
+
+        $entry = (new FeedbackStore())->record(
+            rating: (string) $validated['rating'],
+            reason: (string) ($validated['reason'] ?? ''),
+            model: (string) ($validated['model'] ?? 'default'),
+            steps: (int) ($validated['steps'] ?? 0),
+            matchedSkills: (array) ($validated['matched_skills'] ?? []),
+            userId: $userId,
+            username: $username,
+        );
+
+        return response()->json(['ok' => true, 'feedback' => $entry]);
     }
 }

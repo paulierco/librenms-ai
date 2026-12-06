@@ -22,6 +22,8 @@ require_once __DIR__.'/../src/Services/DeviceSshService.php';
 require_once __DIR__.'/../src/Services/AutonomousFeedStore.php';
 require_once __DIR__.'/../src/Services/TicketingService.php';
 require_once __DIR__.'/../src/Services/SkillLibraryStore.php';
+require_once __DIR__.'/../src/Services/SharedInvestigationStore.php';
+require_once __DIR__.'/../src/Services/FeedbackStore.php';
 
 use LibreNMS\Plugins\Ai\Services\AiAgentService;
 use LibreNMS\Plugins\Ai\Services\AttachmentStore;
@@ -29,6 +31,7 @@ use LibreNMS\Plugins\Ai\Services\AutonomousFeedStore;
 use LibreNMS\Plugins\Ai\Services\ChatHistoryStore;
 use LibreNMS\Plugins\Ai\Services\DeviceSshService;
 use LibreNMS\Plugins\Ai\Services\DigestService;
+use LibreNMS\Plugins\Ai\Services\FeedbackStore;
 use LibreNMS\Plugins\Ai\Services\KnowledgeStore;
 use LibreNMS\Plugins\Ai\Services\LlmClient;
 use LibreNMS\Plugins\Ai\Services\ManualLibraryStore;
@@ -37,6 +40,7 @@ use LibreNMS\Plugins\Ai\Services\NativeLibreNmsToolset;
 use LibreNMS\Plugins\Ai\Services\PluginBridgeManager;
 use LibreNMS\Plugins\Ai\Services\SelfDiagnosticsService;
 use LibreNMS\Plugins\Ai\Services\SettingsStore;
+use LibreNMS\Plugins\Ai\Services\SharedInvestigationStore;
 use LibreNMS\Plugins\Ai\Services\SkillLibraryStore;
 use LibreNMS\Plugins\Ai\Services\TicketingService;
 use LibreNMS\Plugins\Ai\Services\TokenUsageStore;
@@ -362,7 +366,7 @@ assert(SettingsStore::normalizeDataBackend('mcp_only') === SettingsStore::BACKEN
 assert(SettingsStore::normalizeDataBackend('invalid') === SettingsStore::BACKEND_NATIVE_FIRST);
 $native = new NativeLibreNmsToolset();
 $nativeSchemas = $native->getTools();
-assert(count($nativeSchemas) === 34);
+assert(count($nativeSchemas) === 37);
 assert(NativeLibreNmsToolset::handlesTool('device_get') === true);
 assert(NativeLibreNmsToolset::handlesTool('device_ports') === true);
 assert(NativeLibreNmsToolset::handlesTool('oxidized_config_get') === true);
@@ -520,5 +524,45 @@ assert($savedP2['enable_memories'] === false && $pStore2->getForUser(5)['enable_
 @array_map('unlink', glob($prefDir2.'/*') ?: []);
 @rmdir($prefDir2);
 echo "PASS SkillLibraryStore (5 built-in + custom CRUD + matching) & enable_memories preference\n";
+
+// 27. SharedInvestigationStore, FeedbackStore & v2.3.0 AIOps tools/runbooks
+$shDir = sys_get_temp_dir().'/ai-shared-'.bin2hex(random_bytes(4));
+$shStore = new SharedInvestigationStore($shDir);
+$snap = $shStore->create([
+    'title' => 'Berlin Core Alert Storm RCA',
+    'question' => 'Why did 20 switches alert?',
+    'reply' => 'Core uplink optic failed.',
+    'tools_used' => [['name' => 'correlate_active_alerts', 'duration_ms' => 45, 'is_error' => false]],
+    'matched_skills' => ['failing-sfp-optic-triage'],
+    'created_by' => 'alice',
+    'created_by_id' => 1,
+]);
+assert(SharedInvestigationStore::isValidId($snap['id']));
+$loadedSnap = $shStore->get($snap['id']);
+assert($loadedSnap !== null && $loadedSnap['title'] === 'Berlin Core Alert Storm RCA');
+assert(count($shStore->listRecent(10)) === 1);
+assert($shStore->delete($snap['id']) === true && $shStore->get($snap['id']) === null);
+@rmdir($shDir);
+
+$fbFile = tempnam(sys_get_temp_dir(), 'ai-fb-');
+@unlink($fbFile);
+$fbStore = new FeedbackStore($fbFile);
+$fbStore->record('up', '', 'gpt-4o', 3, ['bgp-session-flap-investigation'], 1, 'alice');
+$fbStore->record('up', '', 'gpt-4o', 5, ['bgp-session-flap-investigation'], 2, 'bob');
+$fbStore->record('down', 'Missed Oxidized diff', 'local-7b', 4, ['failing-sfp-optic-triage'], 1, 'alice');
+$fbSum = $fbStore->summary();
+assert($fbSum['total'] === 3 && $fbSum['up'] === 2 && $fbSum['down'] === 1);
+assert($fbSum['helpful_pct'] === 66.7 && $fbSum['avg_steps'] === 4.0);
+assert(count($fbSum['by_model']) === 2 && count($fbSum['recent_negative']) === 1);
+@unlink($fbFile);
+
+foreach (['correlate_active_alerts', 'alert_rule_coverage_gap', 'change_impact_correlation'] as $tName) {
+    assert(NativeLibreNmsToolset::handlesTool($tName) === true);
+}
+$rb3 = array_column(SettingsStore::allRunbooks(), 'command');
+foreach (['/incident-correlate', '/recommend-alerts', '/regression-check'] as $cmd) {
+    assert(in_array($cmd, $rb3, true));
+}
+echo "PASS SharedInvestigationStore, FeedbackStore & v2.3.0 AIOps tools/runbooks\n";
 
 echo "All unit tests passed.\n";

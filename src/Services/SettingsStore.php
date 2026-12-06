@@ -766,6 +766,21 @@ PROMPT;
                 'prompt' => 'Compare the two specified LibreNMS devices side-by-side across OS/firmware version, uptime, hardware sensors, VLANs, BGP/OSPF peers, active alerts, and Oxidized running configurations. Highlight every meaningful difference in a clear comparison table for:',
             ],
             [
+                'command' => '/incident-correlate',
+                'label' => 'Alert Storm Root-Cause Correlator',
+                'prompt' => 'Run correlate_active_alerts (and blast_radius on the top root-cause candidate) to group simultaneous active alerts by site, LLDP/CDP upstream parent, and time window. Clearly separate the Probable Root-Cause Device(s) from downstream symptom alerts.',
+            ],
+            [
+                'command' => '/recommend-alerts',
+                'label' => 'Alert Rule Coverage Gap & Generator',
+                'prompt' => 'Run alert_rule_coverage_gap and alert_noise_audit to identify unmonitored blind spots (BGP peers, SFP DDM optics, port errors, storage/memory) across our fleet, and output ready-to-import LibreNMS Alert Rule SQL conditions, severities, and Alert Template snippets.',
+            ],
+            [
+                'command' => '/regression-check',
+                'label' => 'Change-to-Incident Regression Check',
+                'prompt' => 'Run change_impact_correlation (48h) and oxidized_diff (for any flagged devices) to correlate recent reboots, OS/firmware upgrades, and config changes against subsequent alert bursts or interface/BGP regressions.',
+            ],
+            [
                 'command' => '/rule',
                 'label' => 'LibreNMS Alert Rule Helper',
                 'prompt' => 'Help me design a LibreNMS Alert Rule (conditions, SQL/macros, severity, delay, and exclusion recommendations) for the following requirement:',

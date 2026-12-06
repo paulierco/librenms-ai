@@ -473,6 +473,8 @@
     const KB_INDEX_URL = @json(route('ai_plugin.knowledge.index'));
     const KB_RULE_URL = @json(route('ai_plugin.knowledge.rule.save'));
     const KB_PATTERN_URL = @json(route('ai_plugin.knowledge.pattern.save'));
+    const SHARE_URL = @json(route('ai_plugin.share.create'));
+    const FEEDBACK_URL = @json(route('ai_plugin.feedback.submit'));
     const ACTIONS_BASE_URL = @json(url('/plugin/ai/actions'));
     const ATTACHMENTS_URL = @json(route('ai_plugin.attachments.index'));
     const INITIAL_ATTACHMENTS = @json($attachments ?? []);
@@ -917,6 +919,94 @@
                 });
                 bar.appendChild(tkBtn);
             }
+
+            const shareBtn = document.createElement('button');
+            shareBtn.type = 'button';
+            shareBtn.className = 'btn btn-default btn-xs';
+            shareBtn.title = 'Create a read-only shareable team snapshot link for this investigation';
+            shareBtn.innerHTML = '<i class="fa fa-share-alt"></i> Share';
+            shareBtn.addEventListener('click', async function () {
+                shareBtn.disabled = true;
+                shareBtn.innerHTML = '<i class="fa fa-spinner fa-spin"></i> Sharing…';
+                try {
+                    const lastUserMsg = [...currentMessages].reverse().find(function (m) { return m.role === 'user'; });
+                    const qText = lastUserMsg ? String(lastUserMsg.content || '') : '';
+                    const firstLine = (rawContent.split('\n').find(function (l) { return l.trim() !== ''; }) || 'LibreNMS AI Investigation').replace(/^[#*>\s]+/, '').slice(0, 120);
+                    const res = await fetch(SHARE_URL, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-CSRF-TOKEN': CSRF },
+                        body: JSON.stringify({
+                            title: qText ? qText.slice(0, 120) : firstLine,
+                            question: qText,
+                            reply: rawContent,
+                            tools_used: tools || [],
+                            images: images || []
+                        })
+                    });
+                    const d = await res.json();
+                    if (res.ok && d.ok && d.url) {
+                        if (navigator.clipboard && navigator.clipboard.writeText) {
+                            navigator.clipboard.writeText(d.url).catch(function () {});
+                        }
+                        shareBtn.innerHTML = '<i class="fa fa-check text-success"></i> Link Copied';
+                        const linkEl = document.createElement('a');
+                        linkEl.href = d.url;
+                        linkEl.target = '_blank';
+                        linkEl.rel = 'noopener';
+                        linkEl.className = 'btn btn-link btn-xs';
+                        linkEl.style.padding = '0 4px';
+                        linkEl.textContent = 'Open Snapshot ↗';
+                        bar.appendChild(linkEl);
+                    } else {
+                        shareBtn.innerHTML = '<i class="fa fa-share-alt"></i> Share';
+                        shareBtn.disabled = false;
+                    }
+                } catch (e) {
+                    shareBtn.innerHTML = '<i class="fa fa-share-alt"></i> Share';
+                    shareBtn.disabled = false;
+                }
+            });
+            bar.appendChild(shareBtn);
+
+            const sendFeedback = async function (rating, btnEl, otherBtn) {
+                let reason = '';
+                if (rating === 'down') {
+                    const prompted = window.prompt('Optional: What could be improved in this answer? (Leave blank to skip)');
+                    if (prompted === null) return;
+                    reason = prompted.trim();
+                }
+                btnEl.disabled = true;
+                otherBtn.disabled = true;
+                try {
+                    const res = await fetch(FEEDBACK_URL, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-CSRF-TOKEN': CSRF },
+                        body: JSON.stringify({
+                            rating: rating,
+                            reason: reason,
+                            model: modelSelectEl ? (modelSelectEl.value || 'default') : 'default',
+                            steps: (tools || []).length
+                        })
+                    });
+                    if (res.ok) {
+                        btnEl.className = rating === 'up' ? 'btn btn-success btn-xs' : 'btn btn-warning btn-xs';
+                    }
+                } catch (e) {}
+            };
+            const fbUp = document.createElement('button');
+            fbUp.type = 'button';
+            fbUp.className = 'btn btn-default btn-xs';
+            fbUp.title = 'Helpful answer';
+            fbUp.innerHTML = '<i class="fa fa-thumbs-up"></i>';
+            const fbDown = document.createElement('button');
+            fbDown.type = 'button';
+            fbDown.className = 'btn btn-default btn-xs';
+            fbDown.title = 'Needs improvement';
+            fbDown.innerHTML = '<i class="fa fa-thumbs-down"></i>';
+            fbUp.addEventListener('click', function () { sendFeedback('up', fbUp, fbDown); });
+            fbDown.addEventListener('click', function () { sendFeedback('down', fbDown, fbUp); });
+            bar.appendChild(fbUp);
+            bar.appendChild(fbDown);
 
             card.appendChild(bar);
         }

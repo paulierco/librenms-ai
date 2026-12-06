@@ -108,6 +108,22 @@ Route::middleware(['web', 'auth'])->prefix('plugin/ai')->name('ai_plugin.')->gro
     Route::post('/ticket/create', [AiChatController::class, 'createTicket'])
         ->name('ticket.create');
 
+    // Shareable Team Investigation Snapshots (Datadog Notebooks style)
+    Route::post('/share', [AiChatController::class, 'createShare'])
+        ->name('share.create');
+
+    Route::get('/shared/{shareId}', [AiChatController::class, 'viewShared'])
+        ->where('shareId', 'sh_[a-f0-9]{16}')
+        ->name('share.view');
+
+    Route::delete('/shared/{shareId}', [AiChatController::class, 'deleteShared'])
+        ->where('shareId', 'sh_[a-f0-9]{16}')
+        ->name('share.delete');
+
+    // AI Answer Feedback (Thumbs Up / Down + Analytics)
+    Route::post('/feedback', [AiChatController::class, 'submitFeedback'])
+        ->name('feedback.submit');
+
     // Admin Settings UI
     Route::get('/settings', [AiSettingsController::class, 'show'])
         ->name('settings');
