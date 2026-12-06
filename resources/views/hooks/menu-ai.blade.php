@@ -5,6 +5,7 @@
     if (window.__lnmsAiBootstrapped) return;
     window.__lnmsAiBootstrapped = true;
 
+    const AI_CHAT_STREAM_URL = @json(route('ai_plugin.chat.stream'));
     const AI_CHAT_URL = @json(route('ai_plugin.chat'));
     const AI_CONVS_URL = @json(route('ai_plugin.conversations.index'));
     const AI_FULL_URL = @json(route('ai_plugin.index'));
@@ -14,7 +15,6 @@
     const AI_MODEL = @json((string) ($llm_model ?? ''));
     const AI_USER_ID = @json((int) ($user_id ?? 0));
 
-    // Scoped strictly to the logged-in LibreNMS user_id
     const ACTIVE_CONV_KEY = 'lnms_ai_active_conv_u' + AI_USER_ID;
     const WIDTH_KEY = 'lnms_ai_drawer_width_u' + AI_USER_ID;
     const RETURN_URL_KEY = 'lnms_ai_return_url_u' + AI_USER_ID;
@@ -28,18 +28,94 @@
             .replace(/"/g, '&quot;');
     }
 
+    function inlineFormat(s) {
+        let out = escapeHtml(s);
+        out = out.replace(/`([^`]+)`/g, '<code style="background:rgba(128,128,128,0.16);padding:1px 4px;border-radius:4px;font-size:12px;">$1</code>');
+        out = out.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+        out = out.replace(/\*([^*]+)\*/g, '<em>$1</em>');
+        return out;
+    }
+
     function renderMarkdown(md) {
-        let html = escapeHtml(md || '');
-        html = html.replace(/```([a-zA-Z0-9_-]*)\n([\s\S]*?)```/g, function (_, lang, code) {
-            return '<pre style="background:rgba(0,0,0,0.08);padding:8px 10px;border-radius:6px;overflow-x:auto;font-size:12px;margin:6px 0;"><code>' + code + '</code></pre>';
+        const src = String(md || '').replace(/\r\n/g, '\n');
+        const codeBlocks = [];
+        const withPh = src.replace(/```([a-zA-Z0-9_-]*)\n([\s\S]*?)```/g, function (_, lang, code) {
+            const idx = codeBlocks.length;
+            codeBlocks.push({ lang: lang || '', code: code });
+            return '\n@@CODEBLOCK_' + idx + '@@\n';
         });
-        html = html.replace(/`([^`]+)`/g, '<code style="background:rgba(0,0,0,0.08);padding:1px 4px;border-radius:4px;font-size:12px;">$1</code>');
-        html = html.replace(/^###\s+(.+)$/gm, '<div style="margin:8px 0 4px;font-weight:700;font-size:13px;">$1</div>');
-        html = html.replace(/^##\s+(.+)$/gm, '<div style="margin:10px 0 4px;font-weight:700;font-size:14px;">$1</div>');
-        html = html.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
-        html = html.replace(/^\s*[-*]\s+(.+)$/gm, '<li style="margin-left:16px;list-style:disc;">$1</li>');
-        html = html.replace(/\n/g, '<br>');
-        return html;
+
+        const lines = withPh.split('\n');
+        const html = [];
+        let i = 0;
+
+        while (i < lines.length) {
+            const line = lines[i];
+            const cbMatch = line.trim().match(/^@@CODEBLOCK_(\d+)@@$/);
+            if (cbMatch) {
+                const cb = codeBlocks[parseInt(cbMatch[1], 10)];
+                html.push(
+                    '<div style="position:relative;margin:6px 0;">' +
+                    '<button type="button" data-drawer-copy="1" style="position:absolute;top:5px;right:5px;font-size:10px;padding:2px 6px;border-radius:4px;border:1px solid rgba(128,128,128,0.35);background:rgba(128,128,128,0.2);color:inherit;cursor:pointer;">Copy</button>' +
+                    '<pre style="background:rgba(0,0,0,0.08);padding:8px 10px;border-radius:6px;overflow-x:auto;font-size:12px;margin:0;"><code>' + escapeHtml(cb.code) + '</code></pre>' +
+                    '</div>'
+                );
+                i++;
+                continue;
+            }
+
+            if (line.trim().startsWith('|') && i + 1 < lines.length && /^\s*\|?[\s:-]+\|[\s|:-]*$/.test(lines[i + 1])) {
+                const parseRow = function (r) {
+                    return r.trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map(function (c) { return c.trim(); });
+                };
+                const headers = parseRow(line);
+                i += 2;
+                const bodyRows = [];
+                while (i < lines.length && lines[i].trim().startsWith('|')) {
+                    bodyRows.push(parseRow(lines[i]));
+                    i++;
+                }
+                let tbl = '<div style="overflow-x:auto;margin:6px 0;"><table style="width:100%;border-collapse:collapse;font-size:11.5px;"><thead><tr>';
+                headers.forEach(function (h) {
+                    tbl += '<th style="padding:4px 7px;border:1px solid rgba(128,128,128,0.28);background:rgba(128,128,128,0.12);text-align:left;">' + inlineFormat(h) + '</th>';
+                });
+                tbl += '</tr></thead><tbody>';
+                bodyRows.forEach(function (r) {
+                    tbl += '<tr>';
+                    for (let c = 0; c < headers.length; c++) {
+                        tbl += '<td style="padding:4px 7px;border:1px solid rgba(128,128,128,0.28);text-align:left;vertical-align:top;">' + inlineFormat(r[c] || '') + '</td>';
+                    }
+                    tbl += '</tr>';
+                });
+                tbl += '</tbody></table></div>';
+                html.push(tbl);
+                continue;
+            }
+
+            const h3 = line.match(/^###\s+(.+)$/);
+            if (h3) { html.push('<div style="margin:8px 0 4px;font-weight:700;font-size:13px;">' + inlineFormat(h3[1]) + '</div>'); i++; continue; }
+            const h2 = line.match(/^##\s+(.+)$/);
+            if (h2) { html.push('<div style="margin:10px 0 4px;font-weight:700;font-size:14px;">' + inlineFormat(h2[1]) + '</div>'); i++; continue; }
+
+            if (/^\s*[-*]\s+/.test(line)) {
+                const items = [];
+                while (i < lines.length && /^\s*[-*]\s+/.test(lines[i])) {
+                    items.push('<li>' + inlineFormat(lines[i].replace(/^\s*[-*]\s+/, '')) + '</li>');
+                    i++;
+                }
+                html.push('<ul style="margin:4px 0;padding-left:18px;">' + items.join('') + '</ul>');
+                continue;
+            }
+
+            if (line.trim() === '') {
+                html.push('<div style="height:5px;"></div>');
+            } else {
+                html.push('<div style="line-height:1.45;">' + inlineFormat(line) + '</div>');
+            }
+            i++;
+        }
+
+        return html.join('');
     }
 
     function detectPageContext() {
@@ -107,7 +183,7 @@
         drawer.innerHTML =
             '<div id="lnms-ai-resize-handle" title="Drag left/right to resize" ' +
             'style="position:absolute;top:0;left:-4px;width:8px;height:100%;cursor:ew-resize;z-index:10051;background:transparent;"></div>' +
-            '<div style="padding:12px 14px;border-bottom:1px solid ' + borderCol + ';display:flex;align-items:center;justify-content:space-between;background:' + subtleBg + ';">' +
+            '<div style="flex-shrink:0;padding:12px 14px;border-bottom:1px solid ' + borderCol + ';display:flex;align-items:center;justify-content:space-between;background:' + subtleBg + ';">' +
                 '<div style="display:flex;align-items:center;gap:8px;min-width:0;">' +
                     '<span style="display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;flex-shrink:0;border-radius:6px;background:linear-gradient(135deg,#6366f1,#06b6d4);color:#fff;">' +
                     '<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2l2.4 7.2L22 12l-7.6 2.8L12 22l-2.4-7.2L2 12l7.6-2.8L12 2z"/></svg></span>' +
@@ -122,13 +198,13 @@
                     '<button type="button" id="lnms-ai-drawer-close" title="Close" style="background:none;border:none;font-size:18px;cursor:pointer;color:inherit;padding:0 4px;">&times;</button>' +
                 '</div>' +
             '</div>' +
-            '<div id="lnms-ai-drawer-history-panel" style="display:none;max-height:220px;overflow-y:auto;border-bottom:1px solid ' + borderCol + ';background:' + subtleBg + ';padding:8px 10px;font-size:12px;"></div>' +
-            '<div id="lnms-ai-drawer-ctx" style="padding:6px 14px;font-size:11px;border-bottom:1px solid ' + borderCol + ';opacity:0.85;display:none;"></div>' +
-            '<div id="lnms-ai-drawer-msgs" style="flex:1;overflow-y:auto;padding:12px 14px;display:flex;flex-direction:column;gap:10px;font-size:13px;"></div>' +
-            '<div style="padding:10px 12px;border-top:1px solid ' + borderCol + ';background:' + subtleBg + ';">' +
+            '<div id="lnms-ai-drawer-history-panel" style="display:none;flex-shrink:0;max-height:220px;overflow-y:auto;border-bottom:1px solid ' + borderCol + ';background:' + subtleBg + ';padding:8px 10px;font-size:12px;"></div>' +
+            '<div id="lnms-ai-drawer-ctx" style="flex-shrink:0;padding:6px 14px;font-size:11px;border-bottom:1px solid ' + borderCol + ';opacity:0.85;display:none;"></div>' +
+            '<div id="lnms-ai-drawer-msgs" style="flex:1;min-height:0;overflow-y:auto;padding:12px 14px;display:flex;flex-direction:column;gap:10px;font-size:13px;"></div>' +
+            '<div style="flex-shrink:0;padding:10px 12px;border-top:1px solid ' + borderCol + ';background:' + subtleBg + ';">' +
                 '<div id="lnms-ai-drawer-quick" style="display:flex;flex-wrap:wrap;gap:5px;margin-bottom:8px;"></div>' +
                 '<form id="lnms-ai-drawer-form" style="display:flex;gap:6px;">' +
-                    '<input type="text" id="lnms-ai-drawer-input" placeholder="Ask about alerts, devices, logs, Oxidized..." ' +
+                    '<input type="text" id="lnms-ai-drawer-input" placeholder="Ask about alerts, devices, Graylog, Nautobot, Oxidized..." ' +
                     'style="flex:1;padding:7px 10px;border-radius:6px;border:1px solid ' + borderCol + ';background:' + (isDark ? '#111827' : '#fff') + ';color:inherit;font-size:13px;" autocomplete="off">' +
                     '<button type="submit" id="lnms-ai-drawer-send" style="padding:7px 12px;border-radius:6px;border:none;background:#4f46e5;color:#fff;font-weight:600;cursor:pointer;">Ask</button>' +
                 '</form>' +
@@ -162,7 +238,6 @@
         let busy = false;
         let historyOpen = false;
 
-        // Drag-to-resize from left edge
         let resizing = false;
         handleEl.addEventListener('mousedown', function (e) {
             e.preventDefault();
@@ -200,15 +275,26 @@
 
         function appendMsg(role, html, tools, images) {
             const box = document.createElement('div');
-            box.style.cssText = role === 'user'
-                ? 'align-self:flex-end;background:#4f46e5;color:#fff;padding:8px 11px;border-radius:10px 10px 2px 10px;max-width:88%;word-break:break-word;'
-                : 'align-self:flex-start;background:' + (isDark ? '#272f3e' : '#f1f5f9') + ';padding:9px 11px;border-radius:10px 10px 10px 2px;max-width:95%;word-break:break-word;';
+            box.style.cssText = (role === 'user'
+                ? 'flex-shrink:0;align-self:flex-end;background:#4f46e5;color:#fff;padding:8px 11px;border-radius:10px 10px 2px 10px;max-width:88%;word-break:break-word;'
+                : 'flex-shrink:0;align-self:flex-start;background:' + (isDark ? '#272f3e' : '#f1f5f9') + ';padding:9px 11px;border-radius:10px 10px 10px 2px;max-width:96%;word-break:break-word;');
             box.innerHTML = html;
+
+            box.querySelectorAll('[data-drawer-copy]').forEach(function (btn) {
+                btn.addEventListener('click', function () {
+                    const codeEl = btn.parentElement.querySelector('code');
+                    if (!codeEl) return;
+                    navigator.clipboard.writeText(codeEl.textContent || '').then(function () {
+                        btn.textContent = 'Copied!';
+                        setTimeout(function () { btn.textContent = 'Copy'; }, 1400);
+                    });
+                });
+            });
 
             if (tools && tools.length) {
                 const det = document.createElement('details');
                 det.style.cssText = 'margin-top:8px;font-size:11px;opacity:0.85;';
-                det.innerHTML = '<summary style="cursor:pointer;font-weight:600;">MCP Tools Used (' + tools.length + ')</summary>' +
+                det.innerHTML = '<summary style="cursor:pointer;font-weight:600;">Tools Used (' + tools.length + ')</summary>' +
                     '<div style="margin-top:4px;display:flex;flex-direction:column;gap:3px;">' +
                     tools.map(function (t) {
                         return '<div><code>' + escapeHtml(t.name) + '</code> (' + t.duration_ms + 'ms)' + (t.is_error ? ' <span style="color:#ef4444;">err</span>' : '') + '</div>';
@@ -231,7 +317,7 @@
         function renderWelcome() {
             msgsEl.innerHTML = '';
             appendMsg('assistant', AI_IS_CONFIGURED
-                ? 'Hi! Ask me anything about your LibreNMS alerts, devices, ports, BGP/OSPF, syslogs, or Oxidized configs.'
+                ? 'Hi! Ask me anything about your LibreNMS alerts, devices, Graylog logs, Nautobot, Akvorado flows, Semaphore, or Oxidized configs.'
                 : 'LibreNMS AI needs configuration first. ' + (AI_IS_ADMIN ? '<a href="' + AI_SETTINGS_URL + '">Configure MCP & LLM →</a>' : 'Please contact an admin.'));
         }
 
@@ -359,6 +445,56 @@
             }
         }
 
+        async function streamQuestion(payload, onProgress) {
+            const csrf = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '';
+            const res = await fetch(AI_CHAT_STREAM_URL, {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'Accept': 'text/event-stream',
+                    'X-CSRF-TOKEN': csrf
+                },
+                body: JSON.stringify(payload)
+            });
+            if (!res.ok || !res.body) {
+                const fb = await fetch(AI_CHAT_URL, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-CSRF-TOKEN': csrf },
+                    body: JSON.stringify(payload)
+                });
+                return await fb.json();
+            }
+
+            const reader = res.body.getReader();
+            const decoder = new TextDecoder();
+            let buffer = '';
+            let finalData = null;
+
+            while (true) {
+                const chunk = await reader.read();
+                if (chunk.done) break;
+                buffer += decoder.decode(chunk.value, { stream: true });
+                const blocks = buffer.split('\n\n');
+                buffer = blocks.pop() || '';
+                for (const block of blocks) {
+                    let evType = 'message';
+                    let dataStr = '';
+                    block.split('\n').forEach(function (ln) {
+                        if (ln.startsWith('event:')) evType = ln.slice(6).trim();
+                        else if (ln.startsWith('data:')) dataStr += ln.slice(5).trim();
+                    });
+                    if (!dataStr) continue;
+                    try {
+                        const obj = JSON.parse(dataStr);
+                        if (evType === 'progress' && onProgress) onProgress(obj);
+                        else if (evType === 'done') finalData = obj;
+                        else if (evType === 'error') finalData = { ok: false, error: obj.error || 'Stream error' };
+                    } catch (e) {}
+                }
+            }
+            return finalData || { ok: false, error: 'Empty response from server.' };
+        }
+
         async function sendQuestion(text) {
             if (busy || !text.trim()) return;
             if (!AI_IS_CONFIGURED) {
@@ -369,28 +505,22 @@
             sendEl.disabled = true;
             inputEl.value = '';
 
+            if (!activeConvId) msgsEl.innerHTML = '';
             appendMsg('user', escapeHtml(text));
-            const thinking = appendMsg('assistant', '<span class="lnms-ai-dots"><span></span><span></span><span></span></span><span style="opacity:0.8;">Thinking…</span>');
+            const thinking = appendMsg('assistant', '<span class="lnms-ai-dots"><span></span><span></span><span></span></span><span class="ai-live-status" style="opacity:0.85;">Thinking…</span>');
+            const statusSpan = thinking.querySelector('.ai-live-status');
 
             try {
-                const csrf = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '';
-                const res = await fetch(AI_CHAT_URL, {
-                    method: 'POST',
-                    headers: {
-                        'Content-Type': 'application/json',
-                        'Accept': 'application/json',
-                        'X-CSRF-TOKEN': csrf
-                    },
-                    body: JSON.stringify({
-                        message: text,
-                        conversation_id: activeConvId,
-                        context: detectPageContext()
-                    })
+                const data = await streamQuestion({
+                    message: text,
+                    conversation_id: activeConvId,
+                    context: detectPageContext()
+                }, function (ev) {
+                    if (statusSpan && ev.text) statusSpan.textContent = ev.text;
                 });
-                const data = await res.json();
                 thinking.remove();
-                if (!res.ok || !data.ok) {
-                    appendMsg('assistant', '<span style="color:#ef4444;">Error: ' + escapeHtml(data.error || 'Request failed') + '</span>');
+                if (!data || !data.ok) {
+                    appendMsg('assistant', '<span style="color:#ef4444;">Error: ' + escapeHtml((data && data.error) || 'Request failed') + '</span>');
                 } else {
                     if (data.conversation_id) {
                         activeConvId = data.conversation_id;

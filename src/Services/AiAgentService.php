@@ -85,10 +85,11 @@ final class AiAgentService
     }
 
     /**
-     * Runs a full user question through the LLM + MCP tool loop.
+     * Runs a full user question through the LLM + MCP + Plugin Bridge tool loop.
      *
      * @param array<int, array{role: string, content: string}> $history
      * @param array<string, mixed> $pageContext Optional context from current LibreNMS page
+     * @param callable|null $onProgress Optional callback: fn(array $event): void
      * @return array{
      *   reply: string,
      *   tools_used: array<int, array<string, mixed>>,
@@ -97,8 +98,15 @@ final class AiAgentService
      *   steps: int
      * }
      */
-    public function ask(string $question, array $history = [], array $pageContext = []): array
+    public function ask(string $question, array $history = [], array $pageContext = [], ?callable $onProgress = null): array
     {
+        $emit = static function (array $event) use ($onProgress): void {
+            if ($onProgress !== null) {
+                $onProgress($event);
+            }
+        };
+
+        $emit(['type' => 'status', 'text' => 'Connecting to LibreNMS tools…']);
         $mcpTools = $this->mcp->listTools();
         $pluginTools = $this->pluginBridge !== null ? $this->pluginBridge->listTools() : [];
         $allTools = array_merge($pluginTools, $mcpTools);
@@ -130,6 +138,7 @@ final class AiAgentService
 
         for ($step = 1; $step <= $this->maxSteps; $step++) {
             $steps = $step;
+            $emit(['type' => 'status', 'text' => $step === 1 ? 'Thinking…' : 'Analyzing results…']);
             $response = $this->llm->chat($system, $messages, $selectedTools);
             $totalPromptTokens += (int) ($response['usage']['prompt_tokens'] ?? 0);
             $totalCompletionTokens += (int) ($response['usage']['completion_tokens'] ?? 0);
@@ -150,6 +159,12 @@ final class AiAgentService
                 $toolName = $tc['name'];
                 $toolArgs = $tc['arguments'];
                 $t0 = microtime(true);
+
+                $emit([
+                    'type' => 'tool_start',
+                    'tool' => $toolName,
+                    'text' => self::describeToolActivity($toolName),
+                ]);
 
                 try {
                     if ($this->pluginBridge !== null && PluginBridgeManager::handlesTool($toolName)) {
@@ -176,6 +191,13 @@ final class AiAgentService
                         'preview' => substr($result['text'], 0, 400),
                     ];
 
+                    $emit([
+                        'type' => 'tool_done',
+                        'tool' => $toolName,
+                        'duration_ms' => $durationMs,
+                        'is_error' => $result['isError'],
+                    ]);
+
                     $messages[] = [
                         'role' => 'tool',
                         'tool_call_id' => $tc['id'],
@@ -195,6 +217,13 @@ final class AiAgentService
                         'preview' => $errText,
                     ];
 
+                    $emit([
+                        'type' => 'tool_done',
+                        'tool' => $toolName,
+                        'duration_ms' => $durationMs,
+                        'is_error' => true,
+                    ]);
+
                     $messages[] = [
                         'role' => 'tool',
                         'tool_call_id' => $tc['id'],
@@ -207,6 +236,7 @@ final class AiAgentService
 
         // If we hit maxSteps while still calling tools, ask for a final summary without tools
         if ($finalReply === '') {
+            $emit(['type' => 'status', 'text' => 'Summarizing findings…']);
             $messages[] = [
                 'role' => 'user',
                 'content' => 'Please summarize your findings so far based on the tool outputs above.',
@@ -227,6 +257,27 @@ final class AiAgentService
             ],
             'steps' => $steps,
         ];
+    }
+
+    public static function describeToolActivity(string $toolName): string
+    {
+        $n = strtolower($toolName);
+
+        return match (true) {
+            str_contains($n, 'graylog') => 'Searching Graylog logs…',
+            str_contains($n, 'nautobot') => 'Querying Nautobot Source of Truth…',
+            str_contains($n, 'akvorado') => 'Analyzing Akvorado flow traffic…',
+            str_contains($n, 'semaphore') => 'Checking Semaphore Ansible status…',
+            str_contains($n, 'oxidized') => 'Reading Oxidized device configuration…',
+            str_contains($n, 'alert') => 'Checking LibreNMS alerts…',
+            str_contains($n, 'syslog') || str_contains($n, 'eventlog') => 'Inspecting device logs…',
+            str_contains($n, 'bgp') || str_contains($n, 'ospf') || str_contains($n, 'vrf') => 'Checking routing state…',
+            str_contains($n, 'port') || str_contains($n, 'vlan') || str_contains($n, 'fdb') || str_contains($n, 'arp') => 'Inspecting interfaces & L2/L3 tables…',
+            str_contains($n, 'graph') => 'Rendering LibreNMS graph…',
+            str_contains($n, 'sensor') || str_contains($n, 'health') => 'Checking hardware sensors…',
+            str_contains($n, 'device') => 'Looking up LibreNMS device info…',
+            default => 'Running '.$toolName.'…',
+        };
     }
 
     /**

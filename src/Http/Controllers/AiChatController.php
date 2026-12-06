@@ -14,6 +14,7 @@ use LibreNMS\Plugins\Ai\AiServiceProvider;
 use LibreNMS\Plugins\Ai\Services\AiAgentService;
 use LibreNMS\Plugins\Ai\Services\ChatHistoryStore;
 use LibreNMS\Plugins\Ai\Services\SettingsStore;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 use Throwable;
 
 final class AiChatController extends Controller
@@ -199,6 +200,123 @@ final class AiChatController extends Controller
                 'error' => $e->getMessage(),
             ], 500);
         }
+    }
+
+    /**
+     * Streams live SSE progress events (status, tool_start, tool_done, done, error)
+     * so the UI can show real-time investigation steps.
+     */
+    public function chatStream(Request $request): StreamedResponse
+    {
+        abort_unless(AiServiceProvider::isEnabled(), 404);
+
+        $validated = $request->validate([
+            'message' => ['required', 'string', 'min:1', 'max:6000'],
+            'conversation_id' => ['nullable', 'string', 'regex:/^c_[a-f0-9]{8,32}$/'],
+            'context' => ['nullable', 'array'],
+            'context.device_id' => ['nullable', 'integer', 'min:1'],
+            'context.alert_id' => ['nullable', 'integer', 'min:1'],
+            'context.port_id' => ['nullable', 'integer', 'min:1'],
+            'context.page_path' => ['nullable', 'string', 'max:300'],
+        ]);
+
+        $user = $request->user();
+        $userId = $this->resolveUserId($user);
+        $message = (string) $validated['message'];
+        $conversationId = isset($validated['conversation_id']) ? (string) $validated['conversation_id'] : null;
+        $pageContext = is_array($validated['context'] ?? null) ? $validated['context'] : [];
+
+        return new StreamedResponse(function () use ($user, $userId, $message, $conversationId, $pageContext): void {
+            $sendSse = static function (string $event, array $payload): void {
+                echo "event: {$event}\n";
+                echo 'data: '.json_encode($payload, JSON_UNESCAPED_SLASHES)."\n\n";
+                if (ob_get_level() > 0) {
+                    @ob_flush();
+                }
+                @flush();
+            };
+
+            if (! SettingsStore::isConfigured()) {
+                $sendSse('error', ['error' => 'LibreNMS AI is not configured yet. Please configure the MCP server and LLM provider in Plugin Settings.']);
+
+                return;
+            }
+
+            $store = new ChatHistoryStore();
+            $history = [];
+            if ($conversationId !== null && $userId > 0) {
+                $existing = $store->getForUser($userId, $conversationId);
+                if ($existing !== null && is_array($existing['messages'] ?? null)) {
+                    foreach (array_slice($existing['messages'], -10) as $m) {
+                        if (is_array($m) && ! empty($m['content'])) {
+                            $history[] = [
+                                'role' => ($m['role'] ?? '') === 'assistant' ? 'assistant' : 'user',
+                                'content' => (string) $m['content'],
+                            ];
+                        }
+                    }
+                } else {
+                    $conversationId = null;
+                }
+            }
+
+            if (! empty($pageContext['device_id']) && class_exists(Device::class)) {
+                try {
+                    $dev = Device::query()->find((int) $pageContext['device_id']);
+                    if ($dev !== null) {
+                        $pageContext['hostname'] = (string) ($dev->hostname ?? $dev->sysName ?? '');
+                    }
+                } catch (Throwable) {
+                    // Non-fatal
+                }
+            }
+
+            try {
+                $agent = AiAgentService::fromSettings($user);
+                $result = $agent->ask(
+                    question: $message,
+                    history: $history,
+                    pageContext: $pageContext,
+                    onProgress: static function (array $ev) use ($sendSse): void {
+                        $sendSse('progress', $ev);
+                    }
+                );
+
+                $totalTokens = (int) ($result['usage']['prompt_tokens'] ?? 0) + (int) ($result['usage']['completion_tokens'] ?? 0);
+                $meta = $totalTokens > 0 ? $totalTokens.' tokens' : '';
+
+                $savedConv = null;
+                if ($userId > 0) {
+                    $savedConv = $store->appendExchange(
+                        userId: $userId,
+                        conversationId: $conversationId,
+                        userMessage: $message,
+                        assistantReply: $result['reply'],
+                        toolsUsed: $result['tools_used'],
+                        images: $result['images'],
+                        meta: $meta,
+                    );
+                }
+
+                $sendSse('done', [
+                    'ok' => true,
+                    'conversation_id' => $savedConv['id'] ?? $conversationId,
+                    'conversation_title' => $savedConv['title'] ?? '',
+                    'reply' => $result['reply'],
+                    'tools_used' => $result['tools_used'],
+                    'images' => $result['images'],
+                    'usage' => $result['usage'],
+                    'steps' => $result['steps'],
+                ]);
+            } catch (Throwable $e) {
+                $sendSse('error', ['error' => $e->getMessage()]);
+            }
+        }, 200, [
+            'Content-Type' => 'text/event-stream; charset=UTF-8',
+            'Cache-Control' => 'no-cache, no-store, must-revalidate',
+            'Connection' => 'keep-alive',
+            'X-Accel-Buffering' => 'no',
+        ]);
     }
 
     /**

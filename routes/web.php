@@ -11,9 +11,12 @@ Route::middleware(['web', 'auth'])->prefix('plugin/ai')->name('ai_plugin.')->gro
     Route::get('/', [AiChatController::class, 'index'])
         ->name('index');
 
-    // Chat API endpoint (used by both full-page workspace and top-bar drawer)
+    // Chat API endpoints (standard JSON + live SSE progress stream)
     Route::post('/chat', [AiChatController::class, 'chat'])
         ->name('chat');
+
+    Route::post('/chat/stream', [AiChatController::class, 'chatStream'])
+        ->name('chat.stream');
 
     // Lightweight status & active alerts feed for the drawer
     Route::get('/context', [AiChatController::class, 'context'])

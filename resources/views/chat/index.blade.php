@@ -5,7 +5,7 @@
 @section('content')
 <div class="container-fluid" style="padding: 15px 20px 30px;">
     <div class="row" style="margin-bottom: 14px;">
-        <div class="col-md-7">
+        <div class="col-md-6">
             <h3 style="margin: 0; display:flex; align-items:center; gap:10px;">
                 <span style="display:inline-flex;align-items:center;justify-content:center;width:30px;height:30px;border-radius:8px;background:linear-gradient(135deg,#6366f1,#06b6d4);color:#fff;">
                     <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
@@ -19,7 +19,10 @@
                 @endif
             </h3>
         </div>
-        <div class="col-md-5 text-right">
+        <div class="col-md-6 text-right">
+            <button type="button" id="ai-export-btn" class="btn btn-default btn-sm" title="Export current chat as Markdown">
+                <i class="fa fa-download"></i> Export .md
+            </button>
             <button type="button" id="ai-minimize-btn" class="btn btn-default btn-sm" title="Switch back to slide-over drawer">
                 <i class="fa fa-compress"></i> Drawer ↙
             </button>
@@ -116,14 +119,14 @@
 
         {{-- Main Chat Workspace --}}
         <div class="col-md-8 col-lg-9">
-            <div class="panel panel-default" style="display:flex; flex-direction:column; height: 76vh; min-height: 520px;">
-                <div id="ai-chat-messages" class="panel-body" style="flex:1; overflow-y:auto; display:flex; flex-direction:column; gap:12px;"></div>
-                <div class="panel-footer">
+            <div class="panel panel-default" style="display:flex; flex-direction:column; height: 76vh; min-height: 520px; overflow:hidden;">
+                <div id="ai-chat-messages" style="flex:1; min-height:0; overflow-y:auto; padding:16px; display:flex; flex-direction:column; gap:12px;"></div>
+                <div class="panel-footer" style="flex-shrink:0;">
                     <form id="ai-chat-form" style="display:flex; gap:8px;">
                         <input type="text"
                                id="ai-chat-input"
                                class="form-control"
-                               placeholder="Ask about an alert, device, port errors, BGP peer, or Oxidized config..."
+                               placeholder="Ask about an alert, device, port errors, BGP peer, Graylog, Nautobot, or Oxidized config..."
                                value="{{ $initialPrompt }}"
                                autocomplete="off"
                                @if(!$isConfigured) disabled @endif>
@@ -159,10 +162,51 @@
 }
 .lnms-ai-dots span:nth-child(2) { animation-delay: 0.2s; }
 .lnms-ai-dots span:nth-child(3) { animation-delay: 0.4s; }
+.lnms-ai-md-table-wrap {
+    overflow-x: auto;
+    margin: 8px 0;
+}
+.lnms-ai-md-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 12px;
+}
+.lnms-ai-md-table th,
+.lnms-ai-md-table td {
+    padding: 6px 9px;
+    border: 1px solid rgba(128,128,128,0.28);
+    text-align: left;
+    vertical-align: top;
+}
+.lnms-ai-md-table th {
+    background: rgba(128,128,128,0.12);
+    font-weight: 700;
+}
+.lnms-ai-code-wrap {
+    position: relative;
+    margin: 8px 0;
+}
+.lnms-ai-copy-btn {
+    position: absolute;
+    top: 6px;
+    right: 6px;
+    font-size: 11px;
+    padding: 2px 7px;
+    border-radius: 4px;
+    border: 1px solid rgba(128,128,128,0.35);
+    background: rgba(255,255,255,0.85);
+    color: #1f2937;
+    cursor: pointer;
+}
+.dark .lnms-ai-copy-btn {
+    background: rgba(31,41,55,0.9);
+    color: #e5e7eb;
+}
 </style>
 
 <script>
 (function () {
+    const CHAT_STREAM_URL = @json(route('ai_plugin.chat.stream'));
     const CHAT_URL = @json(route('ai_plugin.chat'));
     const CONVS_URL = @json(route('ai_plugin.conversations.index'));
     const HOME_URL = @json(url('/'));
@@ -186,9 +230,11 @@
     const submitEl = document.getElementById('ai-chat-submit');
     const newBtn = document.getElementById('ai-new-btn');
     const minimizeBtn = document.getElementById('ai-minimize-btn');
+    const exportBtn = document.getElementById('ai-export-btn');
 
     let activeConvId = null;
     try { activeConvId = localStorage.getItem(ACTIVE_CONV_KEY) || null; } catch (e) {}
+    let currentMessages = [];
     let busy = false;
 
     function esc(s) {
@@ -199,18 +245,126 @@
             .replace(/"/g, '&quot;');
     }
 
+    function inlineFormat(s) {
+        let out = esc(s);
+        out = out.replace(/`([^`]+)`/g, '<code>$1</code>');
+        out = out.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+        out = out.replace(/\*([^*]+)\*/g, '<em>$1</em>');
+        return out;
+    }
+
     function renderMd(md) {
-        let html = esc(md || '');
-        html = html.replace(/```([a-zA-Z0-9_-]*)\n([\s\S]*?)```/g, function (_, lang, code) {
-            return '<pre style="padding:10px;border-radius:6px;overflow-x:auto;font-size:12px;margin:8px 0;"><code>' + code + '</code></pre>';
+        const src = String(md || '').replace(/\r\n/g, '\n');
+        const codeBlocks = [];
+        const withPlaceholders = src.replace(/```([a-zA-Z0-9_-]*)\n([\s\S]*?)```/g, function (_, lang, code) {
+            const idx = codeBlocks.length;
+            codeBlocks.push({ lang: lang || '', code: code });
+            return '\n@@CODEBLOCK_' + idx + '@@\n';
         });
-        html = html.replace(/`([^`]+)`/g, '<code>$1</code>');
-        html = html.replace(/^###\s+(.+)$/gm, '<h5 style="margin:10px 0 4px;font-weight:700;">$1</h5>');
-        html = html.replace(/^##\s+(.+)$/gm, '<h4 style="margin:12px 0 6px;font-weight:700;">$1</h4>');
-        html = html.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
-        html = html.replace(/^\s*[-*]\s+(.+)$/gm, '<li style="margin-left:18px;list-style:disc;">$1</li>');
-        html = html.replace(/\n/g, '<br>');
-        return html;
+
+        const lines = withPlaceholders.split('\n');
+        const html = [];
+        let i = 0;
+
+        while (i < lines.length) {
+            const line = lines[i];
+
+            const cbMatch = line.trim().match(/^@@CODEBLOCK_(\d+)@@$/);
+            if (cbMatch) {
+                const cb = codeBlocks[parseInt(cbMatch[1], 10)];
+                html.push(
+                    '<div class="lnms-ai-code-wrap">' +
+                    '<button type="button" class="lnms-ai-copy-btn" data-copy-code="1">Copy</button>' +
+                    '<pre style="padding:10px 12px;border-radius:6px;overflow-x:auto;font-size:12px;margin:0;"><code>' + esc(cb.code) + '</code></pre>' +
+                    '</div>'
+                );
+                i++;
+                continue;
+            }
+
+            // Markdown table detection
+            if (line.trim().startsWith('|') && i + 1 < lines.length && /^\s*\|?[\s:-]+\|[\s|:-]*$/.test(lines[i + 1])) {
+                const parseRow = function (r) {
+                    return r.trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map(function (c) { return c.trim(); });
+                };
+                const headers = parseRow(line);
+                i += 2;
+                const bodyRows = [];
+                while (i < lines.length && lines[i].trim().startsWith('|')) {
+                    bodyRows.push(parseRow(lines[i]));
+                    i++;
+                }
+                let tbl = '<div class="lnms-ai-md-table-wrap"><table class="lnms-ai-md-table"><thead><tr>';
+                headers.forEach(function (h) { tbl += '<th>' + inlineFormat(h) + '</th>'; });
+                tbl += '</tr></thead><tbody>';
+                bodyRows.forEach(function (r) {
+                    tbl += '<tr>';
+                    for (let c = 0; c < headers.length; c++) {
+                        tbl += '<td>' + inlineFormat(r[c] || '') + '</td>';
+                    }
+                    tbl += '</tr>';
+                });
+                tbl += '</tbody></table></div>';
+                html.push(tbl);
+                continue;
+            }
+
+            if (/^---+$/.test(line.trim())) {
+                html.push('<hr style="margin:8px 0;opacity:0.35;">');
+                i++;
+                continue;
+            }
+
+            const h3 = line.match(/^###\s+(.+)$/);
+            if (h3) { html.push('<h5 style="margin:10px 0 4px;font-weight:700;">' + inlineFormat(h3[1]) + '</h5>'); i++; continue; }
+            const h2 = line.match(/^##\s+(.+)$/);
+            if (h2) { html.push('<h4 style="margin:12px 0 6px;font-weight:700;">' + inlineFormat(h2[1]) + '</h4>'); i++; continue; }
+            const h1 = line.match(/^#\s+(.+)$/);
+            if (h1) { html.push('<h4 style="margin:12px 0 6px;font-weight:700;">' + inlineFormat(h1[1]) + '</h4>'); i++; continue; }
+
+            if (/^\s*[-*]\s+/.test(line)) {
+                const items = [];
+                while (i < lines.length && /^\s*[-*]\s+/.test(lines[i])) {
+                    items.push('<li>' + inlineFormat(lines[i].replace(/^\s*[-*]\s+/, '')) + '</li>');
+                    i++;
+                }
+                html.push('<ul style="margin:4px 0 6px;padding-left:20px;">' + items.join('') + '</ul>');
+                continue;
+            }
+
+            if (/^\s*\d+\.\s+/.test(line)) {
+                const items = [];
+                while (i < lines.length && /^\s*\d+\.\s+/.test(lines[i])) {
+                    items.push('<li>' + inlineFormat(lines[i].replace(/^\s*\d+\.\s+/, '')) + '</li>');
+                    i++;
+                }
+                html.push('<ol style="margin:4px 0 6px;padding-left:20px;">' + items.join('') + '</ol>');
+                continue;
+            }
+
+            if (line.trim() === '') {
+                html.push('<div style="height:6px;"></div>');
+            } else {
+                html.push('<div style="line-height:1.5;">' + inlineFormat(line) + '</div>');
+            }
+            i++;
+        }
+
+        return html.join('');
+    }
+
+    function wireCopyButtons(container) {
+        container.querySelectorAll('[data-copy-code]').forEach(function (btn) {
+            btn.addEventListener('click', function () {
+                const codeEl = btn.parentElement.querySelector('code');
+                if (!codeEl) return;
+                navigator.clipboard.writeText(codeEl.textContent || '').then(function () {
+                    const prev = btn.textContent;
+                    btn.textContent = 'Copied!';
+                    setTimeout(function () { btn.textContent = prev; }, 1400);
+                });
+            });
+        });
     }
 
     function setActiveConv(id) {
@@ -223,24 +377,23 @@
 
     function appendBubble(role, html, tools, images, metaText) {
         const wrap = document.createElement('div');
-        wrap.style.display = 'flex';
-        wrap.style.flexDirection = 'column';
-        wrap.style.alignItems = role === 'user' ? 'flex-end' : 'flex-start';
+        wrap.style.cssText = 'display:flex;flex-direction:column;flex-shrink:0;width:100%;align-items:' + (role === 'user' ? 'flex-end' : 'flex-start') + ';';
 
         const card = document.createElement('div');
         if (role === 'user') {
             card.style.cssText = 'background:#4f46e5;color:#fff;padding:10px 14px;border-radius:12px 12px 2px 12px;max-width:80%;word-break:break-word;';
         } else {
             card.className = 'well well-sm';
-            card.style.cssText = 'margin:0;padding:12px 14px;border-radius:12px 12px 12px 2px;max-width:92%;word-break:break-word;';
+            card.style.cssText = 'margin:0;padding:12px 14px;border-radius:12px 12px 12px 2px;max-width:94%;width:auto;word-break:break-word;';
         }
         card.innerHTML = html;
+        wireCopyButtons(card);
 
         if (tools && tools.length) {
             const details = document.createElement('details');
             details.style.cssText = 'margin-top:10px;font-size:12px;opacity:0.9;';
             details.innerHTML =
-                '<summary style="cursor:pointer;font-weight:600;"><i class="fa fa-wrench"></i> MCP Tools Used (' + tools.length + ')' + (metaText ? ' · ' + esc(metaText) : '') + '</summary>' +
+                '<summary style="cursor:pointer;font-weight:600;"><i class="fa fa-wrench"></i> Tools Used (' + tools.length + ')' + (metaText ? ' · ' + esc(metaText) : '') + '</summary>' +
                 '<div style="margin-top:6px;display:flex;flex-direction:column;gap:6px;">' +
                 tools.map(function (t) {
                     const args = t.arguments && Object.keys(t.arguments).length ? JSON.stringify(t.arguments) : '{}';
@@ -271,11 +424,12 @@
     }
 
     function renderWelcome() {
-        msgsEl.innerHTML =
-            '<div class="well well-sm" style="margin: 0; max-width: 90%;">' +
+        currentMessages = [];
+        msgsEl.innerHTML = '';
+        appendBubble('assistant',
             '<strong>LibreNMS AI</strong>' +
-            '<p style="margin: 6px 0 0;">Ask me to troubleshoot alerts, correlate syslogs/eventlogs, inspect interfaces/BGP/OSPF, or search &amp; review <strong>Oxidized</strong> switch/router configurations. Your chat history is private to your account.</p>' +
-            '</div>';
+            '<div style="margin-top:6px;">Ask me to troubleshoot alerts, correlate syslogs/Graylog, inspect Nautobot/Akvorado/Semaphore, or review <strong>Oxidized</strong> switch/router configurations. Your chat history is private to your account.</div>'
+        );
     }
 
     function renderHistoryList(convs) {
@@ -350,6 +504,7 @@
             const data = await res.json();
             const msgs = (data.conversation && data.conversation.messages) ? data.conversation.messages : [];
             setActiveConv(convId);
+            currentMessages = msgs;
             msgsEl.innerHTML = '';
             if (msgs.length === 0) {
                 renderWelcome();
@@ -365,42 +520,87 @@
         }
     }
 
+    async function streamRequest(payload, onProgress) {
+        const res = await fetch(CHAT_STREAM_URL, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                'Accept': 'text/event-stream',
+                'X-CSRF-TOKEN': CSRF
+            },
+            body: JSON.stringify(payload)
+        });
+        if (!res.ok || !res.body) {
+            const fallback = await fetch(CHAT_URL, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-CSRF-TOKEN': CSRF },
+                body: JSON.stringify(payload)
+            });
+            return await fallback.json();
+        }
+
+        const reader = res.body.getReader();
+        const decoder = new TextDecoder();
+        let buffer = '';
+        let finalData = null;
+
+        while (true) {
+            const chunk = await reader.read();
+            if (chunk.done) break;
+            buffer += decoder.decode(chunk.value, { stream: true });
+            const blocks = buffer.split('\n\n');
+            buffer = blocks.pop() || '';
+            for (const block of blocks) {
+                let evType = 'message';
+                let dataStr = '';
+                block.split('\n').forEach(function (ln) {
+                    if (ln.startsWith('event:')) evType = ln.slice(6).trim();
+                    else if (ln.startsWith('data:')) dataStr += ln.slice(5).trim();
+                });
+                if (!dataStr) continue;
+                try {
+                    const obj = JSON.parse(dataStr);
+                    if (evType === 'progress' && onProgress) onProgress(obj);
+                    else if (evType === 'done') finalData = obj;
+                    else if (evType === 'error') finalData = { ok: false, error: obj.error || 'Stream error' };
+                } catch (e) {}
+            }
+        }
+        return finalData || { ok: false, error: 'Empty response from server.' };
+    }
+
     async function send(text, extraCtx) {
         if (busy || !text.trim()) return;
         busy = true;
         submitEl.disabled = true;
         inputEl.value = '';
 
+        if (currentMessages.length === 0) msgsEl.innerHTML = '';
         appendBubble('user', esc(text));
-        const loading = appendBubble('assistant', '<span class="lnms-ai-dots"><span></span><span></span><span></span></span><span style="opacity:0.8;">Thinking…</span>');
+        currentMessages.push({ role: 'user', content: text });
+
+        const loading = appendBubble('assistant', '<span class="lnms-ai-dots"><span></span><span></span><span></span></span><span class="ai-live-status" style="opacity:0.85;">Thinking…</span>');
+        const statusSpan = loading.querySelector('.ai-live-status');
         const ctx = Object.assign({}, INITIAL_CONTEXT, extraCtx || {});
 
         try {
-            const res = await fetch(CHAT_URL, {
-                method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json',
-                    'Accept': 'application/json',
-                    'X-CSRF-TOKEN': CSRF
-                },
-                body: JSON.stringify({
-                    message: text,
-                    conversation_id: activeConvId,
-                    context: ctx
-                })
+            const data = await streamRequest({
+                message: text,
+                conversation_id: activeConvId,
+                context: ctx
+            }, function (ev) {
+                if (statusSpan && ev.text) statusSpan.textContent = ev.text;
             });
-            const data = await res.json();
             loading.remove();
 
-            if (!res.ok || !data.ok) {
-                appendBubble('assistant', '<span class="text-danger"><strong>Error:</strong> ' + esc(data.error || 'Request failed') + '</span>');
+            if (!data || !data.ok) {
+                appendBubble('assistant', '<span class="text-danger"><strong>Error:</strong> ' + esc((data && data.error) || 'Request failed') + '</span>');
             } else {
-                if (data.conversation_id) {
-                    setActiveConv(data.conversation_id);
-                }
+                if (data.conversation_id) setActiveConv(data.conversation_id);
                 const tokens = (data.usage && (data.usage.prompt_tokens || data.usage.completion_tokens))
                     ? ((data.usage.prompt_tokens || 0) + (data.usage.completion_tokens || 0)) + ' tokens'
                     : '';
+                currentMessages.push({ role: 'assistant', content: data.reply, tools: data.tools_used || [], meta: tokens });
                 appendBubble('assistant', renderMd(data.reply), data.tools_used || [], data.images || [], tokens);
                 refreshHistory();
             }
@@ -426,14 +626,32 @@
         inputEl.focus();
     });
 
+    exportBtn.addEventListener('click', function () {
+        if (!currentMessages.length) return;
+        const lines = ['# LibreNMS AI Investigation', ''];
+        currentMessages.forEach(function (m) {
+            lines.push(m.role === 'user' ? '## User' : '## LibreNMS AI');
+            lines.push('');
+            lines.push(m.content || '');
+            lines.push('');
+        });
+        const blob = new Blob([lines.join('\n')], { type: 'text/markdown;charset=utf-8' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = 'librenms-ai-' + new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-') + '.md';
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        URL.revokeObjectURL(url);
+    });
+
     minimizeBtn.addEventListener('click', function () {
         let target = HOME_URL;
         try {
             sessionStorage.setItem(AUTO_OPEN_KEY, '1');
             const prev = sessionStorage.getItem(RETURN_URL_KEY);
-            if (prev && !prev.includes('/plugin/ai')) {
-                target = prev;
-            }
+            if (prev && !prev.includes('/plugin/ai')) target = prev;
         } catch (e) {}
         window.location.href = target;
     });
@@ -451,7 +669,7 @@
             const deviceId = parseInt(btn.getAttribute('data-device-id'), 10);
             const hostname = btn.getAttribute('data-hostname') || ('device #' + deviceId);
             const rule = btn.getAttribute('data-rule') || ('alert #' + alertId);
-            const prompt = 'Analyze active alert #' + alertId + ' ("' + rule + '") on ' + hostname + ' (device_id=' + deviceId + '). Check alert details, recent eventlogs/syslogs, relevant port/sensor/routing status, and Oxidized config if helpful.';
+            const prompt = 'Analyze active alert #' + alertId + ' ("' + rule + '") on ' + hostname + ' (device_id=' + deviceId + '). Check alert details, recent eventlogs/syslogs/Graylog, relevant port/sensor/routing status, and Oxidized config if helpful.';
             send(prompt, { alert_id: alertId, device_id: deviceId });
         });
     });

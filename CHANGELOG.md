@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.0
+
+- **Live SSE Step-by-Step Progress (`/plugin/ai/chat/stream`):** Streams real-time investigation status (*"Searching Graylog logs…"*, *"Reading Oxidized device configuration…"*, *"Querying Nautobot Source of Truth…"*, etc.) directly into both the slide-over drawer and full-page workspace, with automatic fallback to `/plugin/ai/chat`.
+- **Markdown Tables, 1-Click Copy & Export `.md`:** Renders proper styled HTML tables from Markdown, adds a **Copy** button to every fenced code block, and adds an **Export .md** button on `/plugin/ai` for incident tickets / shift handovers.
+- **UI Layout Fix:** Fixed overlapping message bubbles in `/plugin/ai` caused by Bootstrap `.panel-body` clearfix flex interaction and missing `flex-shrink: 0` on message bubbles.
+
 ## 0.2.0
 
 - Add automatic **LibreNMS Plugin Discovery & Read-Only Bridges** (`PluginBridgeManager`): auto-detects installed & enabled LibreNMS plugins at runtime and exposes read-only AI tools reusing each plugin's existing configuration and credentials (zero hard dependencies).
