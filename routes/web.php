@@ -104,6 +104,10 @@ Route::middleware(['web', 'auth'])->prefix('plugin/ai')->name('ai_plugin.')->gro
     Route::get('/autonomous-feed', [AiChatController::class, 'autonomousFeed'])
         ->name('autonomous_feed');
 
+    // 1-Click Incident Ticket Creation (Jira / ServiceNow / GLPI / Webhook)
+    Route::post('/ticket/create', [AiChatController::class, 'createTicket'])
+        ->name('ticket.create');
+
     // Admin Settings UI
     Route::get('/settings', [AiSettingsController::class, 'show'])
         ->name('settings');
@@ -147,3 +151,7 @@ Route::middleware(['web', 'auth'])->prefix('plugin/ai')->name('ai_plugin.')->gro
     Route::post('/settings/digest/run', [AiSettingsController::class, 'runDigestNow'])
         ->name('settings.digest.run');
 });
+
+// Two-Way ChatOps Webhook (Slack / Telegram / Generic — token-authenticated, strictly read-only)
+Route::post('/plugin/ai/chatops/webhook', [AiChatController::class, 'chatOpsWebhook'])
+    ->name('ai_plugin.chatops.webhook');

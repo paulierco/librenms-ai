@@ -679,7 +679,105 @@
                 <pre id="digest-run-preview" style="display:none;margin-top:10px;max-height:260px;overflow-y:auto;font-size:11px;white-space:pre-wrap;"></pre>
                 <p class="help-block" style="margin-bottom:0;margin-top:8px;font-size:11px;">
                     Daily digest cron: <code>30 7 * * * cd /opt/librenms &amp;&amp; php artisan ai:digest</code><br>
-                    Autonomous alert watcher cron: <code>*/5 * * * * cd /opt/librenms &amp;&amp; php artisan ai:watch</code>
+                    Autonomous alert watcher cron: <code>*/5 * * * * cd /opt/librenms &amp;&amp; php artisan ai:watch</code><br>
+                    Weekly security &amp; capacity scorecard: <code>0 8 * * 1 cd /opt/librenms &amp;&amp; php artisan ai:security-report</code>
+                </p>
+            </div>
+        </div>
+
+        {{-- Incident Ticketing Integration (Jira / ServiceNow / GLPI / Webhook) --}}
+        <div class="panel panel-default">
+            <div class="panel-heading">
+                <strong><i class="fa fa-ticket"></i> Incident Ticketing Integration (1-Click Create Ticket)</strong>
+            </div>
+            <div class="panel-body">
+                <div class="row">
+                    <div class="col-md-3">
+                        <div class="form-group">
+                            <label for="ticket_provider">Ticketing Platform</label>
+                            @php $tkProv = old('ticket_provider', $settings['ticket_provider'] ?? 'none'); @endphp
+                            <select class="form-control input-sm" id="ticket_provider" name="ticket_provider">
+                                <option value="none" {{ $tkProv === 'none' ? 'selected' : '' }}>Disabled</option>
+                                <option value="jira" {{ $tkProv === 'jira' ? 'selected' : '' }}>Jira (Cloud / Server)</option>
+                                <option value="servicenow" {{ $tkProv === 'servicenow' ? 'selected' : '' }}>ServiceNow</option>
+                                <option value="glpi" {{ $tkProv === 'glpi' ? 'selected' : '' }}>GLPI</option>
+                                <option value="webhook" {{ $tkProv === 'webhook' ? 'selected' : '' }}>Generic Webhook</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div class="col-md-6">
+                        <div class="form-group">
+                            <label for="ticket_url">Base URL / Webhook URL</label>
+                            <input type="url" class="form-control input-sm" id="ticket_url" name="ticket_url"
+                                   value="{{ old('ticket_url', $settings['ticket_url'] ?? '') }}"
+                                   placeholder="https://yourcompany.atlassian.net  or  https://glpi.corp">
+                        </div>
+                    </div>
+                    <div class="col-md-3">
+                        <div class="form-group">
+                            <label for="ticket_project">Project Key <small class="text-muted">(Jira)</small></label>
+                            <input type="text" class="form-control input-sm" id="ticket_project" name="ticket_project"
+                                   value="{{ old('ticket_project', $settings['ticket_project'] ?? '') }}" placeholder="NOC">
+                        </div>
+                    </div>
+                </div>
+                <div class="row">
+                    <div class="col-md-4">
+                        <div class="form-group" style="margin-bottom:0;">
+                            <label for="ticket_username">Username / Email <small class="text-muted">(Jira/SNOW)</small></label>
+                            <input type="text" class="form-control input-sm" id="ticket_username" name="ticket_username"
+                                   value="{{ old('ticket_username', $settings['ticket_username'] ?? '') }}" placeholder="noc@company.com">
+                        </div>
+                    </div>
+                    <div class="col-md-4">
+                        <div class="form-group" style="margin-bottom:0;">
+                            <label for="ticket_api_token">API Token / Password <small class="text-muted">(encrypted)</small></label>
+                            <input type="password" class="form-control input-sm" id="ticket_api_token" name="ticket_api_token"
+                                   placeholder="{{ !empty($settings['has_db_ticket_token']) ? '•••••••• (saved — leave blank to keep)' : 'API token or user_token' }}"
+                                   autocomplete="new-password">
+                            @if(!empty($settings['has_db_ticket_token']))
+                                <label style="font-weight:normal;margin-top:3px;font-size:11px;">
+                                    <input type="checkbox" name="clear_ticket_token" value="1"> Clear saved ticket token
+                                </label>
+                            @endif
+                        </div>
+                    </div>
+                    <div class="col-md-4">
+                        <div class="form-group" style="margin-bottom:0;">
+                            <label for="ticket_glpi_app_token">GLPI App-Token <small class="text-muted">(GLPI only)</small></label>
+                            <input type="text" class="form-control input-sm" id="ticket_glpi_app_token" name="ticket_glpi_app_token"
+                                   value="{{ old('ticket_glpi_app_token', $settings['ticket_glpi_app_token'] ?? '') }}" placeholder="Optional GLPI App-Token">
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        {{-- Two-Way ChatOps Webhook (Slack / Telegram / Generic) --}}
+        <div class="panel panel-default">
+            <div class="panel-heading">
+                <strong><i class="fa fa-comments-o"></i> Two-Way ChatOps Webhook (Slack / Telegram / API)</strong>
+            </div>
+            <div class="panel-body">
+                <div class="checkbox" style="margin-top:0;">
+                    <label>
+                        <input type="checkbox" name="chatops_enabled" value="1" @checked(old('chatops_enabled', $settings['chatops_enabled'] ?? false))>
+                        <strong>Enable Two-Way ChatOps Endpoint</strong> (<code>POST {{ url('/plugin/ai/chatops/webhook') }}</code> — strictly read-only)
+                    </label>
+                </div>
+                <div class="form-group" style="margin-bottom:4px;">
+                    <label for="chatops_token">Shared Secret Token <small class="text-muted">(encrypted; pass via Bearer header, X-AI-ChatOps-Token, or token param)</small></label>
+                    <input type="password" class="form-control input-sm" id="chatops_token" name="chatops_token"
+                           placeholder="{{ !empty($settings['has_db_chatops_token']) ? '•••••••• (saved — leave blank to keep)' : 'Paste a strong random secret token' }}"
+                           autocomplete="new-password">
+                    @if(!empty($settings['has_db_chatops_token']))
+                        <label style="font-weight:normal;margin-top:3px;font-size:11px;">
+                            <input type="checkbox" name="clear_chatops_token" value="1"> Clear saved ChatOps token
+                        </label>
+                    @endif
+                </div>
+                <p class="help-block" style="margin-bottom:0;font-size:11px;">
+                    Accepts Slack Slash Commands (<code>command</code> + <code>text</code>), Telegram Bot webhooks (<code>message.text</code>), or generic JSON (<code>{"question": "..."}</code>).
                 </p>
             </div>
         </div>

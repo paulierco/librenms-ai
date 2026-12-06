@@ -293,6 +293,18 @@ final class AiSettingsController extends Controller
             'daily_token_limit' => ['nullable', 'integer', 'min:0', 'max:50000000'],
             'daily_request_limit' => ['nullable', 'integer', 'min:0', 'max:10000'],
             'custom_personas_json' => ['nullable', 'string', 'max:20000'],
+
+            'ticket_provider' => ['nullable', 'string', 'in:none,jira,servicenow,glpi,webhook'],
+            'ticket_url' => ['nullable', 'url', 'max:500'],
+            'ticket_project' => ['nullable', 'string', 'max:64'],
+            'ticket_username' => ['nullable', 'string', 'max:120'],
+            'ticket_api_token' => ['nullable', 'string', 'max:500'],
+            'clear_ticket_token' => ['nullable', 'boolean'],
+            'ticket_glpi_app_token' => ['nullable', 'string', 'max:200'],
+
+            'chatops_enabled' => ['nullable', 'boolean'],
+            'chatops_token' => ['nullable', 'string', 'max:200'],
+            'clear_chatops_token' => ['nullable', 'boolean'],
         ]);
 
         $modelProfiles = json_decode((string) ($validated['model_profiles_json'] ?? '[]'), true);
@@ -374,6 +386,18 @@ final class AiSettingsController extends Controller
             'daily_token_limit' => $validated['daily_token_limit'] ?? 0,
             'daily_request_limit' => $validated['daily_request_limit'] ?? 0,
             'custom_personas' => is_array($cpDecoded = json_decode((string) ($validated['custom_personas_json'] ?? '[]'), true)) ? $cpDecoded : [],
+
+            'ticket_provider' => (string) ($validated['ticket_provider'] ?? 'none'),
+            'ticket_url' => trim((string) ($validated['ticket_url'] ?? '')),
+            'ticket_project' => trim((string) ($validated['ticket_project'] ?? '')),
+            'ticket_username' => trim((string) ($validated['ticket_username'] ?? '')),
+            'ticket_api_token' => (string) ($validated['ticket_api_token'] ?? ''),
+            'clear_ticket_token' => $request->boolean('clear_ticket_token'),
+            'ticket_glpi_app_token' => trim((string) ($validated['ticket_glpi_app_token'] ?? '')),
+
+            'chatops_enabled' => $request->boolean('chatops_enabled'),
+            'chatops_token' => (string) ($validated['chatops_token'] ?? ''),
+            'clear_chatops_token' => $request->boolean('clear_chatops_token'),
         ]);
 
         if (! $saved) {

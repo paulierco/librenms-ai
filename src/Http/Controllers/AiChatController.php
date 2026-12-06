@@ -21,6 +21,7 @@ use LibreNMS\Plugins\Ai\Services\DigestService;
 use LibreNMS\Plugins\Ai\Services\KnowledgeStore;
 use LibreNMS\Plugins\Ai\Services\McpClient;
 use LibreNMS\Plugins\Ai\Services\SettingsStore;
+use LibreNMS\Plugins\Ai\Services\TicketingService;
 use LibreNMS\Plugins\Ai\Services\TokenUsageStore;
 use LibreNMS\Plugins\Ai\Services\UserPreferencesStore;
 use LibreNMS\Plugins\Ai\Services\WriteActionManager;
@@ -81,11 +82,98 @@ final class AiChatController extends Controller
                 'report_header_title' => (string) ($cfg['report_header_title'] ?? 'LibreNMS AI — Investigation Report'),
                 'report_include_tools' => (bool) ($cfg['report_include_tools'] ?? true),
                 'has_digest_webhook' => trim((string) ($cfg['digest_webhook_url'] ?? '')) !== '',
+                'has_ticketing' => TicketingService::fromSettings($cfg)->isConfigured(),
             ],
             'initialPrompt' => trim((string) $request->query('q', '')),
             'initialDeviceId' => $request->query('device_id') ? (int) $request->query('device_id') : null,
             'initialAlertId' => $request->query('alert_id') ? (int) $request->query('alert_id') : null,
         ]);
+    }
+
+    public function createTicket(Request $request): JsonResponse
+    {
+        abort_unless(AiServiceProvider::isEnabled(), 404);
+        abort_unless(SettingsStore::canUserUseAi($request->user()), 403);
+
+        $title = trim((string) $request->input('title', ''));
+        $description = trim((string) $request->input('description', ''));
+        $priority = trim((string) $request->input('priority', 'Medium'));
+        $username = (string) ($request->user()->username ?? 'LibreNMS AI');
+
+        try {
+            $res = TicketingService::fromSettings()->createTicket($title, $description, $priority, $username);
+
+            return response()->json($res);
+        } catch (Throwable $e) {
+            return response()->json(['ok' => false, 'error' => $e->getMessage()], 422);
+        }
+    }
+
+    /**
+     * Two-Way ChatOps Webhook (Slack Slash Command / Telegram Bot / Generic JSON).
+     * Authenticated via timing-safe shared secret token; always executes strictly Read-Only.
+     */
+    public function chatOpsWebhook(Request $request): JsonResponse
+    {
+        abort_unless(AiServiceProvider::isEnabled(), 404);
+
+        $cfg = SettingsStore::all(true);
+        $configuredToken = (string) ($cfg['chatops_token'] ?? '');
+        if (empty($cfg['chatops_enabled']) || $configuredToken === '') {
+            return response()->json(['ok' => false, 'error' => 'ChatOps webhook is disabled.'], 403);
+        }
+
+        $providedToken = trim((string) (
+            $request->bearerToken()
+            ?: $request->header('X-AI-ChatOps-Token', '')
+            ?: $request->input('token', '')
+            ?: $request->query('token', '')
+        ));
+        if ($providedToken === '' || ! hash_equals($configuredToken, $providedToken)) {
+            return response()->json(['ok' => false, 'error' => 'Unauthorized ChatOps token.'], 401);
+        }
+
+        // Support Slack slash command (`text`), Telegram (`message.text`), or Generic (`question`)
+        $isSlack = $request->has('command') && $request->has('text');
+        $tgText = is_array($request->input('message')) ? (string) ($request->input('message')['text'] ?? '') : '';
+        $question = trim((string) ($request->input('question') ?: $request->input('text') ?: $tgText));
+        // Strip leading /ask or /ai bot command prefix
+        $question = trim((string) preg_replace('/^\/(ask|ai|librenms-ai)\s+/i', '', $question));
+
+        if ($question === '') {
+            return response()->json($isSlack
+                ? ['response_type' => 'ephemeral', 'text' => 'Usage: `/librenms-ai <question>` (e.g. `/librenms-ai diagnose switch0-7`)']
+                : ['ok' => false, 'error' => 'Empty question.']);
+        }
+
+        try {
+            $ctx = ['page_path' => '/chatops/webhook'];
+            if ($request->filled('device_id')) {
+                $ctx['device_id'] = (int) $request->input('device_id');
+            }
+            $personaId = trim((string) $request->input('persona_id', '')) ?: null;
+            $agent = AiAgentService::fromSettings(null, null, [], $personaId);
+            $res = $agent->ask($question, [], $ctx);
+            $reply = (string) ($res['reply'] ?? '');
+
+            if ($isSlack) {
+                return response()->json([
+                    'response_type' => 'in_channel',
+                    'text' => strlen($reply) > 3600 ? substr($reply, 0, 3550)."\n…(truncated)" : $reply,
+                ]);
+            }
+
+            return response()->json([
+                'ok' => true,
+                'reply' => $reply,
+                'tools_used' => count((array) ($res['tools_used'] ?? [])),
+                'followups' => $res['followups'] ?? [],
+            ]);
+        } catch (Throwable $e) {
+            return response()->json($isSlack
+                ? ['response_type' => 'ephemeral', 'text' => 'LibreNMS AI error: '.$e->getMessage()]
+                : ['ok' => false, 'error' => $e->getMessage()], 500);
+        }
     }
 
     public function autonomousFeed(Request $request): JsonResponse

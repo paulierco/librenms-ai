@@ -124,6 +124,18 @@ PROMPT;
             'daily_token_limit' => 0,
             'daily_request_limit' => 0,
             'custom_personas' => [],
+
+            'ticket_provider' => TicketingService::PROVIDER_NONE,
+            'ticket_url' => '',
+            'ticket_project' => '',
+            'ticket_username' => '',
+            'ticket_api_token' => '',
+            'has_db_ticket_token' => false,
+            'ticket_glpi_app_token' => '',
+
+            'chatops_enabled' => false,
+            'chatops_token' => '',
+            'has_db_chatops_token' => false,
         ];
 
         $stored = self::readRawDbSettings();
@@ -307,6 +319,40 @@ PROMPT;
             $defaults['custom_personas'] = self::sanitizePersonas($stored['custom_personas']);
         }
 
+        if (isset($stored['ticket_provider']) && is_string($stored['ticket_provider'])) {
+            $defaults['ticket_provider'] = TicketingService::normalizeProvider($stored['ticket_provider']);
+        }
+        if (isset($stored['ticket_url']) && is_string($stored['ticket_url'])) {
+            $defaults['ticket_url'] = rtrim(trim($stored['ticket_url']), '/');
+        }
+        if (isset($stored['ticket_project']) && is_string($stored['ticket_project'])) {
+            $defaults['ticket_project'] = trim($stored['ticket_project']);
+        }
+        if (isset($stored['ticket_username']) && is_string($stored['ticket_username'])) {
+            $defaults['ticket_username'] = trim($stored['ticket_username']);
+        }
+        if (! empty($stored['ticket_api_token_encrypted']) && is_string($stored['ticket_api_token_encrypted'])) {
+            $dec = self::decryptSecret($stored['ticket_api_token_encrypted']);
+            if ($dec !== '') {
+                $defaults['ticket_api_token'] = $dec;
+                $defaults['has_db_ticket_token'] = true;
+            }
+        }
+        if (isset($stored['ticket_glpi_app_token']) && is_string($stored['ticket_glpi_app_token'])) {
+            $defaults['ticket_glpi_app_token'] = trim($stored['ticket_glpi_app_token']);
+        }
+
+        if (array_key_exists('chatops_enabled', $stored)) {
+            $defaults['chatops_enabled'] = (bool) $stored['chatops_enabled'];
+        }
+        if (! empty($stored['chatops_token_encrypted']) && is_string($stored['chatops_token_encrypted'])) {
+            $dec = self::decryptSecret($stored['chatops_token_encrypted']);
+            if ($dec !== '') {
+                $defaults['chatops_token'] = $dec;
+                $defaults['has_db_chatops_token'] = true;
+            }
+        }
+
         return self::$memo = $defaults;
     }
 
@@ -454,6 +500,24 @@ PROMPT;
             $next['daily_request_limit'] = self::clampInt((int) ($input['daily_request_limit'] ?? 0), 0, 10_000);
             if (array_key_exists('custom_personas', $input) && is_array($input['custom_personas'])) {
                 $next['custom_personas'] = self::sanitizePersonas($input['custom_personas']);
+            }
+
+            $next['ticket_provider'] = TicketingService::normalizeProvider((string) ($input['ticket_provider'] ?? TicketingService::PROVIDER_NONE));
+            $next['ticket_url'] = rtrim(trim((string) ($input['ticket_url'] ?? '')), '/');
+            $next['ticket_project'] = trim((string) ($input['ticket_project'] ?? ''));
+            $next['ticket_username'] = trim((string) ($input['ticket_username'] ?? ''));
+            $next['ticket_glpi_app_token'] = trim((string) ($input['ticket_glpi_app_token'] ?? ''));
+            if (! empty($input['clear_ticket_token'])) {
+                unset($next['ticket_api_token_encrypted']);
+            } elseif (isset($input['ticket_api_token']) && trim((string) $input['ticket_api_token']) !== '') {
+                $next['ticket_api_token_encrypted'] = self::encryptSecret(trim((string) $input['ticket_api_token']));
+            }
+
+            $next['chatops_enabled'] = ! empty($input['chatops_enabled']);
+            if (! empty($input['clear_chatops_token'])) {
+                unset($next['chatops_token_encrypted']);
+            } elseif (isset($input['chatops_token']) && trim((string) $input['chatops_token']) !== '') {
+                $next['chatops_token_encrypted'] = self::encryptSecret(trim((string) $input['chatops_token']));
             }
 
             $plugin->settings = $next;

@@ -12,6 +12,7 @@ use LibreNMS\Interfaces\Plugins\PluginManagerInterface;
 use LibreNMS\Plugins\Ai\Console\AskAiCommand;
 use LibreNMS\Plugins\Ai\Console\IndexManualsCommand;
 use LibreNMS\Plugins\Ai\Console\RunDigestCommand;
+use LibreNMS\Plugins\Ai\Console\SecurityReportCommand;
 use LibreNMS\Plugins\Ai\Console\TriageAlertCommand;
 use LibreNMS\Plugins\Ai\Console\WatchAlertsCommand;
 use LibreNMS\Plugins\Ai\Hooks\AiMenu;
@@ -44,6 +45,7 @@ final class AiServiceProvider extends ServiceProvider
                 AskAiCommand::class,
                 IndexManualsCommand::class,
                 RunDigestCommand::class,
+                SecurityReportCommand::class,
                 TriageAlertCommand::class,
                 WatchAlertsCommand::class,
             ]);

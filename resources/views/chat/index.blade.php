@@ -323,6 +323,42 @@
     </div>
 </div>
 
+{{-- Create Incident Ticket Modal --}}
+<div class="modal fade" id="ai-ticket-modal" tabindex="-1" role="dialog">
+    <div class="modal-dialog" role="document">
+        <div class="modal-content">
+            <div class="modal-header">
+                <button type="button" class="close" data-dismiss="modal">&times;</button>
+                <h4 class="modal-title"><i class="fa fa-ticket"></i> Create Incident Ticket</h4>
+            </div>
+            <div class="modal-body">
+                <div class="form-group">
+                    <label for="ai-ticket-title">Ticket Summary / Title</label>
+                    <input type="text" id="ai-ticket-title" class="form-control input-sm" maxlength="200">
+                </div>
+                <div class="form-group">
+                    <label for="ai-ticket-priority">Priority</label>
+                    <select id="ai-ticket-priority" class="form-control input-sm">
+                        <option value="Critical">Critical</option>
+                        <option value="High">High</option>
+                        <option value="Medium" selected>Medium</option>
+                        <option value="Low">Low</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label for="ai-ticket-desc">Description</label>
+                    <textarea id="ai-ticket-desc" class="form-control input-sm" rows="7"></textarea>
+                </div>
+                <div id="ai-ticket-status" style="font-size:12px;"></div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-default btn-sm" data-dismiss="modal">Close</button>
+                <button type="button" id="ai-ticket-submit" class="btn btn-primary btn-sm"><i class="fa fa-ticket"></i> Create Ticket</button>
+            </div>
+        </div>
+    </div>
+</div>
+
 {{-- Remember Rule Modal --}}
 <div class="modal fade" id="ai-remember-modal" tabindex="-1" role="dialog" aria-labelledby="aiRememberTitle">
     <div class="modal-dialog" role="document">
@@ -852,6 +888,25 @@
                     }
                 });
                 bar.appendChild(whBtn);
+            }
+
+            if (FEATURES.has_ticketing) {
+                const tkBtn = document.createElement('button');
+                tkBtn.type = 'button';
+                tkBtn.className = 'btn btn-default btn-xs';
+                tkBtn.title = 'Create an incident ticket in Jira / ServiceNow / GLPI / Webhook from this answer';
+                tkBtn.innerHTML = '<i class="fa fa-ticket"></i> Create Ticket';
+                tkBtn.addEventListener('click', function () {
+                    const firstLine = (rawContent.split('\n').find(function (l) { return l.trim() !== ''; }) || 'LibreNMS AI Incident').replace(/^[#*>\s]+/, '').slice(0, 140);
+                    const tEl = document.getElementById('ai-ticket-title');
+                    const dEl = document.getElementById('ai-ticket-desc');
+                    const sEl = document.getElementById('ai-ticket-status');
+                    if (tEl) tEl.value = firstLine;
+                    if (dEl) dEl.value = rawContent;
+                    if (sEl) sEl.innerHTML = '';
+                    if (window.jQuery) window.jQuery('#ai-ticket-modal').modal('show');
+                });
+                bar.appendChild(tkBtn);
             }
 
             card.appendChild(bar);
@@ -1525,6 +1580,41 @@
         } catch (e) {
             pRulesEl.innerHTML = '<span class="text-danger">Failed to load knowledge.</span>';
         }
+    }
+
+    const ticketSubmitBtn = document.getElementById('ai-ticket-submit');
+    if (ticketSubmitBtn) {
+        ticketSubmitBtn.addEventListener('click', async function () {
+            const tEl = document.getElementById('ai-ticket-title');
+            const pEl = document.getElementById('ai-ticket-priority');
+            const dEl = document.getElementById('ai-ticket-desc');
+            const sEl = document.getElementById('ai-ticket-status');
+            if (!tEl || !tEl.value.trim()) return;
+            ticketSubmitBtn.disabled = true;
+            if (sEl) sEl.innerHTML = '<i class="fa fa-spinner fa-spin"></i> Creating ticket…';
+            try {
+                const res = await fetch(@json(route('ai_plugin.ticket.create')), {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-CSRF-TOKEN': CSRF },
+                    body: JSON.stringify({
+                        title: tEl.value.trim(),
+                        priority: pEl ? pEl.value : 'Medium',
+                        description: dEl ? dEl.value : ''
+                    })
+                });
+                const d = await res.json();
+                if (res.ok && d.ok) {
+                    const link = d.ticket_url ? ' — <a href="' + esc(d.ticket_url) + '" target="_blank" rel="noopener">Open ' + esc(d.ticket_id) + '</a>' : (' (' + esc(d.ticket_id) + ')');
+                    if (sEl) sEl.innerHTML = '<span class="text-success"><strong>Ticket created!</strong>' + link + '</span>';
+                } else {
+                    if (sEl) sEl.innerHTML = '<span class="text-danger"><strong>Failed:</strong> ' + esc((d && d.error) || 'Request failed') + '</span>';
+                }
+            } catch (e) {
+                if (sEl) sEl.innerHTML = '<span class="text-danger"><strong>Error:</strong> ' + esc(e.message) + '</span>';
+            } finally {
+                ticketSubmitBtn.disabled = false;
+            }
+        });
     }
 
     const autoFeedBtn = document.getElementById('ai-auto-feed-btn');

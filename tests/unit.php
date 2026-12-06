@@ -20,6 +20,7 @@ require_once __DIR__.'/../src/Services/NativeLibreNmsToolset.php';
 require_once __DIR__.'/../src/Services/WebSearchService.php';
 require_once __DIR__.'/../src/Services/DeviceSshService.php';
 require_once __DIR__.'/../src/Services/AutonomousFeedStore.php';
+require_once __DIR__.'/../src/Services/TicketingService.php';
 
 use LibreNMS\Plugins\Ai\Services\AiAgentService;
 use LibreNMS\Plugins\Ai\Services\AttachmentStore;
@@ -35,6 +36,7 @@ use LibreNMS\Plugins\Ai\Services\NativeLibreNmsToolset;
 use LibreNMS\Plugins\Ai\Services\PluginBridgeManager;
 use LibreNMS\Plugins\Ai\Services\SelfDiagnosticsService;
 use LibreNMS\Plugins\Ai\Services\SettingsStore;
+use LibreNMS\Plugins\Ai\Services\TicketingService;
 use LibreNMS\Plugins\Ai\Services\TokenUsageStore;
 use LibreNMS\Plugins\Ai\Services\UserPreferencesStore;
 use LibreNMS\Plugins\Ai\Services\WebSearchService;
@@ -466,5 +468,19 @@ assert($bStore->checkDailyBudget(7, 1000, 0)['allowed'] === false);
 assert($bStore->checkDailyBudget(7, 0, 1)['allowed'] === false);
 @unlink($bFile);
 echo "PASS AutonomousFeedStore, Personas, Daily Budget Guardrails & v2.0.0 runbooks\n";
+
+// 25. TicketingService payload builders (Jira, ServiceNow, GLPI, Webhook)
+assert(TicketingService::normalizeProvider('JIRA') === TicketingService::PROVIDER_JIRA);
+assert(TicketingService::normalizeProvider('glpi') === TicketingService::PROVIDER_GLPI);
+assert(TicketingService::normalizeProvider('unknown') === TicketingService::PROVIDER_NONE);
+$jp = TicketingService::buildPayload('jira', 'Port 1/1/7 errors', '29M errors', 'High', 'NET');
+assert(($jp['fields']['project']['key'] ?? '') === 'NET' && ($jp['fields']['summary'] ?? '') === 'Port 1/1/7 errors');
+$sp = TicketingService::buildPayload('servicenow', 'BGP down', 'Peer idle', 'Critical');
+assert(($sp['urgency'] ?? '') === '1' && ($sp['short_description'] ?? '') === 'BGP down');
+$gp = TicketingService::buildPayload('glpi', 'Optic failing', '-18 dBm', 'High');
+assert(($gp['input']['urgency'] ?? 0) === 4 && ($gp['input']['name'] ?? '') === 'Optic failing');
+$wp = TicketingService::buildPayload('webhook', 'Digest', 'All clear', 'Low', '', 'alice');
+assert(($wp['source'] ?? '') === 'librenms-ai' && ($wp['created_by'] ?? '') === 'alice');
+echo "PASS TicketingService payload builders (Jira, ServiceNow, GLPI, Webhook)\n";
 
 echo "All unit tests passed.\n";
