@@ -107,6 +107,7 @@
     const CHAT_URL = @json(route('ai_plugin.chat'));
     const CSRF = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || @json(csrf_token());
     const DEV_CTX = { device_id: @json($devId), page_path: window.location.pathname };
+    const DEV_HOST = @json($devHost);
 
     const msgsEl = document.getElementById('ai-dev-messages');
     const formEl = document.getElementById('ai-dev-form');
@@ -216,10 +217,12 @@
             c.appendChild(d);
         }
         if (role === 'assistant' && raw) {
+            const bar = document.createElement('div');
+            bar.style.cssText = 'display:flex;gap:6px;flex-wrap:wrap;margin-top:8px;align-items:center;';
+
             const b = document.createElement('button');
             b.type = 'button';
             b.className = 'btn btn-default btn-xs';
-            b.style.marginTop = '8px';
             b.innerHTML = '<i class="fa fa-copy"></i> Copy';
             b.addEventListener('click', function () {
                 navigator.clipboard.writeText(raw).then(function () {
@@ -227,7 +230,91 @@
                     setTimeout(function () { b.innerHTML = '<i class="fa fa-copy"></i> Copy'; }, 1400);
                 });
             });
-            c.appendChild(b);
+            bar.appendChild(b);
+
+            const pdfBtn = document.createElement('button');
+            pdfBtn.type = 'button';
+            pdfBtn.className = 'btn btn-default btn-xs';
+            pdfBtn.title = 'Print or Save this investigation as PDF';
+            pdfBtn.innerHTML = '<i class="fa fa-file-pdf-o"></i> PDF';
+            pdfBtn.addEventListener('click', function () {
+                const win = window.open('', '_blank', 'width=960,height=780');
+                if (!win) return;
+                const imgHtml = (images || []).map(function (im) {
+                    const src = im.data ? ('data:' + (im.mimeType || 'image/png') + ';base64,' + im.data) : (im.url || '');
+                    return src ? '<img src="' + src + '" style="max-width:48%;margin:4px;border:1px solid #ddd;">' : '';
+                }).join('');
+                win.document.write('<!doctype html><html><head><title>LibreNMS AI — ' + esc(DEV_HOST) + '</title>' +
+                    '<style>body{font-family:system-ui,-apple-system,sans-serif;padding:24px;color:#111;line-height:1.5;max-width:900px;margin:0 auto;}pre{background:#f5f5f5;padding:10px;border-radius:4px;overflow-x:auto;}code{background:#f0f0f0;padding:1px 4px;border-radius:3px;}table{border-collapse:collapse;width:100%;margin:10px 0;}th,td{border:1px solid #ccc;padding:5px 8px;font-size:12px;text-align:left;}h1,h2,h3{margin-top:16px;}</style></head><body>' +
+                    '<h2 style="margin-top:0;">LibreNMS AI Investigation — ' + esc(DEV_HOST) + '</h2>' +
+                    '<div style="font-size:12px;color:#666;margin-bottom:14px;">Generated ' + esc(new Date().toLocaleString()) + '</div>' +
+                    (imgHtml ? '<div style="margin-bottom:12px;">' + imgHtml + '</div>' : '') +
+                    body.innerHTML + '</body></html>');
+                win.document.close();
+                setTimeout(function () { win.focus(); win.print(); }, 250);
+            });
+            bar.appendChild(pdfBtn);
+
+            const mdBtn = document.createElement('button');
+            mdBtn.type = 'button';
+            mdBtn.className = 'btn btn-default btn-xs';
+            mdBtn.title = 'Download as Markdown (.md)';
+            mdBtn.innerHTML = '<i class="fa fa-download"></i> .md';
+            mdBtn.addEventListener('click', function () {
+                const blob = new Blob(['# LibreNMS AI — ' + DEV_HOST + '\n\n' + raw + '\n'], { type: 'text/markdown;charset=utf-8' });
+                const a = document.createElement('a');
+                a.href = URL.createObjectURL(blob);
+                a.download = 'librenms-ai-' + DEV_HOST.replace(/[^a-z0-9._-]+/gi, '_') + '.md';
+                a.click();
+                setTimeout(function () { URL.revokeObjectURL(a.href); }, 1000);
+            });
+            bar.appendChild(mdBtn);
+
+            const shBtn = document.createElement('button');
+            shBtn.type = 'button';
+            shBtn.className = 'btn btn-default btn-xs';
+            shBtn.title = 'Create a read-only shareable team snapshot link';
+            shBtn.innerHTML = '<i class="fa fa-share-alt"></i> Share';
+            shBtn.addEventListener('click', async function () {
+                shBtn.disabled = true;
+                shBtn.innerHTML = '<i class="fa fa-spinner fa-spin"></i> Sharing…';
+                try {
+                    const res = await fetch(@json(route('ai_plugin.share.create')), {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-CSRF-TOKEN': CSRF },
+                        body: JSON.stringify({
+                            title: DEV_HOST + ' — AI Investigation',
+                            reply: raw,
+                            tools_used: tools || [],
+                            images: images || []
+                        })
+                    });
+                    const d = await res.json();
+                    if (res.ok && d.ok && d.url) {
+                        if (navigator.clipboard && navigator.clipboard.writeText) {
+                            navigator.clipboard.writeText(d.url).catch(function () {});
+                        }
+                        shBtn.innerHTML = '<i class="fa fa-check text-success"></i> Link Copied';
+                        const lk = document.createElement('a');
+                        lk.href = d.url;
+                        lk.target = '_blank';
+                        lk.rel = 'noopener';
+                        lk.className = 'btn btn-link btn-xs';
+                        lk.style.padding = '0 4px';
+                        lk.textContent = 'Open ↗';
+                        bar.appendChild(lk);
+                    } else {
+                        shBtn.innerHTML = '<i class="fa fa-share-alt"></i> Share';
+                        shBtn.disabled = false;
+                    }
+                } catch (e) {
+                    shBtn.innerHTML = '<i class="fa fa-share-alt"></i> Share';
+                    shBtn.disabled = false;
+                }
+            });
+            bar.appendChild(shBtn);
+
+            c.appendChild(bar);
         }
         w.appendChild(c);
         msgsEl.appendChild(w);
