@@ -377,6 +377,22 @@
                         </div>
                     </div>
                 </div>
+                <div class="row">
+                    <div class="col-md-6">
+                        <div class="form-group">
+                            <label for="daily_token_limit">Daily Token Budget per Non-Admin User <small class="text-muted">(0 = unlimited)</small></label>
+                            <input type="number" class="form-control input-sm" id="daily_token_limit" name="daily_token_limit"
+                                   min="0" max="50000000" step="10000" value="{{ old('daily_token_limit', $settings['daily_token_limit'] ?? 0) }}">
+                        </div>
+                    </div>
+                    <div class="col-md-6">
+                        <div class="form-group">
+                            <label for="daily_request_limit">Daily Request Limit per Non-Admin User <small class="text-muted">(0 = unlimited)</small></label>
+                            <input type="number" class="form-control input-sm" id="daily_request_limit" name="daily_request_limit"
+                                   min="0" max="10000" value="{{ old('daily_request_limit', $settings['daily_request_limit'] ?? 0) }}">
+                        </div>
+                    </div>
+                </div>
 
                 <div class="row">
                     <div class="col-md-4">
@@ -603,7 +619,7 @@
                 <button type="button" id="btn-add-runbook" class="btn btn-default btn-xs"><i class="fa fa-plus"></i> Add Runbook</button>
             </div>
             <div class="panel-body">
-                <p class="help-block" style="margin-top:0;">Built-in commands: <code>/digest</code>, <code>/health</code>, <code>/morning</code>, <code>/handover</code>, <code>/correlate</code>, <code>/audit</code>, <code>/trace</code>, <code>/timeline</code>, <code>/capacity</code>, <code>/postmortem</code>, <code>/alert-audit</code>, <code>/changes</code>, <code>/blast-radius</code>, <code>/upgrade-check</code>, <code>/migrate</code>, <code>/topology</code>, <code>/rule</code>. Add your own custom <code>/commands</code> below.</p>
+                <p class="help-block" style="margin-top:0;">Built-in commands: <code>/digest</code>, <code>/health</code>, <code>/morning</code>, <code>/handover</code>, <code>/correlate</code>, <code>/audit</code>, <code>/trace</code>, <code>/timeline</code>, <code>/capacity</code>, <code>/postmortem</code>, <code>/alert-audit</code>, <code>/changes</code>, <code>/blast-radius</code>, <code>/security-audit</code>, <code>/maintenance</code>, <code>/playbook</code>, <code>/compliance</code>, <code>/compare</code>, <code>/upgrade-check</code>, <code>/migrate</code>, <code>/topology</code>, <code>/rule</code>. Add your own custom <code>/commands</code> below.</p>
                 <div id="runbooks-container" style="display:flex;flex-direction:column;gap:8px;"></div>
                 <input type="hidden" name="custom_runbooks_json" id="custom_runbooks_json" value="[]">
             </div>
@@ -662,8 +678,8 @@
                 </div>
                 <pre id="digest-run-preview" style="display:none;margin-top:10px;max-height:260px;overflow-y:auto;font-size:11px;white-space:pre-wrap;"></pre>
                 <p class="help-block" style="margin-bottom:0;margin-top:8px;font-size:11px;">
-                    Example daily 07:30 cron (as <code>librenms</code> user):
-                    <code>30 7 * * * cd /opt/librenms &amp;&amp; php artisan ai:digest</code>
+                    Daily digest cron: <code>30 7 * * * cd /opt/librenms &amp;&amp; php artisan ai:digest</code><br>
+                    Autonomous alert watcher cron: <code>*/5 * * * * cd /opt/librenms &amp;&amp; php artisan ai:watch</code>
                 </p>
             </div>
         </div>

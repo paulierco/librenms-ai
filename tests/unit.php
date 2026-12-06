@@ -19,9 +19,11 @@ require_once __DIR__.'/../src/Services/DigestService.php';
 require_once __DIR__.'/../src/Services/NativeLibreNmsToolset.php';
 require_once __DIR__.'/../src/Services/WebSearchService.php';
 require_once __DIR__.'/../src/Services/DeviceSshService.php';
+require_once __DIR__.'/../src/Services/AutonomousFeedStore.php';
 
 use LibreNMS\Plugins\Ai\Services\AiAgentService;
 use LibreNMS\Plugins\Ai\Services\AttachmentStore;
+use LibreNMS\Plugins\Ai\Services\AutonomousFeedStore;
 use LibreNMS\Plugins\Ai\Services\ChatHistoryStore;
 use LibreNMS\Plugins\Ai\Services\DeviceSshService;
 use LibreNMS\Plugins\Ai\Services\DigestService;
@@ -356,7 +358,7 @@ assert(SettingsStore::normalizeDataBackend('mcp_only') === SettingsStore::BACKEN
 assert(SettingsStore::normalizeDataBackend('invalid') === SettingsStore::BACKEND_NATIVE_FIRST);
 $native = new NativeLibreNmsToolset();
 $nativeSchemas = $native->getTools();
-assert(count($nativeSchemas) === 33);
+assert(count($nativeSchemas) === 34);
 assert(NativeLibreNmsToolset::handlesTool('device_get') === true);
 assert(NativeLibreNmsToolset::handlesTool('device_ports') === true);
 assert(NativeLibreNmsToolset::handlesTool('oxidized_config_get') === true);
@@ -371,6 +373,7 @@ assert(NativeLibreNmsToolset::handlesTool('fleet_capacity_scan') === true);
 assert(NativeLibreNmsToolset::handlesTool('alert_noise_audit') === true);
 assert(NativeLibreNmsToolset::handlesTool('log_pattern_cluster') === true);
 assert(NativeLibreNmsToolset::handlesTool('blast_radius') === true);
+assert(NativeLibreNmsToolset::handlesTool('fleet_security_scan') === true);
 assert(NativeLibreNmsToolset::handlesTool('nonexistent_tool') === false);
 $t24h = NativeLibreNmsToolset::parseRelativeTime('-24h');
 assert(abs((time() - 86400) - $t24h) <= 2);
@@ -434,5 +437,34 @@ assert(in_array('/alert-audit', $rbCmds3, true));
 assert(in_array('/changes', $rbCmds3, true));
 assert(in_array('/blast-radius', $rbCmds3, true));
 echo "PASS Log pattern clustering & v1.8.0 Datadog/Davis NOC runbooks\n";
+
+// 24. AutonomousFeedStore, Personas, Daily Budget Guardrails & v2.0.0 runbooks
+$feedDir = sys_get_temp_dir().'/lnms-ai-feed-'.bin2hex(random_bytes(4));
+$feed = new AutonomousFeedStore($feedDir);
+assert($feed->hasTriagedAlert(99, '2026-12-06 10:00:00') === false);
+$feed->record('alert_triage', 'Alert #99', 'Root cause found', 99, 42, 'switch0-7.berlin', [['name' => 'device_get']]);
+$feed->markAlertTriaged(99, '2026-12-06 10:00:00');
+assert($feed->hasTriagedAlert(99, '2026-12-06 10:00:00') === true);
+assert($feed->hasTriagedAlert(99, '2026-12-06 11:00:00') === false);
+assert(count($feed->listItems()) === 1 && $feed->listItems()[0]['alert_id'] === 99);
+@array_map('unlink', glob($feedDir.'/*') ?: []);
+@rmdir($feedDir);
+
+$personas = SettingsStore::allPersonas();
+assert(count($personas) >= 4 && SettingsStore::findPersona('security_analyst') !== null);
+$rb2 = array_column(SettingsStore::allRunbooks(), 'command');
+foreach (['/security-audit', '/maintenance', '/playbook', '/compliance', '/compare'] as $cmd) {
+    assert(in_array($cmd, $rb2, true));
+}
+
+$bFile = tempnam(sys_get_temp_dir(), 'ai-budget-');
+@unlink($bFile);
+$bStore = new TokenUsageStore($bFile);
+$bStore->record(7, 'noc', 'gpt-4o', 1000, 500, 2);
+assert($bStore->checkDailyBudget(7, 5000, 10)['allowed'] === true);
+assert($bStore->checkDailyBudget(7, 1000, 0)['allowed'] === false);
+assert($bStore->checkDailyBudget(7, 0, 1)['allowed'] === false);
+@unlink($bFile);
+echo "PASS AutonomousFeedStore, Personas, Daily Budget Guardrails & v2.0.0 runbooks\n";
 
 echo "All unit tests passed.\n";

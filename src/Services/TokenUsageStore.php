@@ -75,6 +75,15 @@ final class TokenUsageStore
         $u['tool_calls'] = (int) ($u['tool_calls'] ?? 0) + $toolCalls;
         $u['last_used_at'] = $now;
         $u['models'][$modelKey] = (int) ($u['models'][$modelKey] ?? 0) + $totalTokens;
+        $u['daily'] = is_array($u['daily'] ?? null) ? $u['daily'] : [];
+        $ud = is_array($u['daily'][$today] ?? null) ? $u['daily'][$today] : ['requests' => 0, 'total_tokens' => 0];
+        $ud['requests'] = (int) ($ud['requests'] ?? 0) + 1;
+        $ud['total_tokens'] = (int) ($ud['total_tokens'] ?? 0) + $totalTokens;
+        $u['daily'][$today] = $ud;
+        krsort($u['daily']);
+        if (count($u['daily']) > 14) {
+            $u['daily'] = array_slice($u['daily'], 0, 14, true);
+        }
         $data['users'][$userKey] = $u;
 
         // Per-model totals
@@ -215,6 +224,43 @@ final class TokenUsageStore
             'completion_tokens' => (int) ($u['completion_tokens'] ?? 0),
             'total_tokens' => (int) ($u['total_tokens'] ?? 0),
             'tool_calls' => (int) ($u['tool_calls'] ?? 0),
+            'today_requests' => (int) ($u['daily'][gmdate('Y-m-d')]['requests'] ?? 0),
+            'today_tokens' => (int) ($u['daily'][gmdate('Y-m-d')]['total_tokens'] ?? 0),
+        ];
+    }
+
+    /**
+     * Checks whether a user has exceeded their configured daily token or request budget.
+     *
+     * @return array{allowed: bool, reason?: string, today_tokens: int, today_requests: int}
+     */
+    public function checkDailyBudget(int $userId, int $dailyTokenLimit = 0, int $dailyRequestLimit = 0): array
+    {
+        $u = $this->forUser($userId);
+        $todayTok = (int) ($u['today_tokens'] ?? 0);
+        $todayReq = (int) ($u['today_requests'] ?? 0);
+
+        if ($dailyRequestLimit > 0 && $todayReq >= $dailyRequestLimit) {
+            return [
+                'allowed' => false,
+                'reason' => sprintf('Daily request limit reached (%d / %d requests today). Resets at 00:00 UTC.', $todayReq, $dailyRequestLimit),
+                'today_tokens' => $todayTok,
+                'today_requests' => $todayReq,
+            ];
+        }
+        if ($dailyTokenLimit > 0 && $todayTok >= $dailyTokenLimit) {
+            return [
+                'allowed' => false,
+                'reason' => sprintf('Daily token budget reached (%s / %s tokens today). Resets at 00:00 UTC.', number_format($todayTok), number_format($dailyTokenLimit)),
+                'today_tokens' => $todayTok,
+                'today_requests' => $todayReq,
+            ];
+        }
+
+        return [
+            'allowed' => true,
+            'today_tokens' => $todayTok,
+            'today_requests' => $todayReq,
         ];
     }
 

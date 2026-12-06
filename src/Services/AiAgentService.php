@@ -61,6 +61,7 @@ final class AiAgentService
         'capacity|forecast|optic|sfp|saturat|margin|preventive|storage|disk|mempool' => ['fleet_capacity_scan'],
         'postmortem|fatigue|noisy|noise|blind|audit|cluster|pattern|flood' => ['alert_noise_audit', 'log_pattern_cluster', 'oxidized_diff', 'oxidized_versions'],
         'blast|radius|impact|dependency|downstream|smartscape|hop' => ['blast_radius', 'links_list'],
+        'security|cve|snmpv1|snmpv2|hardening|compliance|posture|playbook|ansible|maintenance|compare' => ['fleet_security_scan', 'oxidized_config_get', 'oxidized_diff', 'blast_radius'],
     ];
 
     /**
@@ -88,14 +89,18 @@ final class AiAgentService
         private readonly ?NativeLibreNmsToolset $nativeTools = null,
         private readonly ?WebSearchService $webSearch = null,
         private readonly ?DeviceSshService $deviceSsh = null,
+        private readonly string $personaInstructions = '',
     ) {
     }
 
-    public static function fromSettings(mixed $user = null, ?string $modelProfileId = null, array $userPrefs = []): self
+    public static function fromSettings(mixed $user = null, ?string $modelProfileId = null, array $userPrefs = [], ?string $personaId = null): self
     {
-        $effectiveProfile = ($modelProfileId !== null && $modelProfileId !== '')
+        $persona = SettingsStore::findPersona($personaId);
+        $effectiveProfile = ($modelProfileId !== null && $modelProfileId !== '' && $modelProfileId !== 'default')
             ? $modelProfileId
-            : (string) ($userPrefs['default_model_profile'] ?? 'default');
+            : (($persona !== null && ! empty($persona['model_profile']))
+                ? (string) $persona['model_profile']
+                : (string) ($userPrefs['default_model_profile'] ?? 'default'));
         $cfg = SettingsStore::resolveLlmConfig($effectiveProfile);
         $bridge = ! empty($cfg['enable_plugin_bridges']) ? new PluginBridgeManager($user) : null;
         $selfDiag = ! empty($cfg['enable_self_diagnostics']) ? new SelfDiagnosticsService($user) : null;
@@ -151,6 +156,7 @@ final class AiAgentService
             nativeTools: $nativeTools,
             webSearch: $webSearch,
             deviceSsh: $sshSvc,
+            personaInstructions: $persona !== null ? trim((string) ($persona['instructions'] ?? '')) : '',
         );
     }
 
@@ -650,6 +656,10 @@ final class AiAgentService
     private function buildSystemPrompt(array $pageContext, array $learned = ['rules' => [], 'patterns' => []], array $vendorSummary = []): string
     {
         $prompt = trim($this->systemPrompt) !== '' ? $this->systemPrompt : SettingsStore::DEFAULT_SYSTEM_PROMPT;
+
+        if ($this->personaInstructions !== '') {
+            $prompt .= "\n\nActive Agent Persona Instructions:\n".$this->personaInstructions;
+        }
 
         $ctxLines = [];
         if (! empty($pageContext['device_id'])) {

@@ -85,6 +85,7 @@ final class NativeLibreNmsToolset
             'alert_noise_audit',
             'log_pattern_cluster',
             'blast_radius',
+            'fleet_security_scan',
         ];
     }
 
@@ -498,6 +499,17 @@ final class NativeLibreNmsToolset
                     ],
                 ],
             ],
+            [
+                'name' => 'fleet_security_scan',
+                'description' => 'Bits AI Security Analyst native posture scan: audits LibreNMS devices for legacy SNMPv1/v2c vs SNMPv3, firmware/OS version distribution (for CVE matching), NAC auth status breakdown, and recent authentication/DoS syslog bursts.',
+                'inputSchema' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'os' => ['type' => 'string', 'description' => 'Optional OS filter (e.g. aos7, aos8, routeros, ios).'],
+                        'limit' => ['type' => 'integer', 'description' => 'Max sample devices per finding (default 25).'],
+                    ],
+                ],
+            ],
         ];
     }
 
@@ -554,6 +566,7 @@ final class NativeLibreNmsToolset
             'alert_noise_audit' => $this->alertNoiseAudit($args),
             'log_pattern_cluster' => $this->logPatternCluster($args),
             'blast_radius' => $this->blastRadius($args),
+            'fleet_security_scan' => $this->fleetSecurityScan($args),
             default => throw new RuntimeException("Unsupported native tool: {$toolName}"),
         };
 
@@ -2038,6 +2051,84 @@ final class NativeLibreNmsToolset
             ],
             'nodes' => array_values($nodes),
             'edges' => array_slice($edges, 0, 80),
+        ];
+    }
+
+    /** @return array<string, mixed> */
+    private function fleetSecurityScan(array $args): array
+    {
+        $limit = max(5, min(50, (int) ($args['limit'] ?? 25)));
+        $osFilter = trim((string) ($args['os'] ?? ''));
+
+        // 1. SNMP version breakdown (v1 / v2c vs v3)
+        $snmpQb = DB::table('devices')
+            ->select(['snmpver', DB::raw('COUNT(*) as device_count')])
+            ->where('disabled', 0)
+            ->groupBy('snmpver');
+        $this->scopeByDevice($snmpQb, 'device_id');
+        if ($osFilter !== '') {
+            $snmpQb->where('os', 'like', '%'.$osFilter.'%');
+        }
+        $snmpBreakdown = $snmpQb->get()->map(static fn ($r) => (array) $r)->all();
+
+        $legacySnmpQb = DB::table('devices')
+            ->select(['device_id', 'hostname', 'os', 'version', 'snmpver'])
+            ->where('disabled', 0)
+            ->whereIn('snmpver', ['v1', 'v2c']);
+        $this->scopeByDevice($legacySnmpQb, 'device_id');
+        if ($osFilter !== '') {
+            $legacySnmpQb->where('os', 'like', '%'.$osFilter.'%');
+        }
+        $legacySnmpDevices = $legacySnmpQb->orderBy('hostname')->limit($limit)->get()->map(static fn ($r) => (array) $r)->all();
+
+        // 2. OS & Firmware version inventory (for CVE correlation)
+        $verQb = DB::table('devices')
+            ->select(['os', 'version', 'hardware', DB::raw('COUNT(*) as count')])
+            ->where('disabled', 0)
+            ->groupBy('os', 'version', 'hardware')
+            ->orderByDesc('count');
+        $this->scopeByDevice($verQb, 'device_id');
+        if ($osFilter !== '') {
+            $verQb->where('os', 'like', '%'.$osFilter.'%');
+        }
+        $firmwareMatrix = $verQb->limit($limit)->get()->map(static fn ($r) => (array) $r)->all();
+
+        // 3. NAC posture summary
+        $nacSummary = [];
+        if (Schema::hasTable('ports_nac')) {
+            $nacQb = DB::table('ports_nac')
+                ->select(['method', 'authc_status', 'authz_status', DB::raw('COUNT(*) as count')])
+                ->where('historical', 0)
+                ->groupBy('method', 'authc_status', 'authz_status');
+            $this->scopeByDevice($nacQb, 'device_id');
+            $nacSummary = $nacQb->get()->map(static fn ($r) => (array) $r)->all();
+        }
+
+        // 4. Recent 24h auth / DoS / failed login syslog counts
+        $since = date('Y-m-d H:i:s', time() - 86400);
+        $secLogsQb = DB::table('syslog as s')
+            ->leftJoin('devices as d', 'd.device_id', '=', 's.device_id')
+            ->select(['s.device_id', 'd.hostname', DB::raw('COUNT(*) as security_events')])
+            ->where('s.timestamp', '>=', $since)
+            ->where(static function ($w): void {
+                $w->where('s.msg', 'like', '%dos%')
+                    ->orWhere('s.msg', 'like', '%auth%fail%')
+                    ->orWhere('s.msg', 'like', '%invalid%user%')
+                    ->orWhere('s.msg', 'like', '%denied%')
+                    ->orWhere('s.msg', 'like', '%attack%');
+            })
+            ->groupBy('s.device_id', 'd.hostname')
+            ->orderByDesc('security_events');
+        $this->scopeByDevice($secLogsQb, 's.device_id');
+        $secLogTalkers = $secLogsQb->limit(15)->get()->map(static fn ($r) => (array) $r)->all();
+
+        return [
+            'source' => 'native_db',
+            'snmp_version_breakdown' => $snmpBreakdown,
+            'legacy_snmp_v1_v2c_sample' => $legacySnmpDevices,
+            'firmware_version_matrix' => $firmwareMatrix,
+            'active_nac_posture' => $nacSummary,
+            'recent_24h_security_syslog_talkers' => $secLogTalkers,
         ];
     }
 }

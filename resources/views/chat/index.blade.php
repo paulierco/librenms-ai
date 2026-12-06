@@ -41,6 +41,12 @@
                     </ul>
                 </div>
             @endif
+            <button type="button" id="ai-auto-feed-btn" class="btn btn-default btn-sm" data-toggle="modal" data-target="#ai-auto-feed-modal" title="View Autonomous Investigations (ai:watch &amp; ai:digest)">
+                <i class="fa fa-bolt"></i> Auto Feed
+                @if(($autonomousFeedCount ?? 0) > 0)
+                    <span class="badge">{{ $autonomousFeedCount }}</span>
+                @endif
+            </button>
             <button type="button" id="ai-kb-btn" class="btn btn-default btn-sm" data-toggle="modal" data-target="#ai-kb-modal" title="View, add, or remove Remembered Rules &amp; Saved Patterns">
                 <i class="fa fa-lightbulb-o"></i> Knowledge
             </button>
@@ -175,6 +181,13 @@
                         <button type="button" id="ai-attach-btn" class="btn btn-default" title="Attach PDF manual, config, log, or image (max 15 MB)" @if(!$isConfigured) disabled @endif>
                             <i class="fa fa-paperclip"></i>
                         </button>
+                        @if(count($personas ?? []) > 1)
+                            <select id="ai-persona-select" class="form-control" style="width:auto;max-width:175px;flex-shrink:0;" title="Select AI Agent Persona">
+                                @foreach($personas as $per)
+                                    <option value="{{ $per['id'] }}" title="{{ $per['description'] ?? '' }}">{{ $per['name'] }}</option>
+                                @endforeach
+                            </select>
+                        @endif
                         @if(count($modelChoices ?? []) > 1)
                             <select id="ai-model-select" class="form-control" style="width:auto;max-width:190px;flex-shrink:0;" title="Select LLM Model">
                                 @foreach($modelChoices as $mc)
@@ -284,6 +297,27 @@
             </div>
             <div class="modal-footer">
                 <button type="button" class="btn btn-default" data-dismiss="modal">Close</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+{{-- Autonomous Investigations Inbox Modal --}}
+<div class="modal fade" id="ai-auto-feed-modal" tabindex="-1" role="dialog">
+    <div class="modal-dialog modal-lg" role="document">
+        <div class="modal-content">
+            <div class="modal-header">
+                <button type="button" class="close" data-dismiss="modal">&times;</button>
+                <h4 class="modal-title"><i class="fa fa-bolt"></i> Autonomous Investigations Inbox (<code>ai:watch</code> &amp; <code>ai:digest</code>)</h4>
+            </div>
+            <div class="modal-body" id="ai-auto-feed-body" style="max-height:65vh;overflow-y:auto;">
+                <div class="text-muted">Loading autonomous investigations…</div>
+            </div>
+            <div class="modal-footer">
+                <span class="text-muted pull-left" style="font-size:11px;margin-top:6px;">
+                    Schedule via cron: <code>*/5 * * * * cd /opt/librenms &amp;&amp; php artisan ai:watch</code>
+                </span>
+                <button type="button" class="btn btn-default btn-sm" data-dismiss="modal">Close</button>
             </div>
         </div>
     </div>
@@ -1110,10 +1144,12 @@
         const ctx = Object.assign({}, INITIAL_CONTEXT, extraCtx || {});
 
         try {
+            const personaSel = document.getElementById('ai-persona-select');
             const data = await streamRequest({
                 message: text,
                 conversation_id: activeConvId,
                 model_profile: modelSelectEl ? modelSelectEl.value : 'default',
+                persona_id: personaSel ? personaSel.value : 'default',
                 attachment_ids: activeAttachmentIds,
                 context: ctx
             }, function (ev) {
@@ -1489,6 +1525,47 @@
         } catch (e) {
             pRulesEl.innerHTML = '<span class="text-danger">Failed to load knowledge.</span>';
         }
+    }
+
+    const autoFeedBtn = document.getElementById('ai-auto-feed-btn');
+    if (autoFeedBtn) {
+        autoFeedBtn.addEventListener('click', async function () {
+            const body = document.getElementById('ai-auto-feed-body');
+            if (!body) return;
+            body.innerHTML = '<div class="text-muted"><i class="fa fa-spinner fa-spin"></i> Loading autonomous investigations…</div>';
+            try {
+                const res = await fetch(@json(route('ai_plugin.autonomous_feed')), { headers: { 'Accept': 'application/json' } });
+                const d = await res.json();
+                const items = (d && d.items) || [];
+                if (!items.length) {
+                    body.innerHTML = '<div class="text-muted" style="font-size:12px;">No autonomous investigations recorded yet. Run <code>php artisan ai:watch</code> or <code>php artisan ai:digest</code> to populate this inbox.</div>';
+                    return;
+                }
+                body.innerHTML = items.map(function (it, idx) {
+                    const badge = it.kind === 'digest' ? '<span class="label label-info">Digest</span>' : '<span class="label label-warning">Alert Auto-Triage</span>';
+                    return '<div class="panel panel-default" style="margin-bottom:10px;">' +
+                        '<div class="panel-heading" style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:6px 10px;">' +
+                            '<div>' + badge + ' <strong>' + esc(it.title || 'Investigation') + '</strong> <small class="text-muted">(' + esc(String(it.created_at || '').slice(0, 19)) + ' UTC)</small></div>' +
+                            '<button type="button" class="btn btn-primary btn-xs auto-cont-btn" data-idx="' + idx + '"><i class="fa fa-comments"></i> Continue in Chat</button>' +
+                        '</div>' +
+                        '<div class="panel-body" style="padding:8px 10px;font-size:12px;max-height:220px;overflow-y:auto;">' + renderMd(it.markdown || '') + '</div>' +
+                    '</div>';
+                }).join('');
+                body.querySelectorAll('.auto-cont-btn').forEach(function (btn) {
+                    btn.addEventListener('click', function () {
+                        const it = items[parseInt(btn.getAttribute('data-idx'), 10)];
+                        if (!it) return;
+                        if (window.jQuery) window.jQuery('#ai-auto-feed-modal').modal('hide');
+                        const prompt = it.hostname
+                            ? 'Follow up on autonomous investigation "' + it.title + '" for ' + it.hostname + '. Verify current status and suggest next actions.'
+                            : 'Follow up on autonomous digest "' + it.title + '" and highlight what still needs attention right now.';
+                        send(prompt, it.device_id ? { device_id: it.device_id } : {});
+                    });
+                });
+            } catch (e) {
+                body.innerHTML = '<div class="text-danger">Failed to load feed: ' + esc(e.message) + '</div>';
+            }
+        });
     }
 
     const kbBtn = document.getElementById('ai-kb-btn');

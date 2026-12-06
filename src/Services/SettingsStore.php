@@ -120,6 +120,10 @@ PROMPT;
             'ssh_port' => 22,
             'ssh_timeout' => 15,
             'ssh_approval_mode' => DeviceSshService::APPROVAL_REQUIRE,
+
+            'daily_token_limit' => 0,
+            'daily_request_limit' => 0,
+            'custom_personas' => [],
         ];
 
         $stored = self::readRawDbSettings();
@@ -293,6 +297,15 @@ PROMPT;
         if (isset($stored['ssh_approval_mode']) && is_string($stored['ssh_approval_mode'])) {
             $defaults['ssh_approval_mode'] = DeviceSshService::normalizeApprovalMode($stored['ssh_approval_mode']);
         }
+        if (isset($stored['daily_token_limit']) && is_numeric($stored['daily_token_limit'])) {
+            $defaults['daily_token_limit'] = self::clampInt((int) $stored['daily_token_limit'], 0, 50_000_000);
+        }
+        if (isset($stored['daily_request_limit']) && is_numeric($stored['daily_request_limit'])) {
+            $defaults['daily_request_limit'] = self::clampInt((int) $stored['daily_request_limit'], 0, 10_000);
+        }
+        if (isset($stored['custom_personas']) && is_array($stored['custom_personas'])) {
+            $defaults['custom_personas'] = self::sanitizePersonas($stored['custom_personas']);
+        }
 
         return self::$memo = $defaults;
     }
@@ -437,6 +450,11 @@ PROMPT;
             $next['ssh_port'] = self::clampInt((int) ($input['ssh_port'] ?? 22), 1, 65535);
             $next['ssh_timeout'] = self::clampInt((int) ($input['ssh_timeout'] ?? 15), 5, 60);
             $next['ssh_approval_mode'] = DeviceSshService::normalizeApprovalMode((string) ($input['ssh_approval_mode'] ?? DeviceSshService::APPROVAL_REQUIRE));
+            $next['daily_token_limit'] = self::clampInt((int) ($input['daily_token_limit'] ?? 0), 0, 50_000_000);
+            $next['daily_request_limit'] = self::clampInt((int) ($input['daily_request_limit'] ?? 0), 0, 10_000);
+            if (array_key_exists('custom_personas', $input) && is_array($input['custom_personas'])) {
+                $next['custom_personas'] = self::sanitizePersonas($input['custom_personas']);
+            }
 
             $plugin->settings = $next;
             $plugin->save();
@@ -654,6 +672,31 @@ PROMPT;
                 'prompt' => 'Run blast_radius (2 hops) on the target device to quantify downstream switches, active up ports, NAC clients, and BGP/OSPF peers impacted if it fails, and render a clean ```mermaid flowchart LR``` dependency map for:',
             ],
             [
+                'command' => '/security-audit',
+                'label' => 'Bits AI Security Analyst Posture & CVE Audit',
+                'prompt' => 'Run fleet_security_scan, inspect Oxidized configs (if available), and cross-check our OS/firmware versions against CVEs in our indexed Vendor Release Notes (knowledge_search_manuals) and web_search (if enabled). Output a Security Posture Grade (A-F), legacy SNMPv1/v2c exposure, NAC/syslog security risks, and exact hardening CLI commands.',
+            ],
+            [
+                'command' => '/maintenance',
+                'label' => 'Maintenance Window Planner & Rollback Plan',
+                'prompt' => 'Prepare a Maintenance Window Plan using blast_radius, device_get, bgp_list, ospf_list, nac_list, and Nautobot circuits (if available). Output: 1) Affected Users/Services & Impact Notice, 2) Pre-Maintenance Verification Commands, 3) Maintenance Execution Checklist, and 4) Rollback Plan for:',
+            ],
+            [
+                'command' => '/playbook',
+                'label' => 'Ansible / Semaphore Playbook Generator',
+                'prompt' => 'Generate a clean, idempotent Ansible playbook (YAML) ready to paste into Semaphore, grounded in our live Oxidized config and indexed Vendor Manuals (knowledge_search_manuals), including pre-check & verification tasks for:',
+            ],
+            [
+                'command' => '/compliance',
+                'label' => 'Golden-Config Compliance Audit',
+                'prompt' => 'Fetch live Oxidized config(s) and audit compliance against NOC Golden Baseline standards (SNMPv3 only, SSHv2 only, no Telnet/HTTP, NTP configured, Graylog syslog forwarding, AAA/RADIUS, Spanning Tree protection). Output a Pass/Fail Compliance Matrix, score %, and exact remediation CLI commands for:',
+            ],
+            [
+                'command' => '/compare',
+                'label' => 'Side-by-Side Device Twin Comparator',
+                'prompt' => 'Compare the two specified LibreNMS devices side-by-side across OS/firmware version, uptime, hardware sensors, VLANs, BGP/OSPF peers, active alerts, and Oxidized running configurations. Highlight every meaningful difference in a clear comparison table for:',
+            ],
+            [
                 'command' => '/rule',
                 'label' => 'LibreNMS Alert Rule Helper',
                 'prompt' => 'Help me design a LibreNMS Alert Rule (conditions, SQL/macros, severity, delay, and exclusion recommendations) for the following requirement:',
@@ -666,6 +709,104 @@ PROMPT;
         }
 
         return array_merge($builtIn, $custom);
+    }
+
+    /**
+     * Built-in + admin-configured AI Agent Personas (Datadog Actions/Agents style).
+     *
+     * @return array<int, array{id: string, name: string, description: string, instructions: string, model_profile: string}>
+     */
+    public static function allPersonas(): array
+    {
+        $builtIn = [
+            [
+                'id' => 'default',
+                'name' => 'NOC Generalist (Default)',
+                'description' => 'Balanced LibreNMS troubleshooting across alerts, ports, routing, logs & Oxidized.',
+                'instructions' => '',
+                'model_profile' => '',
+            ],
+            [
+                'id' => 'security_analyst',
+                'name' => 'Security Analyst',
+                'description' => 'Focuses on CVEs, SNMPv1/v2c exposure, NAC posture, DoS/auth logs & config hardening.',
+                'instructions' => 'Act as a senior Network Security Analyst. Prioritize CVE exposure, weak authentication/SNMPv1-v2c, fail-open NAC, DoS/auth log anomalies, and concrete vendor hardening CLI commands.',
+                'model_profile' => '',
+            ],
+            [
+                'id' => 'switch_specialist',
+                'name' => 'Switch & AOS8 Specialist',
+                'description' => 'Deep L2/L3 switch specialist (AOS6/AOS8, Virtual Chassis, STP, LACP, DDM optics, UNP/NAC).',
+                'instructions' => 'Act as a Principal Switching Engineer specializing in Alcatel-Lucent OmniSwitch AOS6/AOS8, HPE ArubaOS-CX, and Huawei VRP. Always verify CLI syntax and release-note caveats against indexed vendor manuals via knowledge_search_manuals.',
+                'model_profile' => '',
+            ],
+            [
+                'id' => 'automation_architect',
+                'name' => 'Migration & Ansible Architect',
+                'description' => 'Cross-vendor config migration (AOS → HPE/Huawei), golden compliance & Semaphore playbooks.',
+                'instructions' => 'Act as a Network Automation & Migration Architect. Produce clean, idempotent Ansible playbooks, golden-config compliance matrices, and accurate cross-vendor CLI translations grounded in vendor manuals.',
+                'model_profile' => '',
+            ],
+        ];
+
+        $custom = self::get('custom_personas', []);
+        if (! is_array($custom) || $custom === []) {
+            return $builtIn;
+        }
+
+        return array_merge($builtIn, $custom);
+    }
+
+    /**
+     * @return array{id: string, name: string, description: string, instructions: string, model_profile: string}|null
+     */
+    public static function findPersona(?string $personaId): ?array
+    {
+        if ($personaId === null || trim($personaId) === '' || $personaId === 'default') {
+            return null;
+        }
+        foreach (self::allPersonas() as $p) {
+            if (($p['id'] ?? '') === $personaId) {
+                return $p;
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * @param array<int, mixed> $raw
+     * @return array<int, array{id: string, name: string, description: string, instructions: string, model_profile: string}>
+     */
+    private static function sanitizePersonas(array $raw): array
+    {
+        $out = [];
+        foreach ($raw as $item) {
+            if (! is_array($item)) {
+                continue;
+            }
+            $name = trim((string) ($item['name'] ?? ''));
+            $instr = trim((string) ($item['instructions'] ?? ''));
+            if ($name === '' || $instr === '') {
+                continue;
+            }
+            $id = strtolower((string) preg_replace('/[^a-zA-Z0-9_-]/', '', (string) ($item['id'] ?? '')));
+            if ($id === '' || $id === 'default') {
+                $id = 'persona_'.substr(sha1($name), 0, 8);
+            }
+            $out[] = [
+                'id' => $id,
+                'name' => substr($name, 0, 60),
+                'description' => substr(trim((string) ($item['description'] ?? '')), 0, 140),
+                'instructions' => substr($instr, 0, 2000),
+                'model_profile' => trim((string) ($item['model_profile'] ?? '')),
+            ];
+            if (count($out) >= 12) {
+                break;
+            }
+        }
+
+        return $out;
     }
 
     /**

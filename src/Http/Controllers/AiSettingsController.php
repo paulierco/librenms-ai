@@ -289,6 +289,10 @@ final class AiSettingsController extends Controller
             'ssh_port' => ['nullable', 'integer', 'min:1', 'max:65535'],
             'ssh_timeout' => ['nullable', 'integer', 'min:5', 'max:60'],
             'ssh_approval_mode' => ['nullable', 'string', 'in:require_approval,auto_run'],
+
+            'daily_token_limit' => ['nullable', 'integer', 'min:0', 'max:50000000'],
+            'daily_request_limit' => ['nullable', 'integer', 'min:0', 'max:10000'],
+            'custom_personas_json' => ['nullable', 'string', 'max:20000'],
         ]);
 
         $modelProfiles = json_decode((string) ($validated['model_profiles_json'] ?? '[]'), true);
@@ -366,6 +370,10 @@ final class AiSettingsController extends Controller
             'ssh_port' => $validated['ssh_port'] ?? 22,
             'ssh_timeout' => $validated['ssh_timeout'] ?? 15,
             'ssh_approval_mode' => (string) ($validated['ssh_approval_mode'] ?? 'require_approval'),
+
+            'daily_token_limit' => $validated['daily_token_limit'] ?? 0,
+            'daily_request_limit' => $validated['daily_request_limit'] ?? 0,
+            'custom_personas' => is_array($cpDecoded = json_decode((string) ($validated['custom_personas_json'] ?? '[]'), true)) ? $cpDecoded : [],
         ]);
 
         if (! $saved) {

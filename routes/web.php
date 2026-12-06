@@ -100,6 +100,10 @@ Route::middleware(['web', 'auth'])->prefix('plugin/ai')->name('ai_plugin.')->gro
     Route::post('/digest/send', [AiChatController::class, 'sendToWebhook'])
         ->name('digest.send');
 
+    // Autonomous Investigations Inbox (ai:watch & ai:digest history)
+    Route::get('/autonomous-feed', [AiChatController::class, 'autonomousFeed'])
+        ->name('autonomous_feed');
+
     // Admin Settings UI
     Route::get('/settings', [AiSettingsController::class, 'show'])
         ->name('settings');

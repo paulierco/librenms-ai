@@ -55,11 +55,21 @@ PROMPT;
             $agent = AiAgentService::fromSettings(null, $modelProfile);
             $res = $agent->ask($prompt, [], ['page_path' => '/cli/ai:digest']);
 
+            $replyText = (string) ($res['reply'] ?? '');
+            $tools = (array) ($res['tools_used'] ?? []);
+            if ($replyText !== '') {
+                try {
+                    (new AutonomousFeedStore())->record('digest', $title, $replyText, null, null, '', $tools);
+                } catch (Throwable) {
+                    // Best-effort feed logging
+                }
+            }
+
             return [
                 'ok' => true,
                 'title' => $title,
-                'markdown' => (string) ($res['reply'] ?? ''),
-                'tools_used' => (array) ($res['tools_used'] ?? []),
+                'markdown' => $replyText,
+                'tools_used' => $tools,
                 'generated_at' => gmdate('c'),
             ];
         } catch (Throwable $e) {
@@ -108,11 +118,21 @@ PROMPT;
             $agent = AiAgentService::fromSettings(null, $modelProfile);
             $res = $agent->ask($prompt, [], ['page_path' => '/cli/ai:triage-alert']);
 
+            $replyText = (string) ($res['reply'] ?? '');
+            $tools = (array) ($res['tools_used'] ?? []);
+            if ($replyText !== '') {
+                try {
+                    (new AutonomousFeedStore())->record('digest', $title, $replyText, null, null, '', $tools);
+                } catch (Throwable) {
+                    // Best-effort feed logging
+                }
+            }
+
             return [
                 'ok' => true,
                 'title' => $title,
-                'markdown' => (string) ($res['reply'] ?? ''),
-                'tools_used' => (array) ($res['tools_used'] ?? []),
+                'markdown' => $replyText,
+                'tools_used' => $tools,
                 'generated_at' => gmdate('c'),
             ];
         } catch (Throwable $e) {

@@ -14,6 +14,7 @@ use Illuminate\View\View;
 use LibreNMS\Plugins\Ai\AiServiceProvider;
 use LibreNMS\Plugins\Ai\Services\AiAgentService;
 use LibreNMS\Plugins\Ai\Services\AttachmentStore;
+use LibreNMS\Plugins\Ai\Services\AutonomousFeedStore;
 use LibreNMS\Plugins\Ai\Services\ChatHistoryStore;
 use LibreNMS\Plugins\Ai\Services\DeviceSshService;
 use LibreNMS\Plugins\Ai\Services\DigestService;
@@ -64,6 +65,8 @@ final class AiChatController extends Controller
             'activeAlerts' => $activeAlerts,
             'conversations' => $conversations,
             'modelChoices' => SettingsStore::availableModelChoices(),
+            'personas' => SettingsStore::allPersonas(),
+            'autonomousFeedCount' => count((new AutonomousFeedStore())->listItems(30)),
             'runbooks' => ! empty($cfg['enable_slash_runbooks']) ? SettingsStore::allRunbooks() : [],
             'deviceLinkMap' => ! empty($cfg['enable_clickable_links']) ? $this->getAuthorizedDeviceLinkMap($user, 500) : [],
             'userPrefs' => $userPrefs,
@@ -82,6 +85,17 @@ final class AiChatController extends Controller
             'initialPrompt' => trim((string) $request->query('q', '')),
             'initialDeviceId' => $request->query('device_id') ? (int) $request->query('device_id') : null,
             'initialAlertId' => $request->query('alert_id') ? (int) $request->query('alert_id') : null,
+        ]);
+    }
+
+    public function autonomousFeed(Request $request): JsonResponse
+    {
+        abort_unless(AiServiceProvider::isEnabled(), 404);
+        abort_unless(SettingsStore::canUserUseAi($request->user()), 403);
+
+        return response()->json([
+            'ok' => true,
+            'items' => (new AutonomousFeedStore())->listItems(30),
         ]);
     }
 
@@ -547,9 +561,22 @@ final class AiChatController extends Controller
         }
 
         try {
+            $cfgAll = SettingsStore::all();
+            if (! SettingsStore::isAdminUser($request->user()) && $userId > 0) {
+                $budget = (new TokenUsageStore())->checkDailyBudget(
+                    $userId,
+                    (int) ($cfgAll['daily_token_limit'] ?? 0),
+                    (int) ($cfgAll['daily_request_limit'] ?? 0)
+                );
+                if (! $budget['allowed']) {
+                    return response()->json(['ok' => false, 'error' => $budget['reason'] ?? 'Daily AI budget exceeded.'], 429);
+                }
+            }
+
             $modelProfile = isset($validated['model_profile']) ? (string) $validated['model_profile'] : null;
+            $personaId = trim((string) $request->input('persona_id', '')) ?: null;
             $userPrefs = (new UserPreferencesStore())->getForUser($userId);
-            $agent = AiAgentService::fromSettings($request->user(), $modelProfile, $userPrefs);
+            $agent = AiAgentService::fromSettings($request->user(), $modelProfile, $userPrefs, $personaId);
             $result = $agent->ask(
                 question: (string) $validated['message'],
                 history: $history,
@@ -690,8 +717,23 @@ final class AiChatController extends Controller
             }
 
             try {
+                $cfgAll = SettingsStore::all();
+                if (! SettingsStore::isAdminUser($user) && $userId > 0) {
+                    $budget = (new TokenUsageStore())->checkDailyBudget(
+                        $userId,
+                        (int) ($cfgAll['daily_token_limit'] ?? 0),
+                        (int) ($cfgAll['daily_request_limit'] ?? 0)
+                    );
+                    if (! $budget['allowed']) {
+                        $sendSse('error', ['error' => $budget['reason'] ?? 'Daily AI budget exceeded.']);
+
+                        return;
+                    }
+                }
+
+                $personaId = trim((string) $request->input('persona_id', '')) ?: null;
                 $userPrefs = (new UserPreferencesStore())->getForUser($userId);
-                $agent = AiAgentService::fromSettings($user, $modelProfile, $userPrefs);
+                $agent = AiAgentService::fromSettings($user, $modelProfile, $userPrefs, $personaId);
                 $result = $agent->ask(
                     question: $message,
                     history: $history,
