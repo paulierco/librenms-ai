@@ -94,11 +94,18 @@ To make large (hundreds-of-pages) vendor PDF manuals and software release notes 
 # Optional, but recommended for instant FTS5 search & exact page numbers on 5+ huge PDF manuals:
 sudo apt install php-sqlite3 poppler-utils
 
-# Bulk index a folder of manuals from /opt/librenms:
+# Bulk index all PDF/TXT/MD files in a folder (recursively skips already-indexed files):
+cd /opt/librenms
 php artisan ai:index-manuals /tmp/manuals
 
-# Or specify a vendor/OS tag explicitly:
+# Index a single manual:
+php artisan ai:index-manuals "/tmp/manuals/AOS 8.11R01 Release Notes.pdf"
+
+# Specify a vendor/OS tag explicitly (e.g. aos6, aos8, hpe, huawei, cisco, fortios):
 php artisan ai:index-manuals /tmp/manuals/aos8 --vendor=aos8
+
+# Force re-indexing of manuals that are already in the library:
+php artisan ai:index-manuals /tmp/manuals --force
 ```
 
 > **Tip:** Installing `sudo apt install php-sqlite3 poppler-utils` is optional (the plugin works out-of-the-box with pure-PHP fallbacks), but makes searching 5+ huge PDF manuals instant with exact page numbers. If you install `php-sqlite3` after indexing, re-run `php artisan ai:index-manuals <folder> --force` once to migrate the index to SQLite FTS5.
