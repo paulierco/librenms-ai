@@ -129,14 +129,14 @@
         const cbs = [];
         const ph = src.replace(/```([a-zA-Z0-9_-]*)\n([\s\S]*?)```/g, function (_, l, c) {
             cbs.push({ lang: (l || '').toLowerCase(), code: c });
-            return '\n@@CB_' + (cbs.length - 1) + '@@\n';
+            return '\n%%CB_' + (cbs.length - 1) + '%%\n';
         });
         const lines = ph.split('\n');
         const out = [];
         let i = 0;
         while (i < lines.length) {
             const line = lines[i];
-            const m = line.trim().match(/^@@CB_(\d+)@@$/);
+            const m = line.trim().match(/^%%CB_(\d+)%%$/);
             if (m) {
                 const block = cbs[parseInt(m[1], 10)];
                 if (block.lang === 'mermaid') {

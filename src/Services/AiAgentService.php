@@ -44,7 +44,7 @@ final class AiAgentService
         'alert|alarm|rule|template|trigger|down|critical|warning|diagnose' => ['alert', 'outage', 'availability'],
         'bgp|peer|asn|prefix|neighbor' => ['bgp', 'routing', 'vrf'],
         'ospf|area|lsa|route|routing|vrf|ipsec' => ['ospf', 'vrf', 'routing', 'ipsec'],
-        'mac|fdb|arp|ip|vlan|switch|trunk|lldp|cdp|link|neighbor|topology|diagram|mermaid|blast' => ['arp', 'fdb', 'vlan', 'link', 'ip_', 'port'],
+        'mac|fdb|arp|ip|vlan|switch|trunk|lldp|cdp|link|neighbor|topology|diagram|mermaid|blast|nac|802\.1x|dot1x|unp|supplicant|mab|radius' => ['arp', 'fdb', 'vlan', 'link', 'ip_', 'port', 'nac'],
         'graph|chart|plot|traffic|bandwidth|utilization|bps|pps|cpu|mem' => ['graph', 'port', 'sensor', 'device'],
         'bill|billing|quota|percentile|95th' => ['bill'],
         'sensor|temp|fan|power|voltage|psu|optical|sfp|transceiver|health' => ['sensor', 'health', 'inventory'],

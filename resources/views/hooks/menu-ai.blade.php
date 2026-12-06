@@ -49,7 +49,7 @@
         const withPh = src.replace(/```([a-zA-Z0-9_-]*)\n([\s\S]*?)```/g, function (_, lang, code) {
             const idx = codeBlocks.length;
             codeBlocks.push({ lang: lang || '', code: code });
-            return '\n@@CODEBLOCK_' + idx + '@@\n';
+            return '\n%%CODEBLOCK_' + idx + '%%\n';
         });
 
         const lines = withPh.split('\n');
@@ -58,7 +58,7 @@
 
         while (i < lines.length) {
             const line = lines[i];
-            const cbMatch = line.trim().match(/^@@CODEBLOCK_(\d+)@@$/);
+            const cbMatch = line.trim().match(/^%%CODEBLOCK_(\d+)%%$/);
             if (cbMatch) {
                 const cb = codeBlocks[parseInt(cbMatch[1], 10)];
                 if ((cb.lang || '').toLowerCase() === 'mermaid') {

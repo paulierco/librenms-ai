@@ -352,11 +352,12 @@ assert(SettingsStore::normalizeDataBackend('mcp_only') === SettingsStore::BACKEN
 assert(SettingsStore::normalizeDataBackend('invalid') === SettingsStore::BACKEND_NATIVE_FIRST);
 $native = new NativeLibreNmsToolset();
 $nativeSchemas = $native->getTools();
-assert(count($nativeSchemas) === 23);
+assert(count($nativeSchemas) === 24);
 assert(NativeLibreNmsToolset::handlesTool('device_get') === true);
 assert(NativeLibreNmsToolset::handlesTool('device_ports') === true);
 assert(NativeLibreNmsToolset::handlesTool('oxidized_config_get') === true);
 assert(NativeLibreNmsToolset::handlesTool('links_list') === true);
+assert(NativeLibreNmsToolset::handlesTool('nac_list') === true);
 assert(NativeLibreNmsToolset::handlesTool('nonexistent_tool') === false);
 echo "PASS NativeLibreNmsToolset tool schemas & backend mode normalization\n";
 

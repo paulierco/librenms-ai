@@ -69,6 +69,7 @@ final class NativeLibreNmsToolset
             'fdb_search',
             'arp_search',
             'vlans_list',
+            'nac_list',
             'device_outages',
             'device_availability',
             'oxidized_list',
@@ -301,6 +302,20 @@ final class NativeLibreNmsToolset
                 ],
             ],
             [
+                'name' => 'nac_list',
+                'description' => 'List 802.1X / MAB / UNP Network Access Control (NAC) clients from LibreNMS ports_nac table (username, MAC, IP, port, VLAN, auth method, authc/authz status, domain, historical flag).',
+                'inputSchema' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'device_id' => ['type' => 'integer', 'description' => 'Optional device_id filter.'],
+                        'mac' => ['type' => 'string', 'description' => 'Optional MAC address filter.'],
+                        'username' => ['type' => 'string', 'description' => 'Optional username filter.'],
+                        'include_historical' => ['type' => 'boolean', 'description' => 'If true, include historical/disconnected NAC sessions (default false = active only).'],
+                        'limit' => ['type' => 'integer', 'description' => 'Max NAC entries (default 100).'],
+                    ],
+                ],
+            ],
+            [
                 'name' => 'device_outages',
                 'description' => 'List recorded outages (going_down / up_again) for a LibreNMS device.',
                 'inputSchema' => [
@@ -392,6 +407,7 @@ final class NativeLibreNmsToolset
             'fdb_search' => $this->fdbSearch($args),
             'arp_search' => $this->arpSearch($args),
             'vlans_list' => $this->vlansList($args),
+            'nac_list' => $this->nacList($args),
             'device_outages' => $this->deviceOutages($args),
             'device_availability' => $this->deviceAvailability($args),
             'oxidized_list' => $this->oxidizedList($args),
@@ -940,6 +956,46 @@ final class NativeLibreNmsToolset
         $rows = $qb->orderBy('v.vlan_vlan')->limit($limit)->get()->map(static fn ($r) => (array) $r)->all();
 
         return ['source' => 'native_db', 'count' => count($rows), 'vlans' => $rows];
+    }
+
+    /** @return array<string, mixed> */
+    private function nacList(array $args): array
+    {
+        if (! Schema::hasTable('ports_nac')) {
+            return ['source' => 'native_db', 'count' => 0, 'nac_clients' => []];
+        }
+
+        $limit = max(1, min(200, (int) ($args['limit'] ?? 100)));
+        $includeHistorical = ! empty($args['include_historical']);
+
+        $qb = DB::table('ports_nac as n')
+            ->leftJoin('devices as d', 'd.device_id', '=', 'n.device_id')
+            ->leftJoin('ports as p', 'p.port_id', '=', 'n.port_id')
+            ->select([
+                'n.ports_nac_id', 'n.device_id', 'd.hostname', 'n.port_id', 'p.ifName', 'p.ifAlias',
+                'n.username', 'n.mac_address', 'n.ip_address', 'n.vlan', 'n.domain', 'n.host_mode',
+                'n.method', 'n.authc_status', 'n.authz_status', 'n.authz_by', 'n.timeout',
+                'n.time_left', 'n.time_elapsed', 'n.historical', 'n.updated_at',
+            ]);
+
+        $this->scopeByDevice($qb, 'n.device_id');
+        if (! $includeHistorical) {
+            $qb->where('n.historical', 0);
+        }
+        if (! empty($args['device_id'])) {
+            $qb->where('n.device_id', (int) $args['device_id']);
+        }
+        if (! empty($args['mac'])) {
+            $cleanMac = strtolower((string) preg_replace('/[^a-fA-F0-9]/', '', (string) $args['mac']));
+            $qb->where('n.mac_address', 'like', '%'.$cleanMac.'%');
+        }
+        if (! empty($args['username'])) {
+            $qb->where('n.username', 'like', '%'.trim((string) $args['username']).'%');
+        }
+
+        $rows = $qb->orderByDesc('n.updated_at')->limit($limit)->get()->map(static fn ($r) => (array) $r)->all();
+
+        return ['source' => 'native_db', 'count' => count($rows), 'nac_clients' => $rows];
     }
 
     /** @return array<string, mixed> */
