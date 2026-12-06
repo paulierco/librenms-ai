@@ -6,8 +6,10 @@ require_once __DIR__.'/../src/Services/SettingsStore.php';
 require_once __DIR__.'/../src/Services/McpClient.php';
 require_once __DIR__.'/../src/Services/LlmClient.php';
 require_once __DIR__.'/../src/Services/AiAgentService.php';
+require_once __DIR__.'/../src/Services/ChatHistoryStore.php';
 
 use LibreNMS\Plugins\Ai\Services\AiAgentService;
+use LibreNMS\Plugins\Ai\Services\ChatHistoryStore;
 use LibreNMS\Plugins\Ai\Services\LlmClient;
 use LibreNMS\Plugins\Ai\Services\McpClient;
 use LibreNMS\Plugins\Ai\Services\SettingsStore;
@@ -71,5 +73,21 @@ assert(count($selected) === 20);
 assert(in_array('oxidized_config_get', $selectedNames, true));
 assert(in_array('alerts_get', $selectedNames, true));
 echo "PASS AiAgentService smart tool selection\n";
+
+// 6. ChatHistoryStore strict per-user isolation
+$tmpDir = sys_get_temp_dir().'/lnms-ai-test-'.bin2hex(random_bytes(4));
+$store = new ChatHistoryStore($tmpDir);
+$u1 = $store->appendExchange(101, null, 'Check BGP on core-rtr-01', 'All BGP peers are Established.');
+$u2 = $store->appendExchange(202, null, 'Secret user 2 chat', 'User 2 reply.');
+assert(count($store->listForUser(101)) === 1);
+assert(count($store->listForUser(202)) === 1);
+assert($store->getForUser(101, $u2['id']) === null);
+assert($store->deleteForUser(101, $u2['id']) === false);
+assert($store->getForUser(202, $u2['id']) !== null);
+assert($store->deleteForUser(101, $u1['id']) === true);
+assert(count($store->listForUser(101)) === 0);
+@array_map('unlink', glob($tmpDir.'/*') ?: []);
+@rmdir($tmpDir);
+echo "PASS ChatHistoryStore per-user isolation\n";
 
 echo "All unit tests passed.\n";

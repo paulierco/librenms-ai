@@ -6,16 +6,19 @@
     window.__lnmsAiBootstrapped = true;
 
     const AI_CHAT_URL = @json(route('ai_plugin.chat'));
+    const AI_CONVS_URL = @json(route('ai_plugin.conversations.index'));
     const AI_FULL_URL = @json(route('ai_plugin.index'));
     const AI_SETTINGS_URL = @json(route('ai_plugin.settings'));
     const AI_IS_ADMIN = @json((bool) ($is_admin ?? false));
     const AI_IS_CONFIGURED = @json((bool) ($is_configured ?? false));
     const AI_MODEL = @json((string) ($llm_model ?? ''));
+    const AI_USER_ID = @json((int) ($user_id ?? 0));
 
-    const STORAGE_KEY = 'lnms_ai_chat_history_v1';
-    const WIDTH_KEY = 'lnms_ai_drawer_width_v1';
-    const RETURN_URL_KEY = 'lnms_ai_return_url';
-    const AUTO_OPEN_KEY = 'lnms_ai_auto_open_drawer';
+    // Scoped strictly to the logged-in LibreNMS user_id
+    const ACTIVE_CONV_KEY = 'lnms_ai_active_conv_u' + AI_USER_ID;
+    const WIDTH_KEY = 'lnms_ai_drawer_width_u' + AI_USER_ID;
+    const RETURN_URL_KEY = 'lnms_ai_return_url_u' + AI_USER_ID;
+    const AUTO_OPEN_KEY = 'lnms_ai_auto_open_u' + AI_USER_ID;
 
     function escapeHtml(str) {
         return String(str)
@@ -39,34 +42,6 @@
         return html;
     }
 
-    function loadStoredMessages() {
-        try {
-            const raw = localStorage.getItem(STORAGE_KEY);
-            if (!raw) return [];
-            const parsed = JSON.parse(raw);
-            return Array.isArray(parsed) ? parsed : [];
-        } catch (e) {
-            return [];
-        }
-    }
-
-    function saveStoredMessages(list) {
-        const trimmed = list.slice(-40);
-        try {
-            localStorage.setItem(STORAGE_KEY, JSON.stringify(trimmed));
-        } catch (e) {
-            // If base64 images exceed quota, strip images and retry
-            try {
-                const stripped = trimmed.map(function (m) {
-                    return { role: m.role, content: m.content, tools: m.tools || [], meta: m.meta || '' };
-                });
-                localStorage.setItem(STORAGE_KEY, JSON.stringify(stripped));
-            } catch (e2) {
-                // Ignore storage errors
-            }
-        }
-    }
-
     function detectPageContext() {
         const path = window.location.pathname + window.location.search;
         const ctx = { page_path: path };
@@ -84,11 +59,21 @@
         return Math.max(320, Math.min(maxW, Math.round(w)));
     }
 
+    function getActiveConvId() {
+        try { return localStorage.getItem(ACTIVE_CONV_KEY) || ''; } catch (e) { return ''; }
+    }
+
+    function setActiveConvId(id) {
+        try {
+            if (id) localStorage.setItem(ACTIVE_CONV_KEY, id);
+            else localStorage.removeItem(ACTIVE_CONV_KEY);
+        } catch (e) {}
+    }
+
     function injectNavbarAndDrawer() {
         const nav = document.querySelector('nav.navbar ul.nav.navbar-nav:not(.navbar-right)');
         if (!nav || document.getElementById('lnms-ai-nav-item')) return;
 
-        // Place right after the Alerts top-level menu item
         const li = document.createElement('li');
         li.id = 'lnms-ai-nav-item';
         li.innerHTML =
@@ -127,15 +112,17 @@
                     '<span style="display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;flex-shrink:0;border-radius:6px;background:linear-gradient(135deg,#6366f1,#06b6d4);color:#fff;">' +
                     '<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2l2.4 7.2L22 12l-7.6 2.8L12 22l-2.4-7.2L2 12l7.6-2.8L12 2z"/></svg></span>' +
                     '<div style="min-width:0;"><div style="font-weight:700;font-size:14px;line-height:1.1;">LibreNMS AI</div>' +
-                    '<div style="font-size:11px;opacity:0.75;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">Read-Only MCP' + (AI_MODEL ? ' · ' + escapeHtml(AI_MODEL) : '') + '</div></div>' +
+                    '<div style="font-size:11px;opacity:0.75;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">Read-Only' + (AI_MODEL ? ' · ' + escapeHtml(AI_MODEL) : '') + '</div></div>' +
                 '</div>' +
-                '<div style="display:flex;align-items:center;gap:6px;flex-shrink:0;">' +
-                    '<button type="button" id="lnms-ai-drawer-clear" title="New Chat" style="font-size:12px;padding:3px 7px;border-radius:4px;border:1px solid ' + borderCol + ';background:transparent;color:inherit;cursor:pointer;"><i class="fa fa-refresh"></i></button>' +
+                '<div style="display:flex;align-items:center;gap:5px;flex-shrink:0;">' +
+                    '<button type="button" id="lnms-ai-drawer-history-btn" title="My Chat History" style="font-size:12px;padding:3px 7px;border-radius:4px;border:1px solid ' + borderCol + ';background:transparent;color:inherit;cursor:pointer;"><i class="fa fa-history"></i></button>' +
+                    '<button type="button" id="lnms-ai-drawer-new" title="New Chat" style="font-size:12px;padding:3px 7px;border-radius:4px;border:1px solid ' + borderCol + ';background:transparent;color:inherit;cursor:pointer;"><i class="fa fa-plus"></i></button>' +
                     '<a href="' + AI_FULL_URL + '" id="lnms-ai-drawer-full" title="Open Full View" style="font-size:12px;text-decoration:none;padding:3px 7px;border-radius:4px;border:1px solid ' + borderCol + ';color:inherit;">Full ↗</a>' +
                     (AI_IS_ADMIN ? '<a href="' + AI_SETTINGS_URL + '" title="AI Settings" style="font-size:12px;text-decoration:none;padding:3px 7px;border-radius:4px;border:1px solid ' + borderCol + ';color:inherit;"><i class="fa fa-cog"></i></a>' : '') +
                     '<button type="button" id="lnms-ai-drawer-close" title="Close" style="background:none;border:none;font-size:18px;cursor:pointer;color:inherit;padding:0 4px;">&times;</button>' +
                 '</div>' +
             '</div>' +
+            '<div id="lnms-ai-drawer-history-panel" style="display:none;max-height:220px;overflow-y:auto;border-bottom:1px solid ' + borderCol + ';background:' + subtleBg + ';padding:8px 10px;font-size:12px;"></div>' +
             '<div id="lnms-ai-drawer-ctx" style="padding:6px 14px;font-size:11px;border-bottom:1px solid ' + borderCol + ';opacity:0.85;display:none;"></div>' +
             '<div id="lnms-ai-drawer-msgs" style="flex:1;overflow-y:auto;padding:12px 14px;display:flex;flex-direction:column;gap:10px;font-size:13px;"></div>' +
             '<div style="padding:10px 12px;border-top:1px solid ' + borderCol + ';background:' + subtleBg + ';">' +
@@ -165,12 +152,15 @@
         const formEl = document.getElementById('lnms-ai-drawer-form');
         const inputEl = document.getElementById('lnms-ai-drawer-input');
         const sendEl = document.getElementById('lnms-ai-drawer-send');
-        const clearEl = document.getElementById('lnms-ai-drawer-clear');
+        const newEl = document.getElementById('lnms-ai-drawer-new');
+        const historyBtn = document.getElementById('lnms-ai-drawer-history-btn');
+        const historyPanel = document.getElementById('lnms-ai-drawer-history-panel');
         const fullEl = document.getElementById('lnms-ai-drawer-full');
 
-        let storedMessages = [];
+        let activeConvId = getActiveConvId() || null;
         let open = false;
         let busy = false;
+        let historyOpen = false;
 
         // Drag-to-resize from left edge
         let resizing = false;
@@ -238,22 +228,100 @@
             return box;
         }
 
-        function hydrateFromStorage() {
-            storedMessages = loadStoredMessages();
+        function renderWelcome() {
             msgsEl.innerHTML = '';
-            if (storedMessages.length === 0) {
-                appendMsg('assistant', AI_IS_CONFIGURED
-                    ? 'Hi! Ask me anything about your LibreNMS alerts, devices, ports, BGP/OSPF, syslogs, or Oxidized configs.'
-                    : 'LibreNMS AI needs configuration first. ' + (AI_IS_ADMIN ? '<a href="' + AI_SETTINGS_URL + '">Configure MCP & LLM →</a>' : 'Please contact an admin.'));
+            appendMsg('assistant', AI_IS_CONFIGURED
+                ? 'Hi! Ask me anything about your LibreNMS alerts, devices, ports, BGP/OSPF, syslogs, or Oxidized configs.'
+                : 'LibreNMS AI needs configuration first. ' + (AI_IS_ADMIN ? '<a href="' + AI_SETTINGS_URL + '">Configure MCP & LLM →</a>' : 'Please contact an admin.'));
+        }
+
+        async function loadConversation(convId) {
+            if (!convId) {
+                activeConvId = null;
+                setActiveConvId('');
+                renderWelcome();
                 return;
             }
-            storedMessages.forEach(function (m) {
-                if (m.role === 'user') {
-                    appendMsg('user', escapeHtml(m.content));
-                } else {
-                    appendMsg('assistant', renderMarkdown(m.content), m.tools || [], m.images || []);
+            try {
+                const res = await fetch(AI_CONVS_URL + '/' + encodeURIComponent(convId), {
+                    headers: { 'Accept': 'application/json' }
+                });
+                if (!res.ok) {
+                    activeConvId = null;
+                    setActiveConvId('');
+                    renderWelcome();
+                    return;
                 }
-            });
+                const data = await res.json();
+                const msgs = (data.conversation && data.conversation.messages) ? data.conversation.messages : [];
+                activeConvId = convId;
+                setActiveConvId(convId);
+                msgsEl.innerHTML = '';
+                if (msgs.length === 0) {
+                    renderWelcome();
+                    return;
+                }
+                msgs.forEach(function (m) {
+                    if (m.role === 'user') appendMsg('user', escapeHtml(m.content));
+                    else appendMsg('assistant', renderMarkdown(m.content), m.tools || [], m.images || []);
+                });
+            } catch (e) {
+                renderWelcome();
+            }
+        }
+
+        async function refreshHistoryPanel() {
+            historyPanel.innerHTML = '<div style="opacity:0.7;">Loading your chat history…</div>';
+            try {
+                const res = await fetch(AI_CONVS_URL, { headers: { 'Accept': 'application/json' } });
+                const data = await res.json();
+                const convs = (data && data.conversations) ? data.conversations : [];
+                if (convs.length === 0) {
+                    historyPanel.innerHTML = '<div style="opacity:0.7;">No saved chats yet. Your conversations are private to your account.</div>';
+                    return;
+                }
+                historyPanel.innerHTML = '';
+                convs.forEach(function (c) {
+                    const row = document.createElement('div');
+                    const isActive = c.id === activeConvId;
+                    row.style.cssText = 'display:flex;align-items:center;justify-content:space-between;gap:6px;padding:5px 6px;border-radius:5px;cursor:pointer;' +
+                        (isActive ? 'background:rgba(79,70,229,0.16);font-weight:600;' : '');
+                    const title = document.createElement('div');
+                    title.style.cssText = 'flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;';
+                    title.textContent = c.title || 'Untitled chat';
+                    title.addEventListener('click', function () {
+                        loadConversation(c.id);
+                        historyOpen = false;
+                        historyPanel.style.display = 'none';
+                    });
+
+                    const del = document.createElement('button');
+                    del.type = 'button';
+                    del.innerHTML = '&times;';
+                    del.title = 'Delete chat';
+                    del.style.cssText = 'background:none;border:none;color:inherit;opacity:0.6;cursor:pointer;font-size:14px;padding:0 4px;';
+                    del.addEventListener('click', async function (e) {
+                        e.stopPropagation();
+                        const csrf = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '';
+                        await fetch(AI_CONVS_URL + '/' + encodeURIComponent(c.id), {
+                            method: 'DELETE',
+                            headers: { 'Accept': 'application/json', 'X-CSRF-TOKEN': csrf }
+                        });
+                        if (activeConvId === c.id) {
+                            activeConvId = null;
+                            setActiveConvId('');
+                            renderWelcome();
+                        }
+                        refreshHistoryPanel();
+                    });
+
+                    row.appendChild(title);
+                    row.appendChild(del);
+                    historyPanel.appendChild(row);
+                });
+            } catch (e) {
+                historyPanel.innerHTML = '<div style="color:#ef4444;">Failed to load history.</div>';
+            }
         }
 
         function initQuickPrompts() {
@@ -285,7 +353,8 @@
             drawer.style.transform = open ? 'translateX(0)' : 'translateX(100%)';
             if (open) {
                 initQuickPrompts();
-                hydrateFromStorage();
+                activeConvId = getActiveConvId() || null;
+                loadConversation(activeConvId);
                 setTimeout(function () { inputEl.focus(); }, 220);
             }
         }
@@ -300,14 +369,7 @@
             sendEl.disabled = true;
             inputEl.value = '';
 
-            const historyPayload = storedMessages.slice(-10).map(function (m) {
-                return { role: m.role, content: m.content };
-            });
-
             appendMsg('user', escapeHtml(text));
-            storedMessages.push({ role: 'user', content: text });
-            saveStoredMessages(storedMessages);
-
             const thinking = appendMsg('assistant', '<span class="lnms-ai-dots"><span></span><span></span><span></span></span><span style="opacity:0.8;">Thinking…</span>');
 
             try {
@@ -321,7 +383,7 @@
                     },
                     body: JSON.stringify({
                         message: text,
-                        history: historyPayload,
+                        conversation_id: activeConvId,
                         context: detectPageContext()
                     })
                 });
@@ -330,18 +392,12 @@
                 if (!res.ok || !data.ok) {
                     appendMsg('assistant', '<span style="color:#ef4444;">Error: ' + escapeHtml(data.error || 'Request failed') + '</span>');
                 } else {
-                    const tokens = (data.usage && (data.usage.prompt_tokens || data.usage.completion_tokens))
-                        ? ((data.usage.prompt_tokens || 0) + (data.usage.completion_tokens || 0)) + ' tokens'
-                        : '';
-                    storedMessages.push({
-                        role: 'assistant',
-                        content: data.reply,
-                        tools: data.tools_used || [],
-                        images: data.images || [],
-                        meta: tokens
-                    });
-                    saveStoredMessages(storedMessages);
+                    if (data.conversation_id) {
+                        activeConvId = data.conversation_id;
+                        setActiveConvId(activeConvId);
+                    }
                     appendMsg('assistant', renderMarkdown(data.reply), data.tools_used || [], data.images || []);
+                    if (historyOpen) refreshHistoryPanel();
                 }
             } catch (err) {
                 thinking.remove();
@@ -363,10 +419,18 @@
             setDrawerOpen(false);
         });
 
-        clearEl.addEventListener('click', function () {
-            storedMessages = [];
-            try { localStorage.removeItem(STORAGE_KEY); } catch (e) {}
-            hydrateFromStorage();
+        newEl.addEventListener('click', function () {
+            activeConvId = null;
+            setActiveConvId('');
+            renderWelcome();
+            if (historyOpen) refreshHistoryPanel();
+            inputEl.focus();
+        });
+
+        historyBtn.addEventListener('click', function () {
+            historyOpen = !historyOpen;
+            historyPanel.style.display = historyOpen ? 'block' : 'none';
+            if (historyOpen) refreshHistoryPanel();
         });
 
         fullEl.addEventListener('click', function () {
@@ -382,7 +446,6 @@
             sendQuestion(inputEl.value);
         });
 
-        // Auto-open drawer when switching back from Full View
         try {
             if (sessionStorage.getItem(AUTO_OPEN_KEY) === '1' && !window.location.pathname.startsWith('/plugin/ai')) {
                 sessionStorage.removeItem(AUTO_OPEN_KEY);

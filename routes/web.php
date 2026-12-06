@@ -19,6 +19,18 @@ Route::middleware(['web', 'auth'])->prefix('plugin/ai')->name('ai_plugin.')->gro
     Route::get('/context', [AiChatController::class, 'context'])
         ->name('context');
 
+    // Per-user private conversation history endpoints
+    Route::get('/conversations', [AiChatController::class, 'conversations'])
+        ->name('conversations.index');
+
+    Route::get('/conversations/{conversationId}', [AiChatController::class, 'showConversation'])
+        ->where('conversationId', 'c_[a-f0-9]{8,32}')
+        ->name('conversations.show');
+
+    Route::delete('/conversations/{conversationId}', [AiChatController::class, 'deleteConversation'])
+        ->where('conversationId', 'c_[a-f0-9]{8,32}')
+        ->name('conversations.delete');
+
     // Admin Settings UI
     Route::get('/settings', [AiSettingsController::class, 'show'])
         ->name('settings');

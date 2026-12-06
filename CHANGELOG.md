@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.5
+
+- Add private per-user **Chat History** (`ChatHistoryStore`) persisted server-side per LibreNMS `user_id` (`storage/app/librenms-ai/users/user_{id}.json`), strictly isolated so conversations are never shared between users.
+- Add **My Chat History** panel in `/plugin/ai` sidebar and a **History** switcher in the slide-over drawer to browse, resume, or delete past conversations.
+- Update **New Chat** to start a fresh thread without deleting previous conversations.
+
 ## 0.1.4
 
 - Replace the text-only MCP loading message with a cleaner animated 3-dot `Thinking…` indicator in both the slide-over drawer and full-page workspace.

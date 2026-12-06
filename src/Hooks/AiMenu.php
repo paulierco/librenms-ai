@@ -20,12 +20,18 @@ final class AiMenu extends \App\Plugins\Hooks\MenuEntryHook
     public function data(): array
     {
         $cfg = SettingsStore::all();
+        $user = auth()->user();
+        $userId = 0;
+        if ($user !== null) {
+            $userId = isset($user->user_id) ? (int) $user->user_id : (int) ($user->getAuthIdentifier() ?? 0);
+        }
 
         return [
             'navbar_button' => (bool) ($cfg['navbar_button'] ?? true),
             'is_configured' => SettingsStore::isConfigured(),
             'llm_model' => (string) ($cfg['llm_model'] ?? ''),
-            'is_admin' => SettingsStore::isAdminUser(auth()->user()),
+            'is_admin' => SettingsStore::isAdminUser($user),
+            'user_id' => $userId,
         ];
     }
 }

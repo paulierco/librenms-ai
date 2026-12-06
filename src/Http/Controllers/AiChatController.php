@@ -12,6 +12,7 @@ use Illuminate\Routing\Controller;
 use Illuminate\View\View;
 use LibreNMS\Plugins\Ai\AiServiceProvider;
 use LibreNMS\Plugins\Ai\Services\AiAgentService;
+use LibreNMS\Plugins\Ai\Services\ChatHistoryStore;
 use LibreNMS\Plugins\Ai\Services\SettingsStore;
 use Throwable;
 
@@ -23,8 +24,10 @@ final class AiChatController extends Controller
 
         $cfg = SettingsStore::all();
         $user = $request->user();
-        $isAdmin = $this->isAdmin($user);
+        $userId = $this->resolveUserId($user);
+        $isAdmin = SettingsStore::isAdminUser($user);
         $activeAlerts = $this->getAuthorizedActiveAlerts($user, 25);
+        $conversations = (new ChatHistoryStore())->listForUser($userId);
 
         return view('ai_plugin::chat.index', [
             'isConfigured' => SettingsStore::isConfigured(),
@@ -32,7 +35,9 @@ final class AiChatController extends Controller
             'llmProvider' => (string) ($cfg['llm_provider'] ?? SettingsStore::PROVIDER_OPENAI_COMPAT),
             'llmModel' => (string) ($cfg['llm_model'] ?? ''),
             'isAdmin' => $isAdmin,
+            'userId' => $userId,
             'activeAlerts' => $activeAlerts,
+            'conversations' => $conversations,
             'initialPrompt' => trim((string) $request->query('q', '')),
             'initialDeviceId' => $request->query('device_id') ? (int) $request->query('device_id') : null,
             'initialAlertId' => $request->query('alert_id') ? (int) $request->query('alert_id') : null,
@@ -54,6 +59,45 @@ final class AiChatController extends Controller
         ]);
     }
 
+    public function conversations(Request $request): JsonResponse
+    {
+        abort_unless(AiServiceProvider::isEnabled(), 404);
+
+        $userId = $this->resolveUserId($request->user());
+        $store = new ChatHistoryStore();
+
+        return response()->json([
+            'ok' => true,
+            'conversations' => $store->listForUser($userId),
+        ]);
+    }
+
+    public function showConversation(Request $request, string $conversationId): JsonResponse
+    {
+        abort_unless(AiServiceProvider::isEnabled(), 404);
+
+        $userId = $this->resolveUserId($request->user());
+        $conv = (new ChatHistoryStore())->getForUser($userId, $conversationId);
+        if ($conv === null) {
+            return response()->json(['ok' => false, 'error' => 'Conversation not found.'], 404);
+        }
+
+        return response()->json([
+            'ok' => true,
+            'conversation' => $conv,
+        ]);
+    }
+
+    public function deleteConversation(Request $request, string $conversationId): JsonResponse
+    {
+        abort_unless(AiServiceProvider::isEnabled(), 404);
+
+        $userId = $this->resolveUserId($request->user());
+        $deleted = (new ChatHistoryStore())->deleteForUser($userId, $conversationId);
+
+        return response()->json(['ok' => $deleted]);
+    }
+
     public function chat(Request $request): JsonResponse
     {
         abort_unless(AiServiceProvider::isEnabled(), 404);
@@ -67,6 +111,7 @@ final class AiChatController extends Controller
 
         $validated = $request->validate([
             'message' => ['required', 'string', 'min:1', 'max:6000'],
+            'conversation_id' => ['nullable', 'string', 'regex:/^c_[a-f0-9]{8,32}$/'],
             'history' => ['nullable', 'array', 'max:20'],
             'history.*.role' => ['required_with:history', 'string', 'in:user,assistant'],
             'history.*.content' => ['required_with:history', 'string', 'max:12000'],
@@ -76,6 +121,31 @@ final class AiChatController extends Controller
             'context.port_id' => ['nullable', 'integer', 'min:1'],
             'context.page_path' => ['nullable', 'string', 'max:300'],
         ]);
+
+        $userId = $this->resolveUserId($request->user());
+        $store = new ChatHistoryStore();
+        $conversationId = isset($validated['conversation_id']) ? (string) $validated['conversation_id'] : null;
+
+        // Prefer server-side per-user history when continuing an existing conversation
+        $history = [];
+        if ($conversationId !== null && $userId > 0) {
+            $existing = $store->getForUser($userId, $conversationId);
+            if ($existing !== null && is_array($existing['messages'] ?? null)) {
+                foreach (array_slice($existing['messages'], -10) as $m) {
+                    if (is_array($m) && ! empty($m['content'])) {
+                        $history[] = [
+                            'role' => ($m['role'] ?? '') === 'assistant' ? 'assistant' : 'user',
+                            'content' => (string) $m['content'],
+                        ];
+                    }
+                }
+            } else {
+                // Unknown or another user's ID -> force creation of a fresh private conversation
+                $conversationId = null;
+            }
+        } elseif (is_array($validated['history'] ?? null)) {
+            $history = $validated['history'];
+        }
 
         $pageContext = is_array($validated['context'] ?? null) ? $validated['context'] : [];
         if (! empty($pageContext['device_id']) && class_exists(Device::class)) {
@@ -93,12 +163,30 @@ final class AiChatController extends Controller
             $agent = AiAgentService::fromSettings();
             $result = $agent->ask(
                 question: (string) $validated['message'],
-                history: is_array($validated['history'] ?? null) ? $validated['history'] : [],
+                history: $history,
                 pageContext: $pageContext,
             );
 
+            $totalTokens = (int) ($result['usage']['prompt_tokens'] ?? 0) + (int) ($result['usage']['completion_tokens'] ?? 0);
+            $meta = $totalTokens > 0 ? $totalTokens.' tokens' : '';
+
+            $savedConv = null;
+            if ($userId > 0) {
+                $savedConv = $store->appendExchange(
+                    userId: $userId,
+                    conversationId: $conversationId,
+                    userMessage: (string) $validated['message'],
+                    assistantReply: $result['reply'],
+                    toolsUsed: $result['tools_used'],
+                    images: $result['images'],
+                    meta: $meta,
+                );
+            }
+
             return response()->json([
                 'ok' => true,
+                'conversation_id' => $savedConv['id'] ?? $conversationId,
+                'conversation_title' => $savedConv['title'] ?? '',
                 'reply' => $result['reply'],
                 'tools_used' => $result['tools_used'],
                 'images' => $result['images'],
@@ -156,8 +244,18 @@ final class AiChatController extends Controller
         }
     }
 
-    private function isAdmin(mixed $user): bool
+    private function resolveUserId(mixed $user): int
     {
-        return SettingsStore::isAdminUser($user);
+        if ($user === null) {
+            return 0;
+        }
+        if (isset($user->user_id) && is_numeric($user->user_id)) {
+            return (int) $user->user_id;
+        }
+        if (method_exists($user, 'getAuthIdentifier')) {
+            return (int) $user->getAuthIdentifier();
+        }
+
+        return (int) ($user->id ?? 0);
     }
 }

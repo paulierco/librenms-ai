@@ -13,7 +13,7 @@
                     </svg>
                 </span>
                 <span>LibreNMS AI</span>
-                <span class="label label-info" style="font-size:11px;">Read-Only MCP</span>
+                <span class="label label-info" style="font-size:11px;">Read-Only</span>
                 @if($llmModel !== '')
                     <span class="label label-default" style="font-size:11px;">{{ $llmModel }}</span>
                 @endif
@@ -23,8 +23,8 @@
             <button type="button" id="ai-minimize-btn" class="btn btn-default btn-sm" title="Switch back to slide-over drawer">
                 <i class="fa fa-compress"></i> Drawer ↙
             </button>
-            <button type="button" id="ai-clear-btn" class="btn btn-default btn-sm">
-                <i class="fa fa-refresh"></i> New Chat
+            <button type="button" id="ai-new-btn" class="btn btn-default btn-sm">
+                <i class="fa fa-plus"></i> New Chat
             </button>
             @if($isAdmin)
                 <a href="{{ route('ai_plugin.settings') }}" class="btn btn-primary btn-sm">
@@ -46,13 +46,25 @@
     @endif
 
     <div class="row">
-        {{-- Left Sidebar: Active Alerts & Quick Prompts --}}
+        {{-- Left Sidebar: Private Chat History, Active Alerts & Quick Prompts --}}
         <div class="col-md-4 col-lg-3">
+            <div class="panel panel-default">
+                <div class="panel-heading" style="display:flex;justify-content:space-between;align-items:center;">
+                    <strong><i class="fa fa-history"></i> My Chat History</strong>
+                    <span class="label label-default" style="font-size:10px;" title="Visible only to your LibreNMS account">Private</span>
+                </div>
+                <div id="ai-history-list" class="panel-body" style="padding: 6px; max-height: 220px; overflow-y: auto; font-size: 12px;">
+                    @if(count($conversations) === 0)
+                        <p class="text-muted" style="margin: 6px;">No saved chats yet.</p>
+                    @endif
+                </div>
+            </div>
+
             <div class="panel panel-default">
                 <div class="panel-heading">
                     <strong><i class="fa fa-exclamation-triangle text-danger"></i> Active Alerts ({{ count($activeAlerts) }})</strong>
                 </div>
-                <div class="panel-body" style="padding: 8px; max-height: 360px; overflow-y: auto;">
+                <div class="panel-body" style="padding: 8px; max-height: 240px; overflow-y: auto;">
                     @if(count($activeAlerts) === 0)
                         <p class="text-muted" style="margin: 8px; font-size: 12px;">No active alerts found for your devices.</p>
                     @else
@@ -104,7 +116,7 @@
 
         {{-- Main Chat Workspace --}}
         <div class="col-md-8 col-lg-9">
-            <div class="panel panel-default" style="display:flex; flex-direction:column; height: 74vh; min-height: 500px;">
+            <div class="panel panel-default" style="display:flex; flex-direction:column; height: 76vh; min-height: 520px;">
                 <div id="ai-chat-messages" class="panel-body" style="flex:1; overflow-y:auto; display:flex; flex-direction:column; gap:12px;"></div>
                 <div class="panel-footer">
                     <form id="ai-chat-form" style="display:flex; gap:8px;">
@@ -152,26 +164,31 @@
 <script>
 (function () {
     const CHAT_URL = @json(route('ai_plugin.chat'));
+    const CONVS_URL = @json(route('ai_plugin.conversations.index'));
     const HOME_URL = @json(url('/'));
+    const USER_ID = @json((int) ($userId ?? 0));
     const CSRF = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || @json(csrf_token());
+    const INITIAL_CONVS = @json($conversations ?? []);
     const INITIAL_CONTEXT = {
         device_id: @json($initialDeviceId),
         alert_id: @json($initialAlertId),
         page_path: '/plugin/ai'
     };
 
-    const STORAGE_KEY = 'lnms_ai_chat_history_v1';
-    const RETURN_URL_KEY = 'lnms_ai_return_url';
-    const AUTO_OPEN_KEY = 'lnms_ai_auto_open_drawer';
+    const ACTIVE_CONV_KEY = 'lnms_ai_active_conv_u' + USER_ID;
+    const RETURN_URL_KEY = 'lnms_ai_return_url_u' + USER_ID;
+    const AUTO_OPEN_KEY = 'lnms_ai_auto_open_u' + USER_ID;
 
     const msgsEl = document.getElementById('ai-chat-messages');
+    const historyListEl = document.getElementById('ai-history-list');
     const formEl = document.getElementById('ai-chat-form');
     const inputEl = document.getElementById('ai-chat-input');
     const submitEl = document.getElementById('ai-chat-submit');
-    const clearBtn = document.getElementById('ai-clear-btn');
+    const newBtn = document.getElementById('ai-new-btn');
     const minimizeBtn = document.getElementById('ai-minimize-btn');
 
-    let storedMessages = [];
+    let activeConvId = null;
+    try { activeConvId = localStorage.getItem(ACTIVE_CONV_KEY) || null; } catch (e) {}
     let busy = false;
 
     function esc(s) {
@@ -196,29 +213,12 @@
         return html;
     }
 
-    function loadStored() {
+    function setActiveConv(id) {
+        activeConvId = id || null;
         try {
-            const raw = localStorage.getItem(STORAGE_KEY);
-            if (!raw) return [];
-            const parsed = JSON.parse(raw);
-            return Array.isArray(parsed) ? parsed : [];
-        } catch (e) {
-            return [];
-        }
-    }
-
-    function saveStored(list) {
-        const trimmed = list.slice(-40);
-        try {
-            localStorage.setItem(STORAGE_KEY, JSON.stringify(trimmed));
-        } catch (e) {
-            try {
-                const stripped = trimmed.map(function (m) {
-                    return { role: m.role, content: m.content, tools: m.tools || [], meta: m.meta || '' };
-                });
-                localStorage.setItem(STORAGE_KEY, JSON.stringify(stripped));
-            } catch (e2) {}
-        }
+            if (activeConvId) localStorage.setItem(ACTIVE_CONV_KEY, activeConvId);
+            else localStorage.removeItem(ACTIVE_CONV_KEY);
+        } catch (e) {}
     }
 
     function appendBubble(role, html, tools, images, metaText) {
@@ -270,24 +270,99 @@
         return wrap;
     }
 
-    function hydrate() {
-        storedMessages = loadStored();
-        msgsEl.innerHTML = '';
-        if (storedMessages.length === 0) {
-            msgsEl.innerHTML =
-                '<div class="well well-sm" style="margin: 0; max-width: 90%;">' +
-                '<strong>LibreNMS AI</strong>' +
-                '<p style="margin: 6px 0 0;">Ask me to troubleshoot alerts, correlate syslogs/eventlogs, inspect interfaces/BGP/OSPF, or search &amp; review <strong>Oxidized</strong> switch/router configurations. All operations run strictly read-only via <code>librenms-mcp</code>.</p>' +
-                '</div>';
+    function renderWelcome() {
+        msgsEl.innerHTML =
+            '<div class="well well-sm" style="margin: 0; max-width: 90%;">' +
+            '<strong>LibreNMS AI</strong>' +
+            '<p style="margin: 6px 0 0;">Ask me to troubleshoot alerts, correlate syslogs/eventlogs, inspect interfaces/BGP/OSPF, or search &amp; review <strong>Oxidized</strong> switch/router configurations. Your chat history is private to your account.</p>' +
+            '</div>';
+    }
+
+    function renderHistoryList(convs) {
+        if (!convs || convs.length === 0) {
+            historyListEl.innerHTML = '<p class="text-muted" style="margin: 6px;">No saved chats yet.</p>';
             return;
         }
-        storedMessages.forEach(function (m) {
-            if (m.role === 'user') {
-                appendBubble('user', esc(m.content));
-            } else {
-                appendBubble('assistant', renderMd(m.content), m.tools || [], m.images || [], m.meta || '');
-            }
+        historyListEl.innerHTML = '';
+        convs.forEach(function (c) {
+            const row = document.createElement('div');
+            const isActive = c.id === activeConvId;
+            row.style.cssText = 'display:flex;align-items:center;justify-content:space-between;gap:6px;padding:6px 8px;border-radius:5px;cursor:pointer;margin-bottom:2px;' +
+                (isActive ? 'background:rgba(79,70,229,0.15);font-weight:600;' : '');
+
+            const title = document.createElement('div');
+            title.style.cssText = 'flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;';
+            title.title = c.title || 'Untitled chat';
+            title.textContent = c.title || 'Untitled chat';
+            title.addEventListener('click', function () {
+                loadConversation(c.id);
+            });
+
+            const del = document.createElement('button');
+            del.type = 'button';
+            del.innerHTML = '&times;';
+            del.title = 'Delete chat';
+            del.style.cssText = 'background:none;border:none;color:inherit;opacity:0.6;cursor:pointer;font-size:15px;padding:0 4px;';
+            del.addEventListener('click', async function (e) {
+                e.stopPropagation();
+                await fetch(CONVS_URL + '/' + encodeURIComponent(c.id), {
+                    method: 'DELETE',
+                    headers: { 'Accept': 'application/json', 'X-CSRF-TOKEN': CSRF }
+                });
+                if (activeConvId === c.id) {
+                    setActiveConv(null);
+                    renderWelcome();
+                }
+                refreshHistory();
+            });
+
+            row.appendChild(title);
+            row.appendChild(del);
+            historyListEl.appendChild(row);
         });
+    }
+
+    async function refreshHistory() {
+        try {
+            const res = await fetch(CONVS_URL, { headers: { 'Accept': 'application/json' } });
+            const data = await res.json();
+            renderHistoryList((data && data.conversations) ? data.conversations : []);
+        } catch (e) {}
+    }
+
+    async function loadConversation(convId) {
+        if (!convId) {
+            setActiveConv(null);
+            renderWelcome();
+            refreshHistory();
+            return;
+        }
+        try {
+            const res = await fetch(CONVS_URL + '/' + encodeURIComponent(convId), {
+                headers: { 'Accept': 'application/json' }
+            });
+            if (!res.ok) {
+                setActiveConv(null);
+                renderWelcome();
+                refreshHistory();
+                return;
+            }
+            const data = await res.json();
+            const msgs = (data.conversation && data.conversation.messages) ? data.conversation.messages : [];
+            setActiveConv(convId);
+            msgsEl.innerHTML = '';
+            if (msgs.length === 0) {
+                renderWelcome();
+            } else {
+                msgs.forEach(function (m) {
+                    if (m.role === 'user') appendBubble('user', esc(m.content));
+                    else appendBubble('assistant', renderMd(m.content), m.tools || [], m.images || [], m.meta || '');
+                });
+            }
+            refreshHistory();
+        } catch (e) {
+            renderWelcome();
+        }
     }
 
     async function send(text, extraCtx) {
@@ -296,14 +371,7 @@
         submitEl.disabled = true;
         inputEl.value = '';
 
-        const historyPayload = storedMessages.slice(-10).map(function (m) {
-            return { role: m.role, content: m.content };
-        });
-
         appendBubble('user', esc(text));
-        storedMessages.push({ role: 'user', content: text });
-        saveStored(storedMessages);
-
         const loading = appendBubble('assistant', '<span class="lnms-ai-dots"><span></span><span></span><span></span></span><span style="opacity:0.8;">Thinking…</span>');
         const ctx = Object.assign({}, INITIAL_CONTEXT, extraCtx || {});
 
@@ -317,7 +385,7 @@
                 },
                 body: JSON.stringify({
                     message: text,
-                    history: historyPayload,
+                    conversation_id: activeConvId,
                     context: ctx
                 })
             });
@@ -327,18 +395,14 @@
             if (!res.ok || !data.ok) {
                 appendBubble('assistant', '<span class="text-danger"><strong>Error:</strong> ' + esc(data.error || 'Request failed') + '</span>');
             } else {
+                if (data.conversation_id) {
+                    setActiveConv(data.conversation_id);
+                }
                 const tokens = (data.usage && (data.usage.prompt_tokens || data.usage.completion_tokens))
                     ? ((data.usage.prompt_tokens || 0) + (data.usage.completion_tokens || 0)) + ' tokens'
                     : '';
-                storedMessages.push({
-                    role: 'assistant',
-                    content: data.reply,
-                    tools: data.tools_used || [],
-                    images: data.images || [],
-                    meta: tokens
-                });
-                saveStored(storedMessages);
                 appendBubble('assistant', renderMd(data.reply), data.tools_used || [], data.images || [], tokens);
+                refreshHistory();
             }
         } catch (err) {
             loading.remove();
@@ -355,10 +419,11 @@
         send(inputEl.value);
     });
 
-    clearBtn.addEventListener('click', function () {
-        storedMessages = [];
-        try { localStorage.removeItem(STORAGE_KEY); } catch (e) {}
-        hydrate();
+    newBtn.addEventListener('click', function () {
+        setActiveConv(null);
+        renderWelcome();
+        refreshHistory();
+        inputEl.focus();
     });
 
     minimizeBtn.addEventListener('click', function () {
@@ -391,7 +456,12 @@
         });
     });
 
-    hydrate();
+    renderHistoryList(INITIAL_CONVS);
+    if (activeConvId) {
+        loadConversation(activeConvId);
+    } else {
+        renderWelcome();
+    }
 })();
 </script>
 @endsection
