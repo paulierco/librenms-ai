@@ -429,7 +429,7 @@
                 <button type="button" id="btn-add-runbook" class="btn btn-default btn-xs"><i class="fa fa-plus"></i> Add Runbook</button>
             </div>
             <div class="panel-body">
-                <p class="help-block" style="margin-top:0;">Built-in commands: <code>/health</code>, <code>/morning</code>, <code>/handover</code>, <code>/correlate</code>, <code>/audit</code>, <code>/trace</code>, <code>/upgrade-check</code>, <code>/migrate</code>, <code>/topology</code>, <code>/rule</code>. Add your own custom <code>/commands</code> below.</p>
+                <p class="help-block" style="margin-top:0;">Built-in commands: <code>/digest</code>, <code>/health</code>, <code>/morning</code>, <code>/handover</code>, <code>/correlate</code>, <code>/audit</code>, <code>/trace</code>, <code>/upgrade-check</code>, <code>/migrate</code>, <code>/topology</code>, <code>/rule</code>. Add your own custom <code>/commands</code> below.</p>
                 <div id="runbooks-container" style="display:flex;flex-direction:column;gap:8px;"></div>
                 <input type="hidden" name="custom_runbooks_json" id="custom_runbooks_json" value="[]">
             </div>
@@ -477,12 +477,16 @@
                         </div>
                     </div>
                 </div>
-                <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+                <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
                     <button type="button" id="btn-test-digest" class="btn btn-default btn-xs">
                         <i class="fa fa-paper-plane"></i> Send Test Webhook
                     </button>
+                    <button type="button" id="btn-run-digest-now" class="btn btn-primary btn-xs">
+                        <i class="fa fa-bolt"></i> Run &amp; Send 24h Digest Now
+                    </button>
                     <span id="digest-test-result" style="font-size:12px;"></span>
                 </div>
+                <pre id="digest-run-preview" style="display:none;margin-top:10px;max-height:260px;overflow-y:auto;font-size:11px;white-space:pre-wrap;"></pre>
                 <p class="help-block" style="margin-bottom:0;margin-top:8px;font-size:11px;">
                     Example daily 07:30 cron (as <code>librenms</code> user):
                     <code>30 7 * * * cd /opt/librenms &amp;&amp; php artisan ai:digest</code>
@@ -1102,6 +1106,39 @@
                 }
             } catch (e) {
                 out.innerHTML = '<span class="text-danger"><strong>Error:</strong> ' + escAttr(e.message) + '</span>';
+            }
+        });
+    }
+
+    const runDigestBtn = document.getElementById('btn-run-digest-now');
+    if (runDigestBtn) {
+        runDigestBtn.addEventListener('click', async function () {
+            const out = document.getElementById('digest-test-result');
+            const prev = document.getElementById('digest-run-preview');
+            runDigestBtn.disabled = true;
+            out.innerHTML = '<i class="fa fa-spinner fa-spin"></i> Generating 24h NOC Digest (may take 15-45s)...';
+            if (prev) prev.style.display = 'none';
+            try {
+                const { ok, data } = await postJson(@json(route('ai_plugin.settings.digest.run')), {
+                    hours: 24,
+                    digest_webhook_url: document.getElementById('digest_webhook_url').value,
+                    digest_webhook_channel: document.getElementById('digest_webhook_channel').value,
+                    digest_telegram_chat_id: document.getElementById('digest_telegram_chat_id').value
+                });
+                if (ok && data.ok) {
+                    const deliveryMsg = data.delivered ? ' & delivered to webhook (HTTP ' + (data.http_code || 200) + ')' : ' (preview only — no webhook URL set)';
+                    out.innerHTML = '<span class="text-success"><strong>Digest complete</strong> (' + (data.tools_count || 0) + ' tools)' + deliveryMsg + '.</span>';
+                    if (prev && data.markdown) {
+                        prev.textContent = data.markdown;
+                        prev.style.display = 'block';
+                    }
+                } else {
+                    out.innerHTML = '<span class="text-danger"><strong>Failed:</strong> ' + escAttr(data.error || 'Unknown error') + '</span>';
+                }
+            } catch (e) {
+                out.innerHTML = '<span class="text-danger"><strong>Error:</strong> ' + escAttr(e.message) + '</span>';
+            } finally {
+                runDigestBtn.disabled = false;
             }
         });
     }

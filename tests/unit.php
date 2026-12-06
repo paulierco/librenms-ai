@@ -323,6 +323,7 @@ assert(($tgP['chat_id'] ?? '') === '-10012345' && str_contains($tgP['text'], 'Al
 $genP = DigestService::buildWebhookPayload('generic', 'NOC Digest', 'All green');
 assert(($genP['source'] ?? '') === 'librenms-ai' && ($genP['markdown'] ?? '') === 'All green');
 $rbCmds = array_column(SettingsStore::allRunbooks(), 'command');
+assert(in_array('/digest', $rbCmds, true));
 assert(in_array('/upgrade-check', $rbCmds, true));
 assert(in_array('/migrate', $rbCmds, true));
 assert(in_array('/topology', $rbCmds, true));

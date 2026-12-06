@@ -15,6 +15,7 @@ use LibreNMS\Plugins\Ai\AiServiceProvider;
 use LibreNMS\Plugins\Ai\Services\AiAgentService;
 use LibreNMS\Plugins\Ai\Services\AttachmentStore;
 use LibreNMS\Plugins\Ai\Services\ChatHistoryStore;
+use LibreNMS\Plugins\Ai\Services\DigestService;
 use LibreNMS\Plugins\Ai\Services\KnowledgeStore;
 use LibreNMS\Plugins\Ai\Services\McpClient;
 use LibreNMS\Plugins\Ai\Services\SettingsStore;
@@ -75,11 +76,42 @@ final class AiChatController extends Controller
                 'history' => (bool) ($cfg['enable_history'] ?? true),
                 'report_header_title' => (string) ($cfg['report_header_title'] ?? 'LibreNMS AI — Investigation Report'),
                 'report_include_tools' => (bool) ($cfg['report_include_tools'] ?? true),
+                'has_digest_webhook' => trim((string) ($cfg['digest_webhook_url'] ?? '')) !== '',
             ],
             'initialPrompt' => trim((string) $request->query('q', '')),
             'initialDeviceId' => $request->query('device_id') ? (int) $request->query('device_id') : null,
             'initialAlertId' => $request->query('alert_id') ? (int) $request->query('alert_id') : null,
         ]);
+    }
+
+    public function sendToWebhook(Request $request): JsonResponse
+    {
+        abort_unless(AiServiceProvider::isEnabled(), 404);
+        abort_unless(SettingsStore::canUserUseAi($request->user()), 403);
+
+        $cfg = SettingsStore::all(true);
+        $url = trim((string) ($cfg['digest_webhook_url'] ?? ''));
+        if ($url === '') {
+            return response()->json(['ok' => false, 'error' => 'No digest webhook URL is configured in AI Settings.'], 422);
+        }
+
+        $markdown = trim((string) $request->input('markdown', ''));
+        if ($markdown === '') {
+            return response()->json(['ok' => false, 'error' => 'Nothing to send.'], 422);
+        }
+
+        $username = (string) ($request->user()->username ?? 'NOC');
+        $title = trim((string) $request->input('title', '')) ?: ('LibreNMS AI — Shared by '.$username);
+        $channel = (string) ($cfg['digest_webhook_channel'] ?? DigestService::CHANNEL_SLACK);
+        $chatId = (string) ($cfg['digest_telegram_chat_id'] ?? '');
+
+        try {
+            $res = (new DigestService())->sendWebhook($url, $channel, $title, $markdown, true, $chatId);
+
+            return response()->json($res, ! empty($res['ok']) ? 200 : 422);
+        } catch (Throwable $e) {
+            return response()->json(['ok' => false, 'error' => $e->getMessage()], 422);
+        }
     }
 
     public function getPreferences(Request $request): JsonResponse

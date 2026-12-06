@@ -771,6 +771,38 @@
             });
             bar.appendChild(remBtn);
 
+            if (FEATURES.has_digest_webhook) {
+                const whBtn = document.createElement('button');
+                whBtn.type = 'button';
+                whBtn.className = 'btn btn-default btn-xs';
+                whBtn.title = 'Send this answer to your configured Slack / Teams / Telegram webhook';
+                whBtn.innerHTML = '<i class="fa fa-paper-plane-o"></i> Send to Webhook';
+                whBtn.addEventListener('click', async function () {
+                    whBtn.disabled = true;
+                    whBtn.innerHTML = '<i class="fa fa-spinner fa-spin"></i> Sending…';
+                    try {
+                        const res = await fetch(@json(route('ai_plugin.digest.send')), {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-CSRF-TOKEN': CSRF },
+                            body: JSON.stringify({ markdown: rawContent })
+                        });
+                        const d = await res.json();
+                        if (res.ok && d.ok) {
+                            whBtn.innerHTML = '<i class="fa fa-check text-success"></i> Sent!';
+                            setTimeout(function () { whBtn.disabled = false; whBtn.innerHTML = '<i class="fa fa-paper-plane-o"></i> Send to Webhook'; }, 2000);
+                        } else {
+                            whBtn.disabled = false;
+                            whBtn.innerHTML = '<i class="fa fa-exclamation-triangle text-danger"></i> Failed';
+                            setTimeout(function () { whBtn.innerHTML = '<i class="fa fa-paper-plane-o"></i> Send to Webhook'; }, 2500);
+                        }
+                    } catch (e) {
+                        whBtn.disabled = false;
+                        whBtn.innerHTML = '<i class="fa fa-paper-plane-o"></i> Send to Webhook';
+                    }
+                });
+                bar.appendChild(whBtn);
+            }
+
             card.appendChild(bar);
         }
 

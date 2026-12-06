@@ -449,6 +449,11 @@ PROMPT;
                 'prompt' => 'Run a full LibreNMS Self-Health & Performance Audit using self_poller_health, self_mysql_diagnostics, and self_update_and_system. Report: 1) Stale/failing pollers & slowest/overdue devices, 2) MySQL active queries, buffer pool hit ratio & largest/bloated tables, 3) Any daily.sh/git update blockers, disk space, failed jobs, and recent librenms.log errors, plus concrete tuning recommendations.',
             ],
             [
+                'command' => '/digest',
+                'label' => 'Full 24h Executive NOC Digest',
+                'prompt' => 'Generate a concise, high-signal 24h executive NOC Digest using live LibreNMS tools. Structure into: 1) Overall Network Status (Healthy / Degraded / Critical), 2) Active Alerts & Root-Cause Clusters, 3) Outages & Port/Routing Anomalies, 4) Recent Oxidized Config Changes, and 5) Top 3-5 Shift Priorities.',
+            ],
+            [
                 'command' => '/morning',
                 'label' => 'Morning NOC Health Briefing',
                 'prompt' => 'Generate a Morning NOC Briefing: summarize active alerts, overnight device outages, top Graylog error talkers (if Graylog is available), and Oxidized backup issues. Use Markdown tables where helpful.',

@@ -96,6 +96,10 @@ Route::middleware(['web', 'auth'])->prefix('plugin/ai')->name('ai_plugin.')->gro
         ->where('actionId', 'act_[a-f0-9]{16}')
         ->name('actions.cancel');
 
+    // Push any AI answer / digest to the admin-configured webhook
+    Route::post('/digest/send', [AiChatController::class, 'sendToWebhook'])
+        ->name('digest.send');
+
     // Admin Settings UI
     Route::get('/settings', [AiSettingsController::class, 'show'])
         ->name('settings');
@@ -129,7 +133,10 @@ Route::middleware(['web', 'auth'])->prefix('plugin/ai')->name('ai_plugin.')->gro
         ->where('manualId', 'man_[a-f0-9]{14}')
         ->name('settings.manuals.delete');
 
-    // Proactive NOC Digest webhook test (admin-only)
+    // Proactive NOC Digest webhook test & on-demand run (admin-only)
     Route::post('/settings/digest/test', [AiSettingsController::class, 'testDigest'])
         ->name('settings.digest.test');
+
+    Route::post('/settings/digest/run', [AiSettingsController::class, 'runDigestNow'])
+        ->name('settings.digest.run');
 });

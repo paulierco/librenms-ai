@@ -164,6 +164,51 @@ final class AiSettingsController extends Controller
         }
     }
 
+    public function runDigestNow(Request $request): JsonResponse
+    {
+        $this->authorizeAdmin($request);
+
+        $cfg = SettingsStore::all(true);
+        $hours = max(1, min(168, (int) $request->input('hours', 24)));
+        $url = trim((string) $request->input('digest_webhook_url', $cfg['digest_webhook_url'] ?? ''));
+        $channel = trim((string) $request->input('digest_webhook_channel', $cfg['digest_webhook_channel'] ?? DigestService::CHANNEL_SLACK));
+        $chatId = trim((string) $request->input('digest_telegram_chat_id', $cfg['digest_telegram_chat_id'] ?? ''));
+
+        $svc = new DigestService();
+        $res = $svc->generateDigest($hours);
+        if (empty($res['ok'])) {
+            return response()->json(['ok' => false, 'error' => $res['error'] ?? 'Digest generation failed.'], 422);
+        }
+
+        $delivered = false;
+        $httpCode = null;
+        if ($url !== '') {
+            try {
+                $delivery = $svc->sendWebhook($url, $channel, $res['title'], $res['markdown'], true, $chatId);
+                if (empty($delivery['ok'])) {
+                    return response()->json([
+                        'ok' => false,
+                        'error' => $delivery['error'] ?? 'Webhook delivery failed.',
+                        'markdown' => $res['markdown'],
+                    ], 422);
+                }
+                $delivered = true;
+                $httpCode = (int) ($delivery['http_code'] ?? 200);
+            } catch (Throwable $e) {
+                return response()->json(['ok' => false, 'error' => $e->getMessage(), 'markdown' => $res['markdown']], 422);
+            }
+        }
+
+        return response()->json([
+            'ok' => true,
+            'title' => $res['title'],
+            'delivered' => $delivered,
+            'http_code' => $httpCode,
+            'tools_count' => count($res['tools_used'] ?? []),
+            'markdown' => $res['markdown'],
+        ]);
+    }
+
     public function resetUsage(Request $request): RedirectResponse
     {
         $this->authorizeAdmin($request);
