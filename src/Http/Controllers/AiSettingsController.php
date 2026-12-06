@@ -17,6 +17,7 @@ use LibreNMS\Plugins\Ai\Services\ManualLibraryStore;
 use LibreNMS\Plugins\Ai\Services\McpClient;
 use LibreNMS\Plugins\Ai\Services\PluginBridgeManager;
 use LibreNMS\Plugins\Ai\Services\SettingsStore;
+use LibreNMS\Plugins\Ai\Services\SkillLibraryStore;
 use LibreNMS\Plugins\Ai\Services\TokenUsageStore;
 use LibreNMS\Plugins\Ai\Services\WebSearchService;
 use Throwable;
@@ -37,6 +38,7 @@ final class AiSettingsController extends Controller
             'globalLearnedRules' => $kb->listGlobalRules(),
             'globalQueryPatterns' => $kb->listGlobalPatterns(),
             'indexedManuals' => (new ManualLibraryStore())->listManuals(),
+            'skills' => (new SkillLibraryStore())->listAll(),
         ]);
     }
 
@@ -114,6 +116,43 @@ final class AiSettingsController extends Controller
         $ok = (new ManualLibraryStore())->deleteManual($manualId);
 
         return response()->json(['ok' => $ok]);
+    }
+
+    public function saveSkill(Request $request): JsonResponse
+    {
+        $this->authorizeAdmin($request);
+
+        $validated = $request->validate([
+            'id' => ['nullable', 'string', 'max:64'],
+            'name' => ['required', 'string', 'min:2', 'max:100'],
+            'description' => ['nullable', 'string', 'max:240'],
+            'triggers' => ['nullable', 'string', 'max:500'],
+            'instructions' => ['required', 'string', 'min:10', 'max:6000'],
+            'enabled' => ['nullable', 'boolean'],
+        ]);
+
+        $saved = (new SkillLibraryStore())->saveCustom($validated);
+
+        return response()->json(['ok' => true, 'skill' => $saved]);
+    }
+
+    public function toggleSkill(Request $request, string $skillId): JsonResponse
+    {
+        $this->authorizeAdmin($request);
+
+        $enabled = $request->boolean('enabled', true);
+        $ok = (new SkillLibraryStore())->toggle($skillId, $enabled);
+
+        return response()->json(['ok' => $ok, 'id' => $skillId, 'enabled' => $enabled], $ok ? 200 : 404);
+    }
+
+    public function deleteSkill(Request $request, string $skillId): JsonResponse
+    {
+        $this->authorizeAdmin($request);
+
+        $ok = (new SkillLibraryStore())->delete($skillId);
+
+        return response()->json(['ok' => $ok], $ok ? 200 : 404);
     }
 
     public function searchManuals(Request $request): JsonResponse
@@ -346,6 +385,7 @@ final class AiSettingsController extends Controller
             'enable_export' => $request->boolean('enable_export'),
             'enable_slash_runbooks' => $request->boolean('enable_slash_runbooks'),
             'enable_history' => $request->boolean('enable_history'),
+            'enable_memories' => $request->boolean('enable_memories'),
             'history_max_conversations' => $validated['history_max_conversations'] ?? 30,
             'history_retention_days' => $validated['history_retention_days'] ?? 0,
             'allowed_access' => $validated['allowed_access'] ?? 'all',

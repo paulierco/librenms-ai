@@ -47,8 +47,8 @@
                     <span class="badge">{{ $autonomousFeedCount }}</span>
                 @endif
             </button>
-            <button type="button" id="ai-kb-btn" class="btn btn-default btn-sm" data-toggle="modal" data-target="#ai-kb-modal" title="View, add, or remove Remembered Rules &amp; Saved Patterns">
-                <i class="fa fa-lightbulb-o"></i> Knowledge
+            <button type="button" id="ai-kb-btn" class="btn btn-default btn-sm" data-toggle="modal" data-target="#ai-kb-modal" title="View, search, add, or remove AI Memories &amp; Saved Patterns">
+                <i class="fa fa-lightbulb-o"></i> Memories
             </button>
             <button type="button" id="ai-prefs-btn" class="btn btn-default btn-sm" data-toggle="modal" data-target="#ai-prefs-modal" title="My Personal AI Preferences">
                 <i class="fa fa-sliders"></i> My Prefs
@@ -245,6 +245,12 @@
                         <option value="hidden" @selected(($userPrefs['tools_display'] ?? 'collapsed') === 'hidden')>Hidden</option>
                     </select>
                 </div>
+                <div class="checkbox" style="margin-bottom:12px;">
+                    <label>
+                        <input type="checkbox" id="pref-memories" @checked($userPrefs['enable_memories'] ?? true)>
+                        <strong>Enable AI Memories</strong> (allow LibreNMS AI to recall &amp; auto-save memories when you say "Remember that…")
+                    </label>
+                </div>
                 <div class="form-group">
                     <label for="pref-rules">My Personal Filtering Notes &amp; Hints</label>
                     <textarea class="form-control" id="pref-rules" rows="4" placeholder="Examples:&#10;- I manage the Berlin &amp; London sites.&#10;- Always show VLAN and Oxidized status when I ask about switches.">{{ $userPrefs['personal_rules'] ?? '' }}</textarea>
@@ -266,27 +272,30 @@
         <div class="modal-content">
             <div class="modal-header">
                 <button type="button" class="close" data-dismiss="modal" aria-label="Close"><span aria-hidden="true">&times;</span></button>
-                <h4 class="modal-title" id="aiKbTitle"><i class="fa fa-lightbulb-o"></i> Remembered Rules &amp; Saved Query Patterns</h4>
+                <h4 class="modal-title" id="aiKbTitle"><i class="fa fa-lightbulb-o"></i> AI Memories &amp; Saved Query Patterns</h4>
             </div>
             <div class="modal-body">
-                <div style="display:flex;gap:6px;margin-bottom:14px;flex-wrap:wrap;">
-                    <input type="text" id="kb-new-rule-text" class="form-control input-sm" style="flex:1;min-width:240px;" placeholder="Add a new rule or fact (e.g. Berlin switches log to Graylog only)...">
+                <div style="display:flex;gap:6px;margin-bottom:10px;flex-wrap:wrap;">
+                    <input type="text" id="kb-new-rule-text" class="form-control input-sm" style="flex:1;min-width:240px;" placeholder="Add a memory (or tell AI in chat: 'Remember that port 1/1/7 on switch0-7 is a telemetry sink')...">
                     <select id="kb-new-rule-scope" class="form-control input-sm" style="width:auto;">
                         <option value="personal">Personal (only me)</option>
                         @if($isAdmin)
-                            <option value="global">Global (all users)</option>
+                            <option value="global">Global Team (all users)</option>
                         @endif
                     </select>
-                    <button type="button" id="kb-add-rule-btn" class="btn btn-primary btn-sm"><i class="fa fa-plus"></i> Add Rule</button>
+                    <button type="button" id="kb-add-rule-btn" class="btn btn-primary btn-sm"><i class="fa fa-plus"></i> Add Memory</button>
+                </div>
+                <div style="margin-bottom:12px;">
+                    <input type="search" id="kb-search-input" class="form-control input-sm" placeholder="Filter memories by keyword, hostname, or source (ai_auto / manual)...">
                 </div>
 
                 <div class="row">
                     <div class="col-md-6">
-                        <h5 style="font-weight:700;margin-top:0;">My Personal Rules</h5>
+                        <h5 style="font-weight:700;margin-top:0;">My Personal Memories</h5>
                         <div id="kb-personal-rules" style="max-height:220px;overflow-y:auto;font-size:12px;"></div>
                     </div>
                     <div class="col-md-6">
-                        <h5 style="font-weight:700;margin-top:0;">Global Rules (All Users)</h5>
+                        <h5 style="font-weight:700;margin-top:0;">Global Team Memories</h5>
                         <div id="kb-global-rules" style="max-height:220px;overflow-y:auto;font-size:12px;"></div>
                     </div>
                 </div>
@@ -1458,7 +1467,8 @@
                         default_model_profile: document.getElementById('pref-model').value,
                         response_style: document.getElementById('pref-style').value,
                         tools_display: document.getElementById('pref-tools').value,
-                        personal_rules: document.getElementById('pref-rules').value
+                        personal_rules: document.getElementById('pref-rules').value,
+                        enable_memories: document.getElementById('pref-memories') ? document.getElementById('pref-memories').checked : true
                     })
                 });
                 const data = await res.json();
@@ -1508,6 +1518,58 @@
         });
     }
 
+    let kbCachedData = null;
+    function renderKbMemories() {
+        const pRulesEl = document.getElementById('kb-personal-rules');
+        const gRulesEl = document.getElementById('kb-global-rules');
+        if (!pRulesEl || !kbCachedData) return;
+        const filterEl = document.getElementById('kb-search-input');
+        const q = filterEl ? (filterEl.value || '').trim().toLowerCase() : '';
+        const renderRuleList = function (el, list, scope, canDelete) {
+            const filtered = (list || []).filter(function (r) {
+                if (!q) return true;
+                const src = String(r.source || 'manual').toLowerCase();
+                return String(r.text || '').toLowerCase().includes(q) || src.includes(q);
+            });
+            if (!filtered.length) {
+                el.innerHTML = '<p class="text-muted" style="margin:4px 0;">' + (q ? 'No matching memories.' : 'None yet.') + '</p>';
+                return;
+            }
+            el.innerHTML = '';
+            filtered.forEach(function (r) {
+                const row = document.createElement('div');
+                row.style.cssText = 'display:flex;justify-content:space-between;align-items:flex-start;gap:6px;padding:6px 8px;border:1px solid rgba(128,128,128,0.22);border-radius:5px;margin-bottom:5px;';
+                const isAi = String(r.source || '') === 'ai_auto';
+                const badge = isAi
+                    ? '<span class="label label-info" style="font-size:10px;margin-right:4px;">AI-saved</span>'
+                    : '<span class="label label-default" style="font-size:10px;margin-right:4px;">Manual</span>';
+                row.innerHTML = '<div style="flex:1;">' + badge + esc(r.text || '') + '</div>';
+                if (canDelete) {
+                    const del = document.createElement('button');
+                    del.type = 'button';
+                    del.className = 'btn btn-danger btn-xs';
+                    del.innerHTML = '&times;';
+                    del.addEventListener('click', async function () {
+                        const dr = await fetch(KB_RULE_URL + '/' + encodeURIComponent(r.id) + '?scope=' + encodeURIComponent(scope), {
+                            method: 'DELETE',
+                            headers: { 'Accept': 'application/json', 'X-CSRF-TOKEN': CSRF }
+                        });
+                        if (dr.ok) loadKnowledgeModal();
+                    });
+                    row.appendChild(del);
+                }
+                el.appendChild(row);
+            });
+        };
+        renderRuleList(pRulesEl, kbCachedData.personal_rules || [], 'personal', true);
+        renderRuleList(gRulesEl, kbCachedData.global_rules || [], 'global', Boolean(kbCachedData.is_admin));
+    }
+
+    const kbSearchInput = document.getElementById('kb-search-input');
+    if (kbSearchInput) {
+        kbSearchInput.addEventListener('input', renderKbMemories);
+    }
+
     async function loadKnowledgeModal() {
         const pRulesEl = document.getElementById('kb-personal-rules');
         const gRulesEl = document.getElementById('kb-global-rules');
@@ -1519,35 +1581,8 @@
         try {
             const res = await fetch(KB_INDEX_URL, { headers: { 'Accept': 'application/json' } });
             const d = await res.json();
-            const renderRuleList = function (el, list, scope, canDelete) {
-                if (!list || !list.length) {
-                    el.innerHTML = '<p class="text-muted" style="margin:4px 0;">None yet.</p>';
-                    return;
-                }
-                el.innerHTML = '';
-                list.forEach(function (r) {
-                    const row = document.createElement('div');
-                    row.style.cssText = 'display:flex;justify-content:space-between;align-items:flex-start;gap:6px;padding:6px 8px;border:1px solid rgba(128,128,128,0.22);border-radius:5px;margin-bottom:5px;';
-                    row.innerHTML = '<div style="flex:1;">' + esc(r.text || '') + '</div>';
-                    if (canDelete) {
-                        const del = document.createElement('button');
-                        del.type = 'button';
-                        del.className = 'btn btn-danger btn-xs';
-                        del.innerHTML = '&times;';
-                        del.addEventListener('click', async function () {
-                            const dr = await fetch(KB_RULE_URL + '/' + encodeURIComponent(r.id) + '?scope=' + encodeURIComponent(scope), {
-                                method: 'DELETE',
-                                headers: { 'Accept': 'application/json', 'X-CSRF-TOKEN': CSRF }
-                            });
-                            if (dr.ok) loadKnowledgeModal();
-                        });
-                        row.appendChild(del);
-                    }
-                    el.appendChild(row);
-                });
-            };
-            renderRuleList(pRulesEl, d.personal_rules || [], 'personal', true);
-            renderRuleList(gRulesEl, d.global_rules || [], 'global', Boolean(d.is_admin));
+            kbCachedData = d;
+            renderKbMemories();
 
             const allPats = (d.personal_patterns || []).map(function (x) { return Object.assign({ _scope: 'personal', _canDel: true }, x); })
                 .concat((d.global_patterns || []).map(function (x) { return Object.assign({ _scope: 'global', _canDel: Boolean(d.is_admin) }, x); }));

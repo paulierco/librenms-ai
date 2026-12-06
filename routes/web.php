@@ -150,6 +150,18 @@ Route::middleware(['web', 'auth'])->prefix('plugin/ai')->name('ai_plugin.')->gro
 
     Route::post('/settings/digest/run', [AiSettingsController::class, 'runDigestNow'])
         ->name('settings.digest.run');
+
+    // NOC Skills Library Manager (admin-only)
+    Route::post('/settings/skills', [AiSettingsController::class, 'saveSkill'])
+        ->name('settings.skills.save');
+
+    Route::post('/settings/skills/{skillId}/toggle', [AiSettingsController::class, 'toggleSkill'])
+        ->where('skillId', '[a-z0-9_-]{2,64}')
+        ->name('settings.skills.toggle');
+
+    Route::delete('/settings/skills/{skillId}', [AiSettingsController::class, 'deleteSkill'])
+        ->where('skillId', '[a-z0-9_-]{2,64}')
+        ->name('settings.skills.delete');
 });
 
 // Two-Way ChatOps Webhook (Slack / Telegram / Generic — token-authenticated, strictly read-only)

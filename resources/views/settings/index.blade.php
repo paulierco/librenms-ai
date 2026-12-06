@@ -399,6 +399,9 @@
                         <div class="checkbox" style="margin-top: 6px;">
                             <label><input type="checkbox" name="enable_history" value="1" @checked(old('enable_history', $settings['enable_history'] ?? true))> Enable private per-user Chat History</label>
                         </div>
+                        <div class="checkbox" style="margin-top: 6px;">
+                            <label><input type="checkbox" name="enable_memories" value="1" @checked(old('enable_memories', $settings['enable_memories'] ?? true))> Enable Autonomous AI Memories (<code>memory_save</code> / <code>memory_list</code> &amp; recall)</label>
+                        </div>
                     </div>
                     <div class="col-md-5">
                         <div class="form-group">
@@ -622,6 +625,90 @@
                 <p class="help-block" style="margin-top:0;">Built-in commands: <code>/digest</code>, <code>/health</code>, <code>/morning</code>, <code>/handover</code>, <code>/correlate</code>, <code>/audit</code>, <code>/trace</code>, <code>/timeline</code>, <code>/capacity</code>, <code>/postmortem</code>, <code>/alert-audit</code>, <code>/changes</code>, <code>/blast-radius</code>, <code>/security-audit</code>, <code>/maintenance</code>, <code>/playbook</code>, <code>/compliance</code>, <code>/compare</code>, <code>/upgrade-check</code>, <code>/migrate</code>, <code>/topology</code>, <code>/rule</code>. Add your own custom <code>/commands</code> below.</p>
                 <div id="runbooks-container" style="display:flex;flex-direction:column;gap:8px;"></div>
                 <input type="hidden" name="custom_runbooks_json" id="custom_runbooks_json" value="[]">
+            </div>
+        </div>
+
+        {{-- 7. NOC Skills Library (Built-In & Custom SOPs) --}}
+        <div class="panel panel-default">
+            <div class="panel-heading" style="display:flex;justify-content:space-between;align-items:center;">
+                <strong><i class="fa fa-book"></i> 7. NOC Skills Library (Built-In &amp; Custom SOPs)</strong>
+                <span class="label label-info">{{ count($skills ?? []) }} skills</span>
+            </div>
+            <div class="panel-body">
+                <p class="help-block" style="margin-top:0;">
+                    Reusable standard operating procedures automatically injected when a user's question matches their triggers (and callable via <code>skills_list</code> / <code>skill_get</code>). Toggle any skill on/off or add your own custom team skills below.
+                </p>
+                <div id="skills-list-container" style="display:flex;flex-direction:column;gap:8px;margin-bottom:14px;">
+                    @foreach(($skills ?? []) as $sk)
+                        <div class="skill-row" data-skill-id="{{ $sk['id'] }}" style="border:1px solid rgba(128,128,128,0.25);border-radius:6px;padding:8px 10px;display:flex;justify-content:space-between;align-items:flex-start;gap:10px;">
+                            <div style="flex:1;min-width:0;">
+                                <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                                    <label style="margin:0;cursor:pointer;font-weight:700;">
+                                        <input type="checkbox" class="skill-toggle-cb" data-id="{{ $sk['id'] }}" @checked(! empty($sk['enabled']))>
+                                        {{ $sk['name'] }}
+                                    </label>
+                                    <code>{{ $sk['id'] }}</code>
+                                    @if(! empty($sk['built_in']))
+                                        <span class="label label-default" style="font-size:10px;">Built-in</span>
+                                    @else
+                                        <span class="label label-primary" style="font-size:10px;">Custom</span>
+                                    @endif
+                                </div>
+                                <div class="text-muted" style="font-size:12px;margin-top:2px;">{{ $sk['description'] ?? '' }}</div>
+                                @if(! empty($sk['triggers']))
+                                    <div style="font-size:11px;margin-top:3px;opacity:0.85;">Triggers: <code>{{ implode(', ', (array) $sk['triggers']) }}</code></div>
+                                @endif
+                            </div>
+                            <div style="display:flex;gap:4px;flex-shrink:0;">
+                                @if(empty($sk['built_in']))
+                                    <button type="button" class="btn btn-default btn-xs skill-edit-btn"
+                                            data-id="{{ $sk['id'] }}"
+                                            data-name="{{ $sk['name'] }}"
+                                            data-desc="{{ $sk['description'] ?? '' }}"
+                                            data-triggers="{{ implode(', ', (array) ($sk['triggers'] ?? [])) }}"
+                                            data-instructions="{{ $sk['instructions'] ?? '' }}">
+                                        <i class="fa fa-pencil"></i> Edit
+                                    </button>
+                                    <button type="button" class="btn btn-danger btn-xs skill-del-btn" data-id="{{ $sk['id'] }}">&times;</button>
+                                @endif
+                            </div>
+                        </div>
+                    @endforeach
+                </div>
+
+                <div style="border:1px dashed rgba(128,128,128,0.35);border-radius:6px;padding:10px 12px;">
+                    <strong style="font-size:12px;display:block;margin-bottom:8px;"><i class="fa fa-plus-circle"></i> Add / Edit Custom NOC Skill</strong>
+                    <input type="hidden" id="skill-form-id" value="">
+                    <div class="row">
+                        <div class="col-md-4">
+                            <div class="form-group" style="margin-bottom:8px;">
+                                <label style="font-size:11px;">Skill Name</label>
+                                <input type="text" id="skill-form-name" class="form-control input-sm" placeholder="e.g. WAN Circuit Failover SOP">
+                            </div>
+                        </div>
+                        <div class="col-md-4">
+                            <div class="form-group" style="margin-bottom:8px;">
+                                <label style="font-size:11px;">Trigger Keywords <small class="text-muted">(comma-separated)</small></label>
+                                <input type="text" id="skill-form-triggers" class="form-control input-sm" placeholder="wan, isp, dia, failover, bgp">
+                            </div>
+                        </div>
+                        <div class="col-md-4">
+                            <div class="form-group" style="margin-bottom:8px;">
+                                <label style="font-size:11px;">Short Description</label>
+                                <input type="text" id="skill-form-desc" class="form-control input-sm" placeholder="Step-by-step SOP for WAN circuit incidents">
+                            </div>
+                        </div>
+                    </div>
+                    <div class="form-group" style="margin-bottom:8px;">
+                        <label style="font-size:11px;">SOP Instructions (Markdown steps &amp; tool names)</label>
+                        <textarea id="skill-form-instructions" class="form-control input-sm" rows="4" placeholder="1. Check bgp_list and device_ports for the WAN interface...&#10;2. Inspect oxidized_diff and plugin_graylog_device_logs..."></textarea>
+                    </div>
+                    <div style="display:flex;align-items:center;gap:8px;">
+                        <button type="button" id="btn-save-skill" class="btn btn-primary btn-sm"><i class="fa fa-save"></i> Save Custom Skill</button>
+                        <button type="button" id="btn-reset-skill" class="btn btn-default btn-sm">Clear</button>
+                        <span id="skill-form-status" style="font-size:12px;"></span>
+                    </div>
+                </div>
             </div>
         </div>
         </div>
@@ -928,6 +1015,11 @@
                     @foreach($globalLearnedRules as $r)
                         <li class="list-group-item" style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
                             <div>
+                                @if(($r['source'] ?? '') === 'ai_auto')
+                                    <span class="label label-info" style="font-size:10px;margin-right:4px;">AI-saved</span>
+                                @else
+                                    <span class="label label-default" style="font-size:10px;margin-right:4px;">Manual</span>
+                                @endif
                                 {{ $r['text'] ?? '' }}
                                 <span class="text-muted" style="font-size:11px;"> — by {{ $r['created_by'] ?? 'admin' }}</span>
                             </div>
@@ -1492,6 +1584,79 @@
                     }).join('');
             } catch (e) {
                 out.innerHTML = '<span class="text-danger">' + escAttr(e.message) + '</span>';
+            }
+        });
+    }
+    const SKILLS_BASE_URL = @json(route('ai_plugin.settings.skills.save'));
+    document.querySelectorAll('.skill-toggle-cb').forEach(function (cb) {
+        cb.addEventListener('change', async function () {
+            const id = cb.getAttribute('data-id');
+            try {
+                await postJson(SKILLS_BASE_URL + '/' + encodeURIComponent(id) + '/toggle', { enabled: cb.checked });
+            } catch (e) {
+                cb.checked = !cb.checked;
+            }
+        });
+    });
+    document.querySelectorAll('.skill-edit-btn').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+            document.getElementById('skill-form-id').value = btn.getAttribute('data-id') || '';
+            document.getElementById('skill-form-name').value = btn.getAttribute('data-name') || '';
+            document.getElementById('skill-form-desc').value = btn.getAttribute('data-desc') || '';
+            document.getElementById('skill-form-triggers').value = btn.getAttribute('data-triggers') || '';
+            document.getElementById('skill-form-instructions').value = btn.getAttribute('data-instructions') || '';
+            document.getElementById('skill-form-name').focus();
+        });
+    });
+    document.querySelectorAll('.skill-del-btn').forEach(function (btn) {
+        btn.addEventListener('click', async function () {
+            const id = btn.getAttribute('data-id');
+            if (!id || !confirm('Delete custom skill "' + id + '"?')) return;
+            const res = await fetch(SKILLS_BASE_URL + '/' + encodeURIComponent(id), {
+                method: 'DELETE',
+                headers: { 'Accept': 'application/json', 'X-CSRF-TOKEN': csrf }
+            });
+            if (res.ok) window.location.reload();
+        });
+    });
+    const resetSkillBtn = document.getElementById('btn-reset-skill');
+    if (resetSkillBtn) {
+        resetSkillBtn.addEventListener('click', function () {
+            document.getElementById('skill-form-id').value = '';
+            document.getElementById('skill-form-name').value = '';
+            document.getElementById('skill-form-desc').value = '';
+            document.getElementById('skill-form-triggers').value = '';
+            document.getElementById('skill-form-instructions').value = '';
+            document.getElementById('skill-form-status').textContent = '';
+        });
+    }
+    const saveSkillBtn = document.getElementById('btn-save-skill');
+    if (saveSkillBtn) {
+        saveSkillBtn.addEventListener('click', async function () {
+            const st = document.getElementById('skill-form-status');
+            const name = (document.getElementById('skill-form-name').value || '').trim();
+            const instructions = (document.getElementById('skill-form-instructions').value || '').trim();
+            if (!name || instructions.length < 10) {
+                st.innerHTML = '<span class="text-danger">Name and SOP instructions (min 10 chars) are required.</span>';
+                return;
+            }
+            st.innerHTML = '<span class="text-muted"><i class="fa fa-spinner fa-spin"></i> Saving…</span>';
+            try {
+                const { ok, data } = await postJson(SKILLS_BASE_URL, {
+                    id: (document.getElementById('skill-form-id').value || '').trim(),
+                    name: name,
+                    description: (document.getElementById('skill-form-desc').value || '').trim(),
+                    triggers: (document.getElementById('skill-form-triggers').value || '').trim(),
+                    instructions: instructions,
+                    enabled: true
+                });
+                if (ok && data.ok) {
+                    window.location.reload();
+                } else {
+                    st.innerHTML = '<span class="text-danger">' + escAttr(data.message || data.error || 'Failed to save skill') + '</span>';
+                }
+            } catch (e) {
+                st.innerHTML = '<span class="text-danger">' + escAttr(e.message) + '</span>';
             }
         });
     }

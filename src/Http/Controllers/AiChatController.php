@@ -240,7 +240,12 @@ final class AiChatController extends Controller
             'response_style' => ['nullable', 'string', 'in:concise,balanced,detailed'],
             'tools_display' => ['nullable', 'string', 'in:collapsed,expanded,hidden'],
             'personal_rules' => ['nullable', 'string', 'max:4000'],
+            'enable_memories' => ['nullable', 'boolean'],
         ]);
+
+        $validated['enable_memories'] = $request->has('enable_memories')
+            ? $request->boolean('enable_memories')
+            : true;
 
         $userId = $this->resolveUserId($request->user());
         $saved = (new UserPreferencesStore())->saveForUser($userId, $validated);

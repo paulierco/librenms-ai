@@ -84,6 +84,7 @@ PROMPT;
             'enable_export' => (bool) self::cfg($cfgKey.'.enable_export', true),
             'enable_slash_runbooks' => (bool) self::cfg($cfgKey.'.enable_slash_runbooks', true),
             'enable_history' => (bool) self::cfg($cfgKey.'.enable_history', true),
+            'enable_memories' => (bool) self::cfg($cfgKey.'.enable_memories', true),
             'history_max_conversations' => self::clampInt((int) self::cfg($cfgKey.'.history_max_conversations', 30), 5, 100),
             'history_retention_days' => self::clampInt((int) self::cfg($cfgKey.'.history_retention_days', 0), 0, 365),
             'allowed_access' => self::normalizeAccess((string) self::cfg($cfgKey.'.allowed_access', 'all')),
@@ -345,6 +346,9 @@ PROMPT;
         if (array_key_exists('chatops_enabled', $stored)) {
             $defaults['chatops_enabled'] = (bool) $stored['chatops_enabled'];
         }
+        if (array_key_exists('enable_memories', $stored)) {
+            $defaults['enable_memories'] = (bool) $stored['enable_memories'];
+        }
         if (! empty($stored['chatops_token_encrypted']) && is_string($stored['chatops_token_encrypted'])) {
             $dec = self::decryptSecret($stored['chatops_token_encrypted']);
             if ($dec !== '') {
@@ -424,6 +428,7 @@ PROMPT;
             $next['enable_export'] = ! empty($input['enable_export']);
             $next['enable_slash_runbooks'] = ! empty($input['enable_slash_runbooks']);
             $next['enable_history'] = ! empty($input['enable_history']);
+            $next['enable_memories'] = ! empty($input['enable_memories']);
             $next['history_max_conversations'] = self::clampInt((int) ($input['history_max_conversations'] ?? 30), 5, 100);
             $next['history_retention_days'] = self::clampInt((int) ($input['history_retention_days'] ?? 0), 0, 365);
             $next['allowed_access'] = self::normalizeAccess((string) ($input['allowed_access'] ?? 'all'));

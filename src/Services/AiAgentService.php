@@ -90,6 +90,8 @@ final class AiAgentService
         private readonly ?WebSearchService $webSearch = null,
         private readonly ?DeviceSshService $deviceSsh = null,
         private readonly string $personaInstructions = '',
+        private readonly bool $enableMemories = true,
+        private readonly bool $isAdmin = false,
     ) {
     }
 
@@ -157,6 +159,8 @@ final class AiAgentService
             webSearch: $webSearch,
             deviceSsh: $sshSvc,
             personaInstructions: $persona !== null ? trim((string) ($persona['instructions'] ?? '')) : '',
+            enableMemories: (bool) ($cfg['enable_memories'] ?? true),
+            isAdmin: SettingsStore::isAdminUser($user),
         );
     }
 
@@ -235,6 +239,56 @@ final class AiAgentService
                 ],
             ];
         }
+
+        $memoriesActive = $this->enableMemories && (bool) ($this->userPrefs['enable_memories'] ?? true);
+        $memoryTools = [];
+        if ($memoriesActive) {
+            $memoryTools[] = [
+                'name' => 'memory_save',
+                'description' => 'Persist an operational fact, naming convention, port role, or preference to AI Memories so it is automatically recalled in all future chats. Use scope="personal" by default, or scope="global" (admin-only) when the user explicitly asks to remember something for the whole team.',
+                'inputSchema' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'text' => ['type' => 'string', 'description' => 'Concise, clear fact or operational rule to remember (e.g. "Port 1/1/7 on switch0-7 is a telemetry sink")'],
+                        'scope' => ['type' => 'string', 'enum' => ['personal', 'global'], 'description' => 'personal (default, private to current user) or global (shared team memory, requires admin)'],
+                    ],
+                    'required' => ['text'],
+                ],
+            ];
+            $memoryTools[] = [
+                'name' => 'memory_list',
+                'description' => 'List saved Personal and Global Team AI Memories currently active for this user.',
+                'inputSchema' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'scope' => ['type' => 'string', 'enum' => ['all', 'personal', 'global'], 'description' => 'Filter by memory scope (default all)'],
+                    ],
+                ],
+            ];
+        }
+
+        $skillStore = new SkillLibraryStore();
+        $skillTools = [
+            [
+                'name' => 'skills_list',
+                'description' => 'List available NOC Skills (reusable standard operating procedures for AOS8 Virtual Chassis, BGP flapping, 802.1X/NAC, SFP optics, cross-vendor migration, and custom team skills).',
+                'inputSchema' => [
+                    'type' => 'object',
+                    'properties' => new \stdClass(),
+                ],
+            ],
+            [
+                'name' => 'skill_get',
+                'description' => 'Fetch the full step-by-step SOP instructions for a specific NOC Skill by its slug ID.',
+                'inputSchema' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'id' => ['type' => 'string', 'description' => 'Skill slug ID (e.g. "bgp-session-flap-investigation", "failing-sfp-optic-triage")'],
+                    ],
+                    'required' => ['id'],
+                ],
+            ],
+        ];
         $extraTools = [];
         $extraToolMap = [];
 
@@ -257,7 +311,7 @@ final class AiAgentService
         }
 
         $allTools = WriteActionManager::filterToolsForPolicy(
-            array_merge($manualTools, $webTools, $sshTools, $selfTools, $pluginTools, $extraTools, $nativeToolList, $mcpTools),
+            array_merge($memoryTools, $skillTools, $manualTools, $webTools, $sshTools, $selfTools, $pluginTools, $extraTools, $nativeToolList, $mcpTools),
             $this->canWrite,
             $this->blockDestructive
         );
@@ -266,8 +320,12 @@ final class AiAgentService
             ? $allTools
             : self::selectToolsForQuery($allTools, $question, $pageContext);
 
-        $learned = (new KnowledgeStore())->matchForQuery($this->userId, $question);
-        $system = $this->buildSystemPrompt($pageContext, $learned, $vendorSummary);
+        $knowledgeStore = new KnowledgeStore();
+        $learned = $memoriesActive
+            ? $knowledgeStore->matchForQuery($this->userId, $question)
+            : ['rules' => [], 'patterns' => []];
+        $matchedSkills = $skillStore->matchForQuery($question, 2);
+        $system = $this->buildSystemPrompt($pageContext, $learned, $vendorSummary, $matchedSkills, $memoriesActive);
         $pendingActions = [];
         $writeMgr = new WriteActionManager();
 
@@ -360,6 +418,103 @@ final class AiAgentService
                                 throw new \RuntimeException("Write tool '{$toolName}' requires LibreNMS-MCP.");
                             }
                             WriteActionManager::logAuditEvent($this->username, $toolName, $toolArgs, empty($result['isError']));
+                        }
+                    } elseif ($toolName === 'memory_save') {
+                        if (! $memoriesActive) {
+                            $result = [
+                                'text' => 'AI Memories are currently disabled in Settings or User Preferences.',
+                                'images' => [],
+                                'isError' => true,
+                                'truncated' => false,
+                            ];
+                        } else {
+                            $memText = trim((string) ($toolArgs['text'] ?? ''));
+                            $reqScope = strtolower(trim((string) ($toolArgs['scope'] ?? 'personal')));
+                            $effScope = ($reqScope === 'global' && $this->isAdmin) ? 'global' : 'personal';
+                            if ($memText === '') {
+                                $result = [
+                                    'text' => 'Error: memory text cannot be empty.',
+                                    'images' => [],
+                                    'isError' => true,
+                                    'truncated' => false,
+                                ];
+                            } else {
+                                $saved = $knowledgeStore->addRule($memText, $effScope, $this->userId, $this->username, 'ai_auto');
+                                $note = ($reqScope === 'global' && ! $this->isAdmin)
+                                    ? ' (Saved as Personal Memory because Global Team Memories require administrator privileges.)'
+                                    : '';
+                                $encoded = json_encode(['saved' => true, 'memory' => $saved, 'note' => trim($note)], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES);
+                                $result = [
+                                    'text' => is_string($encoded) ? $encoded : '{"saved":true}',
+                                    'images' => [],
+                                    'isError' => false,
+                                    'truncated' => false,
+                                ];
+                            }
+                        }
+                    } elseif ($toolName === 'memory_list') {
+                        if (! $memoriesActive) {
+                            $result = [
+                                'text' => 'AI Memories are currently disabled.',
+                                'images' => [],
+                                'isError' => false,
+                                'truncated' => false,
+                            ];
+                        } else {
+                            $scopeFilter = strtolower(trim((string) ($toolArgs['scope'] ?? 'all')));
+                            $out = [];
+                            if ($scopeFilter === 'all' || $scopeFilter === 'global') {
+                                $out['global_memories'] = $knowledgeStore->listGlobalRules();
+                            }
+                            if ($scopeFilter === 'all' || $scopeFilter === 'personal') {
+                                $out['personal_memories'] = $knowledgeStore->listUserRules($this->userId);
+                            }
+                            $encoded = json_encode($out, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES);
+                            $result = [
+                                'text' => is_string($encoded) ? $encoded : '{}',
+                                'images' => [],
+                                'isError' => false,
+                                'truncated' => false,
+                            ];
+                        }
+                    } elseif ($toolName === 'skills_list') {
+                        $summary = [];
+                        foreach ($skillStore->listAll() as $sk) {
+                            if (empty($sk['enabled'])) {
+                                continue;
+                            }
+                            $summary[] = [
+                                'id' => $sk['id'],
+                                'name' => $sk['name'],
+                                'description' => $sk['description'],
+                                'triggers' => $sk['triggers'],
+                                'built_in' => $sk['built_in'],
+                            ];
+                        }
+                        $encoded = json_encode(['skills' => $summary, 'count' => count($summary)], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES);
+                        $result = [
+                            'text' => is_string($encoded) ? $encoded : '[]',
+                            'images' => [],
+                            'isError' => false,
+                            'truncated' => false,
+                        ];
+                    } elseif ($toolName === 'skill_get') {
+                        $sk = $skillStore->get((string) ($toolArgs['id'] ?? ''));
+                        if ($sk === null || empty($sk['enabled'])) {
+                            $result = [
+                                'text' => 'Skill not found or disabled.',
+                                'images' => [],
+                                'isError' => true,
+                                'truncated' => false,
+                            ];
+                        } else {
+                            $encoded = json_encode($sk, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES);
+                            $result = [
+                                'text' => is_string($encoded) ? $encoded : '{}',
+                                'images' => [],
+                                'isError' => false,
+                                'truncated' => false,
+                            ];
                         }
                     } elseif ($toolName === 'knowledge_search_manuals') {
                         $hits = $manualStore->search(
@@ -554,6 +709,7 @@ final class AiAgentService
             'tools_used' => $toolsUsed,
             'images' => $images,
             'followups' => $extracted['followups'],
+            'matched_skills' => array_map(static fn (array $s): string => $s['id'], $matchedSkills),
             'suggested_hints' => KnowledgeStore::suggestHintsFromTrace($toolsUsed),
             'pending_actions' => $pendingActions,
             'usage' => [
@@ -569,6 +725,9 @@ final class AiAgentService
         $n = strtolower($toolName);
 
         return match (true) {
+            $n === 'memory_save' => 'Saving to AI Memories…',
+            $n === 'memory_list' => 'Reading AI Memories…',
+            $n === 'skills_list' || $n === 'skill_get' => 'Consulting NOC Skills Library…',
             $n === 'web_search' => 'Searching the web…',
             $n === 'device_ssh_show' => 'Running read-only SSH command on device…',
             $n === 'knowledge_search_manuals' => 'Searching vendor manuals & release notes…',
@@ -620,7 +779,12 @@ final class AiAgentService
         foreach ($allTools as $idx => $tool) {
             $name = strtolower((string) ($tool['name'] ?? ''));
             $score = 0;
-            if (str_starts_with($name, 'plugin_') || str_starts_with($name, 'self_') || str_starts_with($name, 'knowledge_') || $name === 'web_search' || $name === 'device_ssh_show') {
+            if (
+                str_starts_with($name, 'plugin_')
+                || str_starts_with($name, 'self_')
+                || str_starts_with($name, 'knowledge_')
+                || in_array($name, ['web_search', 'device_ssh_show', 'memory_save', 'memory_list', 'skills_list', 'skill_get'], true)
+            ) {
                 $score += 120;
             }
             if (in_array($name, self::CORE_TOOLS, true)) {
@@ -652,9 +816,15 @@ final class AiAgentService
      * @param array<string, mixed> $pageContext
      * @param array{rules: array<int, string>, patterns: array<int, array<string, mixed>>} $learned
      * @param array<int, array{vendor: string, manuals: int, pages: int}> $vendorSummary
+     * @param array<int, array{id: string, name: string, description: string, triggers: array<int, string>, instructions: string, enabled: bool, built_in: bool}> $matchedSkills
      */
-    private function buildSystemPrompt(array $pageContext, array $learned = ['rules' => [], 'patterns' => []], array $vendorSummary = []): string
-    {
+    private function buildSystemPrompt(
+        array $pageContext,
+        array $learned = ['rules' => [], 'patterns' => []],
+        array $vendorSummary = [],
+        array $matchedSkills = [],
+        bool $memoriesActive = true
+    ): string {
         $prompt = trim($this->systemPrompt) !== '' ? $this->systemPrompt : SettingsStore::DEFAULT_SYSTEM_PROMPT;
 
         if ($this->personaInstructions !== '') {
@@ -712,8 +882,21 @@ final class AiAgentService
         }
 
         if (! empty($learned['rules'])) {
-            $prompt .= "\n\nLearned Operational Rules & Facts (approved by NOC engineers — follow these closely):\n- ".implode("\n- ", $learned['rules']);
+            $prompt .= "\n\nSaved AI Memories & Operational Rules (follow these closely):\n- ".implode("\n- ", $learned['rules']);
         }
+
+        if ($memoriesActive) {
+            $prompt .= "\n\nAutonomous AI Memories: Whenever the user explicitly asks you to remember a network fact, port role, naming convention, or preference (e.g. 'Remember that...'), immediately call `memory_save` (use `scope=\"global\"` only if the user explicitly asks to remember it for the whole team; otherwise use `scope=\"personal\"`) and confirm what was saved.";
+        }
+
+        if ($matchedSkills !== []) {
+            $skillBlocks = [];
+            foreach ($matchedSkills as $sk) {
+                $skillBlocks[] = "### Skill: {$sk['name']} (`{$sk['id']}`)\n{$sk['instructions']}";
+            }
+            $prompt .= "\n\nActive NOC Skills Library SOPs (automatically matched for this query — follow these structured steps):\n".implode("\n\n", $skillBlocks);
+        }
+        $prompt .= "\n\nNOC Skills Library: You can also call `skills_list` and `skill_get` at any time to consult additional reusable NOC troubleshooting SOPs.";
 
         if (! empty($learned['patterns'])) {
             $lines = [];

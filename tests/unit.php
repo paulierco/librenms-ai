@@ -21,6 +21,7 @@ require_once __DIR__.'/../src/Services/WebSearchService.php';
 require_once __DIR__.'/../src/Services/DeviceSshService.php';
 require_once __DIR__.'/../src/Services/AutonomousFeedStore.php';
 require_once __DIR__.'/../src/Services/TicketingService.php';
+require_once __DIR__.'/../src/Services/SkillLibraryStore.php';
 
 use LibreNMS\Plugins\Ai\Services\AiAgentService;
 use LibreNMS\Plugins\Ai\Services\AttachmentStore;
@@ -36,6 +37,7 @@ use LibreNMS\Plugins\Ai\Services\NativeLibreNmsToolset;
 use LibreNMS\Plugins\Ai\Services\PluginBridgeManager;
 use LibreNMS\Plugins\Ai\Services\SelfDiagnosticsService;
 use LibreNMS\Plugins\Ai\Services\SettingsStore;
+use LibreNMS\Plugins\Ai\Services\SkillLibraryStore;
 use LibreNMS\Plugins\Ai\Services\TicketingService;
 use LibreNMS\Plugins\Ai\Services\TokenUsageStore;
 use LibreNMS\Plugins\Ai\Services\UserPreferencesStore;
@@ -482,5 +484,41 @@ assert(($gp['input']['urgency'] ?? 0) === 4 && ($gp['input']['name'] ?? '') === 
 $wp = TicketingService::buildPayload('webhook', 'Digest', 'All clear', 'Low', '', 'alice');
 assert(($wp['source'] ?? '') === 'librenms-ai' && ($wp['created_by'] ?? '') === 'alice');
 echo "PASS TicketingService payload builders (Jira, ServiceNow, GLPI, Webhook)\n";
+
+// 26. SkillLibraryStore (5 built-in NOC skills, auto-match, custom CRUD, toggle) & enable_memories pref
+$skillFile = tempnam(sys_get_temp_dir(), 'ai-skills-');
+@unlink($skillFile);
+$skStore = new SkillLibraryStore($skillFile);
+$builtIns = $skStore->listAll();
+assert(count($builtIns) === 5);
+$matchedBgp = $skStore->matchForQuery('Why is BGP peer 192.0.2.1 flapping on edge01?');
+assert(count($matchedBgp) >= 1 && $matchedBgp[0]['id'] === 'bgp-session-flap-investigation');
+$matchedOptic = $skStore->matchForQuery('Check SFP optic RX dBm power degradation on port 1/1/7');
+assert(count($matchedOptic) >= 1 && $matchedOptic[0]['id'] === 'failing-sfp-optic-triage');
+assert($skStore->toggle('bgp-session-flap-investigation', false) === true);
+assert($skStore->matchForQuery('BGP peer flap') === []);
+assert($skStore->toggle('bgp-session-flap-investigation', true) === true);
+$customSk = $skStore->saveCustom([
+    'name' => 'WAN Circuit Failover SOP',
+    'description' => 'Check ISP DIA failover',
+    'triggers' => 'wan, isp-a-dia, failover',
+    'instructions' => '1. Check bgp_list and device_ports on WAN border router.',
+]);
+assert($customSk['id'] === 'wan-circuit-failover-sop' && $customSk['built_in'] === false);
+assert(count($skStore->listAll()) === 6);
+$matchedWan = $skStore->matchForQuery('Our ISP-A-DIA WAN circuit failed over');
+assert(count($matchedWan) >= 1 && $matchedWan[0]['id'] === 'wan-circuit-failover-sop');
+assert($skStore->delete('wan-circuit-failover-sop') === true);
+assert($skStore->delete('bgp-session-flap-investigation') === false);
+@unlink($skillFile);
+
+$prefDir2 = sys_get_temp_dir().'/ai-prefs-mem-'.bin2hex(random_bytes(4));
+$pStore2 = new UserPreferencesStore($prefDir2);
+assert($pStore2->getForUser(5)['enable_memories'] === true);
+$savedP2 = $pStore2->saveForUser(5, ['enable_memories' => false, 'response_style' => 'concise']);
+assert($savedP2['enable_memories'] === false && $pStore2->getForUser(5)['enable_memories'] === false);
+@array_map('unlink', glob($prefDir2.'/*') ?: []);
+@rmdir($prefDir2);
+echo "PASS SkillLibraryStore (5 built-in + custom CRUD + matching) & enable_memories preference\n";
 
 echo "All unit tests passed.\n";

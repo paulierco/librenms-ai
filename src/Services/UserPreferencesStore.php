@@ -38,7 +38,8 @@ final class UserPreferencesStore
      *   default_model_profile: string,
      *   response_style: string,
      *   tools_display: string,
-     *   personal_rules: string
+     *   personal_rules: string,
+     *   enable_memories: bool
      * }
      */
     public function getForUser(int $userId): array
@@ -48,6 +49,7 @@ final class UserPreferencesStore
             'response_style' => self::STYLE_BALANCED,
             'tools_display' => self::TOOLS_COLLAPSED,
             'personal_rules' => '',
+            'enable_memories' => true,
         ];
 
         if ($userId <= 0) {
@@ -74,6 +76,7 @@ final class UserPreferencesStore
                 'response_style' => self::normalizeStyle((string) ($data['response_style'] ?? self::STYLE_BALANCED)),
                 'tools_display' => self::normalizeToolsDisplay((string) ($data['tools_display'] ?? self::TOOLS_COLLAPSED)),
                 'personal_rules' => substr(trim((string) ($data['personal_rules'] ?? '')), 0, 4000),
+                'enable_memories' => array_key_exists('enable_memories', $data) ? (bool) $data['enable_memories'] : true,
             ];
         } catch (Throwable) {
             return $defaults;
@@ -91,6 +94,7 @@ final class UserPreferencesStore
             'response_style' => self::normalizeStyle((string) ($input['response_style'] ?? self::STYLE_BALANCED)),
             'tools_display' => self::normalizeToolsDisplay((string) ($input['tools_display'] ?? self::TOOLS_COLLAPSED)),
             'personal_rules' => substr(trim((string) ($input['personal_rules'] ?? '')), 0, 4000),
+            'enable_memories' => array_key_exists('enable_memories', $input) ? (bool) $input['enable_memories'] : true,
         ];
 
         if ($userId <= 0) {
