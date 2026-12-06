@@ -628,15 +628,18 @@
             </div>
         </div>
 
-        {{-- 7. NOC Skills Library (Built-In & Custom SOPs) --}}
+        {{-- 7. NOC Skills Library (Editable Starter & Custom SOPs) --}}
         <div class="panel panel-default">
-            <div class="panel-heading" style="display:flex;justify-content:space-between;align-items:center;">
-                <strong><i class="fa fa-book"></i> 7. NOC Skills Library (Built-In &amp; Custom SOPs)</strong>
-                <span class="label label-info">{{ count($skills ?? []) }} skills</span>
+            <div class="panel-heading" style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+                <strong><i class="fa fa-book"></i> 7. NOC Skills Library (Editable SOPs)</strong>
+                <div style="display:flex;align-items:center;gap:6px;">
+                    <span class="label label-info">{{ count($skills ?? []) }} skills</span>
+                    <button type="button" id="btn-restore-skills" class="btn btn-default btn-xs" title="Restore any deleted starter skills without overwriting your custom skills"><i class="fa fa-undo"></i> Restore Starters</button>
+                </div>
             </div>
             <div class="panel-body">
                 <p class="help-block" style="margin-top:0;">
-                    Reusable standard operating procedures automatically injected when a user's question matches their triggers (and callable via <code>skills_list</code> / <code>skill_get</code>). Toggle any skill on/off or add your own custom team skills below.
+                    Reusable standard operating procedures automatically injected when a user's question matches their triggers (and callable via <code>skills_list</code> / <code>skill_get</code>). Every skill can be edited, toggled, or deleted.
                 </p>
                 <div id="skills-list-container" style="display:flex;flex-direction:column;gap:8px;margin-bottom:14px;">
                     @foreach(($skills ?? []) as $sk)
@@ -648,11 +651,6 @@
                                         {{ $sk['name'] }}
                                     </label>
                                     <code>{{ $sk['id'] }}</code>
-                                    @if(! empty($sk['built_in']))
-                                        <span class="label label-default" style="font-size:10px;">Built-in</span>
-                                    @else
-                                        <span class="label label-primary" style="font-size:10px;">Custom</span>
-                                    @endif
                                 </div>
                                 <div class="text-muted" style="font-size:12px;margin-top:2px;">{{ $sk['description'] ?? '' }}</div>
                                 @if(! empty($sk['triggers']))
@@ -660,17 +658,15 @@
                                 @endif
                             </div>
                             <div style="display:flex;gap:4px;flex-shrink:0;">
-                                @if(empty($sk['built_in']))
-                                    <button type="button" class="btn btn-default btn-xs skill-edit-btn"
-                                            data-id="{{ $sk['id'] }}"
-                                            data-name="{{ $sk['name'] }}"
-                                            data-desc="{{ $sk['description'] ?? '' }}"
-                                            data-triggers="{{ implode(', ', (array) ($sk['triggers'] ?? [])) }}"
-                                            data-instructions="{{ $sk['instructions'] ?? '' }}">
-                                        <i class="fa fa-pencil"></i> Edit
-                                    </button>
-                                    <button type="button" class="btn btn-danger btn-xs skill-del-btn" data-id="{{ $sk['id'] }}">&times;</button>
-                                @endif
+                                <button type="button" class="btn btn-default btn-xs skill-edit-btn"
+                                        data-id="{{ $sk['id'] }}"
+                                        data-name="{{ $sk['name'] }}"
+                                        data-desc="{{ $sk['description'] ?? '' }}"
+                                        data-triggers="{{ implode(', ', (array) ($sk['triggers'] ?? [])) }}"
+                                        data-instructions="{{ $sk['instructions'] ?? '' }}">
+                                    <i class="fa fa-pencil"></i> Edit
+                                </button>
+                                <button type="button" class="btn btn-danger btn-xs skill-del-btn" data-id="{{ $sk['id'] }}" title="Delete skill">&times;</button>
                             </div>
                         </div>
                     @endforeach
@@ -1675,6 +1671,14 @@
         });
     }
     const SKILLS_BASE_URL = @json(route('ai_plugin.settings.skills.save'));
+    const restoreSkillsBtn = document.getElementById('btn-restore-skills');
+    if (restoreSkillsBtn) {
+        restoreSkillsBtn.addEventListener('click', async function () {
+            if (!confirm('Restore any missing starter NOC Skills? Existing edits and custom skills will be kept.')) return;
+            const { ok } = await postJson(@json(route('ai_plugin.settings.skills.restore')), {});
+            if (ok) window.location.reload();
+        });
+    }
     document.querySelectorAll('.skill-toggle-cb').forEach(function (cb) {
         cb.addEventListener('change', async function () {
             const id = cb.getAttribute('data-id');

@@ -8,13 +8,13 @@ use Throwable;
 
 /**
  * Reusable NOC Skills Library (inspired by Datadog Bits AI Skills Library).
- * Ships 5 built-in network-operations SOP skills and lets admins add, edit,
- * enable/disable, or delete custom skills stored in `storage/app/librenms-ai/skills.json`
- * (zero DB migrations).
+ * Seeds 5 starter network-operations SOP skills into `storage/app/librenms-ai/skills.json`
+ * on first load so admins can freely edit, enable/disable, or delete any skill
+ * (and restore starter skills at any time). Zero DB migrations.
  */
 final class SkillLibraryStore
 {
-    private const MAX_CUSTOM_SKILLS = 50;
+    private const MAX_SKILLS = 60;
 
     private readonly string $filePath;
 
@@ -30,7 +30,7 @@ final class SkillLibraryStore
     }
 
     /**
-     * Built-in NOC Skills shipped out of the box.
+     * Starter NOC Skills seeded into the editable skills store on first load.
      *
      * @return array<int, array{id: string, name: string, description: string, triggers: array<int, string>, instructions: string, enabled: bool, built_in: bool}>
      */
@@ -51,7 +51,7 @@ final class SkillLibraryStore
 6. Report chassis health, VFL link/optic status, split-brain risk, and concrete read-only CLI verification steps.
 SOP,
                 'enabled' => true,
-                'built_in' => true,
+                'built_in' => false,
             ],
             [
                 'id' => 'bgp-session-flap-investigation',
@@ -67,7 +67,7 @@ SOP,
 6. Summarize root-cause hypothesis (physical/optic vs config change vs remote peer) with exact timestamps and recommended remediation steps.
 SOP,
                 'enabled' => true,
-                'built_in' => true,
+                'built_in' => false,
             ],
             [
                 'id' => 'nac-8021x-client-troubleshooting',
@@ -83,7 +83,7 @@ SOP,
 6. Conclude with the exact failure stage (link/VLAN vs supplicant EAP vs RADIUS policy vs UNP classification) and next checks.
 SOP,
                 'enabled' => true,
-                'built_in' => true,
+                'built_in' => false,
             ],
             [
                 'id' => 'failing-sfp-optic-triage',
@@ -98,7 +98,7 @@ SOP,
 5. Recommend targeted physical action (clean/reseat fiber patch cord, test spare optic on local vs remote end, inspect patch panel attenuation).
 SOP,
                 'enabled' => true,
-                'built_in' => true,
+                'built_in' => false,
             ],
             [
                 'id' => 'aos-to-hpe-huawei-migration',
@@ -113,32 +113,19 @@ SOP,
 5. Provide a pre-cutover validation checklist and rollback plan.
 SOP,
                 'enabled' => true,
-                'built_in' => true,
+                'built_in' => false,
             ],
         ];
     }
 
     /**
-     * Returns all skills (5 built-in + any custom skills), with current enabled state applied.
+     * Returns all skills (all editable and deletable).
      *
      * @return array<int, array{id: string, name: string, description: string, triggers: array<int, string>, instructions: string, enabled: bool, built_in: bool}>
      */
     public function listAll(): array
     {
-        $state = $this->readState();
-        $disabledBuiltIns = array_fill_keys($state['disabled_builtins'], true);
-
-        $all = [];
-        foreach (self::builtInSkills() as $skill) {
-            $skill['enabled'] = ! isset($disabledBuiltIns[$skill['id']]);
-            $all[] = $skill;
-        }
-
-        foreach ($state['custom'] as $custom) {
-            $all[] = $custom;
-        }
-
-        return $all;
+        return $this->readState()['skills'];
     }
 
     /**
@@ -159,7 +146,7 @@ SOP,
     }
 
     /**
-     * Creates or updates a custom skill. Built-in skill IDs cannot be overwritten as custom skills.
+     * Creates or updates any skill (including starter skills).
      *
      * @param array<string, mixed> $data
      * @return array{id: string, name: string, description: string, triggers: array<int, string>, instructions: string, enabled: bool, built_in: bool}
@@ -171,14 +158,6 @@ SOP,
         $id = self::slugify($rawId !== '' ? $rawId : $name);
         if ($id === '') {
             $id = 'skill-'.bin2hex(random_bytes(4));
-        }
-
-        // Prevent clobbering built-in IDs
-        foreach (self::builtInSkills() as $builtIn) {
-            if ($builtIn['id'] === $id) {
-                $id .= '-custom';
-                break;
-            }
         }
 
         $description = substr(trim((string) ($data['description'] ?? '')), 0, 240);
@@ -207,17 +186,17 @@ SOP,
 
         $state = $this->readState();
         $updated = false;
-        foreach ($state['custom'] as $idx => $existing) {
+        foreach ($state['skills'] as $idx => $existing) {
             if (($existing['id'] ?? '') === $id) {
-                $state['custom'][$idx] = $entry;
+                $state['skills'][$idx] = $entry;
                 $updated = true;
                 break;
             }
         }
         if (! $updated) {
-            $state['custom'][] = $entry;
-            if (count($state['custom']) > self::MAX_CUSTOM_SKILLS) {
-                $state['custom'] = array_slice($state['custom'], -self::MAX_CUSTOM_SKILLS);
+            $state['skills'][] = $entry;
+            if (count($state['skills']) > self::MAX_SKILLS) {
+                $state['skills'] = array_slice($state['skills'], -self::MAX_SKILLS);
             }
         }
 
@@ -227,32 +206,16 @@ SOP,
     }
 
     /**
-     * Enables or disables any skill (built-in or custom).
+     * Enables or disables any skill.
      */
     public function toggle(string $id, bool $enabled): bool
     {
         $slug = self::slugify($id);
         $state = $this->readState();
 
-        foreach (self::builtInSkills() as $builtIn) {
-            if ($builtIn['id'] === $slug) {
-                $disabled = array_values(array_filter(
-                    $state['disabled_builtins'],
-                    static fn (string $x): bool => $x !== $slug
-                ));
-                if (! $enabled) {
-                    $disabled[] = $slug;
-                }
-                $state['disabled_builtins'] = array_values(array_unique($disabled));
-                $this->writeState($state);
-
-                return true;
-            }
-        }
-
-        foreach ($state['custom'] as $idx => $custom) {
-            if (($custom['id'] ?? '') === $slug) {
-                $state['custom'][$idx]['enabled'] = $enabled;
+        foreach ($state['skills'] as $idx => $skill) {
+            if (($skill['id'] ?? '') === $slug) {
+                $state['skills'][$idx]['enabled'] = $enabled;
                 $this->writeState($state);
 
                 return true;
@@ -263,25 +226,46 @@ SOP,
     }
 
     /**
-     * Deletes a custom skill. Built-in skills cannot be deleted (only disabled).
+     * Deletes any skill (including starter skills).
      */
     public function delete(string $id): bool
     {
         $slug = self::slugify($id);
         $state = $this->readState();
-        $before = count($state['custom']);
-        $state['custom'] = array_values(array_filter(
-            $state['custom'],
+        $before = count($state['skills']);
+        $state['skills'] = array_values(array_filter(
+            $state['skills'],
             static fn (array $s): bool => ($s['id'] ?? '') !== $slug
         ));
 
-        if (count($state['custom']) === $before) {
+        if (count($state['skills']) === $before) {
             return false;
         }
 
         $this->writeState($state);
 
         return true;
+    }
+
+    /**
+     * Restores any missing starter skills without overwriting existing user edits or custom skills.
+     */
+    public function restoreDefaults(): int
+    {
+        $state = $this->readState();
+        $existingIds = array_fill_keys(array_map(static fn (array $s): string => (string) $s['id'], $state['skills']), true);
+        $added = 0;
+        foreach (self::builtInSkills() as $starter) {
+            if (! isset($existingIds[$starter['id']])) {
+                $state['skills'][] = $starter;
+                $added++;
+            }
+        }
+        if ($added > 0) {
+            $this->writeState($state);
+        }
+
+        return $added;
     }
 
     /**
@@ -339,63 +323,90 @@ SOP,
     }
 
     /**
-     * @return array{disabled_builtins: array<int, string>, custom: array<int, array{id: string, name: string, description: string, triggers: array<int, string>, instructions: string, enabled: bool, built_in: bool}>}
+     * @return array{seeded: bool, skills: array<int, array{id: string, name: string, description: string, triggers: array<int, string>, instructions: string, enabled: bool, built_in: bool}>}
      */
     private function readState(): array
     {
-        $empty = ['disabled_builtins' => [], 'custom' => []];
         if (! is_file($this->filePath)) {
-            return $empty;
+            $seeded = ['seeded' => true, 'skills' => self::builtInSkills()];
+            $this->writeState($seeded);
+
+            return $seeded;
         }
+
         try {
             $raw = file_get_contents($this->filePath);
             if ($raw === false || trim($raw) === '') {
-                return $empty;
+                $seeded = ['seeded' => true, 'skills' => self::builtInSkills()];
+                $this->writeState($seeded);
+
+                return $seeded;
             }
             $decoded = json_decode($raw, true);
             if (! is_array($decoded)) {
-                return $empty;
+                return ['seeded' => true, 'skills' => self::builtInSkills()];
             }
 
-            $disabled = [];
-            foreach ((array) ($decoded['disabled_builtins'] ?? []) as $d) {
-                $slug = self::slugify((string) $d);
-                if ($slug !== '') {
-                    $disabled[] = $slug;
+            // Seamless migration from v2.2.0 format ({disabled_builtins, custom}) to unified editable skills array
+            if (! array_key_exists('skills', $decoded)) {
+                $disabled = array_fill_keys(array_map(
+                    static fn ($d): string => self::slugify((string) $d),
+                    (array) ($decoded['disabled_builtins'] ?? [])
+                ), true);
+
+                $migrated = [];
+                foreach (self::builtInSkills() as $starter) {
+                    $starter['enabled'] = ! isset($disabled[$starter['id']]);
+                    $migrated[] = $starter;
+                }
+                foreach ((array) ($decoded['custom'] ?? []) as $c) {
+                    if (is_array($c) && ! empty($c['id'])) {
+                        $migrated[] = $this->normalizeSkillRow($c);
+                    }
+                }
+                $state = ['seeded' => true, 'skills' => $migrated];
+                $this->writeState($state);
+
+                return $state;
+            }
+
+            $skills = [];
+            foreach ((array) $decoded['skills'] as $row) {
+                if (is_array($row) && ! empty($row['id'])) {
+                    $skills[] = $this->normalizeSkillRow($row);
                 }
             }
 
-            $custom = [];
-            foreach ((array) ($decoded['custom'] ?? []) as $c) {
-                if (! is_array($c) || empty($c['id'])) {
-                    continue;
-                }
-                $triggers = array_values(array_filter(array_map(
-                    static fn ($t): string => strtolower(trim((string) $t)),
-                    is_array($c['triggers'] ?? null) ? $c['triggers'] : []
-                )));
-                $custom[] = [
-                    'id' => self::slugify((string) $c['id']),
-                    'name' => substr(trim((string) ($c['name'] ?? $c['id'])), 0, 100),
-                    'description' => substr(trim((string) ($c['description'] ?? '')), 0, 240),
-                    'triggers' => $triggers,
-                    'instructions' => substr(trim((string) ($c['instructions'] ?? '')), 0, 6000),
-                    'enabled' => (bool) ($c['enabled'] ?? true),
-                    'built_in' => false,
-                ];
-            }
-
-            return [
-                'disabled_builtins' => array_values(array_unique($disabled)),
-                'custom' => $custom,
-            ];
+            return ['seeded' => true, 'skills' => $skills];
         } catch (Throwable) {
-            return $empty;
+            return ['seeded' => true, 'skills' => self::builtInSkills()];
         }
     }
 
     /**
-     * @param array{disabled_builtins: array<int, string>, custom: array<int, array<string, mixed>>} $state
+     * @param array<string, mixed> $row
+     * @return array{id: string, name: string, description: string, triggers: array<int, string>, instructions: string, enabled: bool, built_in: bool}
+     */
+    private function normalizeSkillRow(array $row): array
+    {
+        $triggers = array_values(array_filter(array_map(
+            static fn ($t): string => strtolower(trim((string) $t)),
+            is_array($row['triggers'] ?? null) ? $row['triggers'] : []
+        )));
+
+        return [
+            'id' => self::slugify((string) $row['id']),
+            'name' => substr(trim((string) ($row['name'] ?? $row['id'])), 0, 100),
+            'description' => substr(trim((string) ($row['description'] ?? '')), 0, 240),
+            'triggers' => $triggers,
+            'instructions' => substr(trim((string) ($row['instructions'] ?? '')), 0, 6000),
+            'enabled' => (bool) ($row['enabled'] ?? true),
+            'built_in' => false,
+        ];
+    }
+
+    /**
+     * @param array{seeded: bool, skills: array<int, array<string, mixed>>} $state
      */
     private function writeState(array $state): void
     {

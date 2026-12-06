@@ -513,7 +513,18 @@ assert(count($skStore->listAll()) === 6);
 $matchedWan = $skStore->matchForQuery('Our ISP-A-DIA WAN circuit failed over');
 assert(count($matchedWan) >= 1 && $matchedWan[0]['id'] === 'wan-circuit-failover-sop');
 assert($skStore->delete('wan-circuit-failover-sop') === true);
-assert($skStore->delete('bgp-session-flap-investigation') === false);
+// Starter skills are now fully editable & deletable (and restorable)
+$editedStarter = $skStore->saveCustom([
+    'id' => 'bgp-session-flap-investigation',
+    'name' => 'Custom BGP Triage',
+    'description' => 'Updated BGP SOP',
+    'triggers' => 'bgp, flap',
+    'instructions' => '1. Check bgp_list immediately.',
+]);
+assert($editedStarter['id'] === 'bgp-session-flap-investigation' && $editedStarter['name'] === 'Custom BGP Triage');
+assert($skStore->delete('bgp-session-flap-investigation') === true);
+assert(count($skStore->listAll()) === 4);
+assert($skStore->restoreDefaults() === 1 && count($skStore->listAll()) === 5);
 @unlink($skillFile);
 
 $prefDir2 = sys_get_temp_dir().'/ai-prefs-mem-'.bin2hex(random_bytes(4));

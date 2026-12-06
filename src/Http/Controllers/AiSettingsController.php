@@ -159,6 +159,15 @@ final class AiSettingsController extends Controller
         return response()->json(['ok' => $ok], $ok ? 200 : 404);
     }
 
+    public function restoreStarterSkills(Request $request): JsonResponse
+    {
+        $this->authorizeAdmin($request);
+
+        $added = (new SkillLibraryStore())->restoreDefaults();
+
+        return response()->json(['ok' => true, 'added' => $added]);
+    }
+
     public function searchManuals(Request $request): JsonResponse
     {
         $this->authorizeAdmin($request);

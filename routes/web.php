@@ -171,6 +171,9 @@ Route::middleware(['web', 'auth'])->prefix('plugin/ai')->name('ai_plugin.')->gro
     Route::post('/settings/skills', [AiSettingsController::class, 'saveSkill'])
         ->name('settings.skills.save');
 
+    Route::post('/settings/skills/restore', [AiSettingsController::class, 'restoreStarterSkills'])
+        ->name('settings.skills.restore');
+
     Route::post('/settings/skills/{skillId}/toggle', [AiSettingsController::class, 'toggleSkill'])
         ->where('skillId', '[a-z0-9_-]{2,64}')
         ->name('settings.skills.toggle');
