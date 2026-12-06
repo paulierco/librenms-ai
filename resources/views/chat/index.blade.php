@@ -1134,6 +1134,20 @@
                     : '';
                 currentMessages.push({ role: 'assistant', content: data.reply, tools: data.tools_used || [], images: data.images || [], meta: tokens });
                 const ansWrap = streamBubble(data.reply, data.tools_used || [], data.images || [], tokens);
+                if (data.followups && data.followups.length) {
+                    const fuRow = document.createElement('div');
+                    fuRow.style.cssText = 'display:flex;flex-wrap:wrap;gap:6px;margin-top:6px;max-width:94%;';
+                    data.followups.forEach(function (q) {
+                        const chip = document.createElement('button');
+                        chip.type = 'button';
+                        chip.className = 'btn btn-default btn-xs';
+                        chip.style.borderRadius = '12px';
+                        chip.innerHTML = '<i class="fa fa-angle-right"></i> ' + esc(q);
+                        chip.addEventListener('click', function () { send(q); });
+                        fuRow.appendChild(chip);
+                    });
+                    ansWrap.appendChild(fuRow);
+                }
                 if (data.pending_actions && data.pending_actions.length) {
                     data.pending_actions.forEach(function (act) {
                         const card = document.createElement('div');

@@ -70,6 +70,9 @@
                     <button type="button" class="btn btn-default btn-xs ai-dev-action" data-prompt="Query LibreNMS LLDP/CDP neighbors and links for {{ $devHost }} (device_id={{ $devId }}) and draw a clean ```mermaid flowchart LR``` topology diagram showing connected devices, interface labels, and blast radius if {{ $devHost }} goes down.">
                         <i class="fa fa-share-alt"></i> Topology Map
                     </button>
+                    <button type="button" class="btn btn-default btn-xs ai-dev-action" data-prompt="Build a chronological T-minus Incident Root-Cause Timeline for {{ $devHost }} (device_id={{ $devId }}) over the last 24h by correlating LibreNMS eventlogs, syslogs, outages, alerts, Graylog errors, and Oxidized changes. Present a timestamped table and root-cause verdict.">
+                        <i class="fa fa-clock-o"></i> Timeline
+                    </button>
                     <button type="button" class="btn btn-default btn-xs ai-dev-action" data-prompt="Run a pre-upgrade readiness check for {{ $devHost }} (device_id={{ $devId }}): inspect current OS/firmware/hardware and Oxidized active features, then search the indexed Vendor Manuals & Release Notes Library (knowledge_search_manuals) for known issues, deprecated commands, and upgrade caveats.">
                         <i class="fa fa-arrow-circle-up"></i> Upgrade Check
                     </button>
@@ -379,7 +382,21 @@
                 addBubble('assistant', '<span class="text-danger">Error: ' + esc((finalData && finalData.error) || 'Failed') + '</span>');
             } else {
                 if (finalData.conversation_id) convId = finalData.conversation_id;
-                streamDeviceBubble(finalData.reply, finalData.tools_used || [], finalData.images || []);
+                const dWrap = streamDeviceBubble(finalData.reply, finalData.tools_used || [], finalData.images || []);
+                if (finalData.followups && finalData.followups.length) {
+                    const fuRow = document.createElement('div');
+                    fuRow.style.cssText = 'display:flex;flex-wrap:wrap;gap:6px;margin-top:6px;max-width:96%;';
+                    finalData.followups.forEach(function (q) {
+                        const chip = document.createElement('button');
+                        chip.type = 'button';
+                        chip.className = 'btn btn-default btn-xs';
+                        chip.style.borderRadius = '12px';
+                        chip.innerHTML = '<i class="fa fa-angle-right"></i> ' + esc(q);
+                        chip.addEventListener('click', function () { askDevice(q); });
+                        fuRow.appendChild(chip);
+                    });
+                    dWrap.appendChild(fuRow);
+                }
             }
         } catch (err) {
             loading.remove();

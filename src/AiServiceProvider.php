@@ -7,11 +7,13 @@ namespace LibreNMS\Plugins\Ai;
 use App\View\Components\Device\PageTabs;
 use Illuminate\Support\ServiceProvider;
 use LibreNMS\Interfaces\Plugins\Hooks\MenuEntryHook;
+use LibreNMS\Interfaces\Plugins\Hooks\PortTabHook;
 use LibreNMS\Interfaces\Plugins\PluginManagerInterface;
 use LibreNMS\Plugins\Ai\Console\IndexManualsCommand;
 use LibreNMS\Plugins\Ai\Console\RunDigestCommand;
 use LibreNMS\Plugins\Ai\Console\TriageAlertCommand;
 use LibreNMS\Plugins\Ai\Hooks\AiMenu;
+use LibreNMS\Plugins\Ai\Hooks\AiPortTab;
 use LibreNMS\Plugins\Ai\Hooks\AiSettingsMenu;
 use LibreNMS\Plugins\Ai\Services\SettingsStore;
 use LibreNMS\Plugins\Ai\Tabs\AiTab;
@@ -50,6 +52,10 @@ final class AiServiceProvider extends ServiceProvider
         if (class_exists(\App\Plugins\Hooks\MenuEntryHook::class) && interface_exists(MenuEntryHook::class)) {
             $plugins->publishHook(self::NAME, MenuEntryHook::class, AiMenu::class);
             $plugins->publishHook(self::NAME, MenuEntryHook::class, AiSettingsMenu::class);
+        }
+
+        if (class_exists(\App\Plugins\Hooks\PortTabHook::class) && interface_exists(PortTabHook::class)) {
+            $plugins->publishHook(self::NAME, PortTabHook::class, AiPortTab::class);
         }
     }
 

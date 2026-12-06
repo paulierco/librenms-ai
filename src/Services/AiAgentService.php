@@ -58,6 +58,7 @@ final class AiAgentService
         'poller|slow|mysql|mariadb|database|db|innodb|lock|bloat|daily|update|git|disk|queue|failed_jobs|performance|librenms|health' => ['self_'],
         'web|search|cve|advisory|internet|online|kb|firmware|bug|oid|mib|google|lookup' => ['web_search'],
         'ssh|cli|show|display|unp|ddm|radius|transceiver|diagnose|switch|router' => ['device_ssh_show'],
+        'capacity|forecast|optic|sfp|saturat|margin|preventive|storage|disk|mempool' => ['fleet_capacity_scan'],
     ];
 
     /**
@@ -537,10 +538,14 @@ final class AiAgentService
             }
         }
 
+        $extracted = self::extractFollowups($finalReply, $toolsUsed);
+        $cleanReply = $extracted['reply'];
+
         return [
-            'reply' => $finalReply !== '' ? $finalReply : 'I could not generate a response from the configured LLM.',
+            'reply' => $cleanReply !== '' ? $cleanReply : 'I could not generate a response from the configured LLM.',
             'tools_used' => $toolsUsed,
             'images' => $images,
+            'followups' => $extracted['followups'],
             'suggested_hints' => KnowledgeStore::suggestHintsFromTrace($toolsUsed),
             'pending_actions' => $pendingActions,
             'usage' => [
@@ -728,6 +733,7 @@ final class AiAgentService
         }
 
         $prompt .= "\n\nVisual Diagrams & RRD Graphs: When asked for a network topology, L2/L3 path trace, or blast-radius/impact map, include a clean fenced ```mermaid block (e.g. `flowchart LR`) using simple alphanumeric node IDs and quoted labels. When asked for traffic, error, CPU, memory, ping, or sensor graphs/charts, call `device_graph`, `port_graph`, or `sensor_graph` — the returned LibreNMS RRD images render inline automatically.";
+        $prompt .= "\n\nFollow-Up Suggestions: At the very end of substantive answers, append a single hidden HTML comment `<!--FOLLOWUPS:[\"Short next question 1\",\"Short next question 2\",\"Short next question 3\"]-->` containing 2-3 specific, high-value follow-up questions the engineer can click.";
 
         return $prompt;
     }
@@ -833,5 +839,55 @@ final class AiAgentService
         }
 
         return rtrim($base)."\n".$cont;
+    }
+
+    /**
+     * Extracts optional `<!--FOLLOWUPS:[...]-->` chips from the LLM reply (stripping
+     * the hidden tag cleanly) and provides smart deterministic fallbacks from toolsUsed.
+     *
+     * @param array<int, array<string, mixed>> $toolsUsed
+     * @return array{reply: string, followups: array<int, string>}
+     */
+    public static function extractFollowups(string $reply, array $toolsUsed = []): array
+    {
+        $followups = [];
+        $clean = $reply;
+
+        if (preg_match('/<!--\s*FOLLOWUPS:\s*(\[[\s\S]*?\])\s*-->/i', $reply, $m) === 1) {
+            $parsed = json_decode($m[1], true);
+            if (is_array($parsed)) {
+                foreach ($parsed as $item) {
+                    if (is_string($item)) {
+                        $q = trim($item);
+                        if ($q !== '' && strlen($q) <= 110) {
+                            $followups[] = $q;
+                        }
+                    }
+                    if (count($followups) >= 3) {
+                        break;
+                    }
+                }
+            }
+            $clean = trim((string) preg_replace('/<!--\s*FOLLOWUPS:\s*\[[\s\S]*?\]\s*-->/i', '', $reply));
+        }
+
+        if ($followups === [] && $toolsUsed !== []) {
+            $names = array_unique(array_map(static fn (array $t): string => (string) ($t['name'] ?? ''), $toolsUsed));
+            if (in_array('device_ports', $names, true) || in_array('port_get', $names, true)) {
+                $followups[] = 'Plot 24h traffic & error RRD graphs for the degraded port';
+            }
+            if (in_array('device_get', $names, true) && ! in_array('oxidized_config_get', $names, true)) {
+                $followups[] = 'Fetch Oxidized running config and audit settings';
+            }
+            if (in_array('alerts_get', $names, true)) {
+                $followups[] = 'Build a chronological T-minus incident timeline';
+            }
+            if (in_array('device_get', $names, true) && ! in_array('links_list', $names, true)) {
+                $followups[] = 'Draw an LLDP topology & blast-radius diagram';
+            }
+            $followups = array_slice($followups, 0, 3);
+        }
+
+        return ['reply' => $clean, 'followups' => $followups];
     }
 }

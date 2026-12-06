@@ -603,7 +603,7 @@
                 <button type="button" id="btn-add-runbook" class="btn btn-default btn-xs"><i class="fa fa-plus"></i> Add Runbook</button>
             </div>
             <div class="panel-body">
-                <p class="help-block" style="margin-top:0;">Built-in commands: <code>/digest</code>, <code>/health</code>, <code>/morning</code>, <code>/handover</code>, <code>/correlate</code>, <code>/audit</code>, <code>/trace</code>, <code>/upgrade-check</code>, <code>/migrate</code>, <code>/topology</code>, <code>/rule</code>. Add your own custom <code>/commands</code> below.</p>
+                <p class="help-block" style="margin-top:0;">Built-in commands: <code>/digest</code>, <code>/health</code>, <code>/morning</code>, <code>/handover</code>, <code>/correlate</code>, <code>/audit</code>, <code>/trace</code>, <code>/timeline</code>, <code>/capacity</code>, <code>/upgrade-check</code>, <code>/migrate</code>, <code>/topology</code>, <code>/rule</code>. Add your own custom <code>/commands</code> below.</p>
                 <div id="runbooks-container" style="display:flex;flex-direction:column;gap:8px;"></div>
                 <input type="hidden" name="custom_runbooks_json" id="custom_runbooks_json" value="[]">
             </div>
@@ -769,6 +769,7 @@
                                 <th class="text-right">Prompt Tokens</th>
                                 <th class="text-right">Completion Tokens</th>
                                 <th class="text-right">Total Tokens</th>
+                                <th class="text-right">Est. Cost (USD)</th>
                             </tr>
                         </thead>
                         <tbody>
@@ -779,9 +780,16 @@
                                     <td class="text-right">{{ number_format((int) ($mRow['prompt_tokens'] ?? 0)) }}</td>
                                     <td class="text-right">{{ number_format((int) ($mRow['completion_tokens'] ?? 0)) }}</td>
                                     <td class="text-right"><strong>{{ number_format((int) ($mRow['total_tokens'] ?? 0)) }}</strong></td>
+                                    <td class="text-right"><strong>${{ number_format((float) ($mRow['estimated_cost_usd'] ?? 0), 3) }}</strong></td>
                                 </tr>
                             @endforeach
                         </tbody>
+                        <tfoot>
+                            <tr>
+                                <th colspan="5" class="text-right">Total Estimated Spend (approx.):</th>
+                                <th class="text-right">${{ number_format((float) ($uTotals['estimated_cost_usd'] ?? 0), 3) }}</th>
+                            </tr>
+                        </tfoot>
                     </table>
                 </div>
             @endif

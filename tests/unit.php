@@ -356,7 +356,7 @@ assert(SettingsStore::normalizeDataBackend('mcp_only') === SettingsStore::BACKEN
 assert(SettingsStore::normalizeDataBackend('invalid') === SettingsStore::BACKEND_NATIVE_FIRST);
 $native = new NativeLibreNmsToolset();
 $nativeSchemas = $native->getTools();
-assert(count($nativeSchemas) === 27);
+assert(count($nativeSchemas) === 28);
 assert(NativeLibreNmsToolset::handlesTool('device_get') === true);
 assert(NativeLibreNmsToolset::handlesTool('device_ports') === true);
 assert(NativeLibreNmsToolset::handlesTool('oxidized_config_get') === true);
@@ -365,6 +365,7 @@ assert(NativeLibreNmsToolset::handlesTool('nac_list') === true);
 assert(NativeLibreNmsToolset::handlesTool('device_graph') === true);
 assert(NativeLibreNmsToolset::handlesTool('port_graph') === true);
 assert(NativeLibreNmsToolset::handlesTool('sensor_graph') === true);
+assert(NativeLibreNmsToolset::handlesTool('fleet_capacity_scan') === true);
 assert(NativeLibreNmsToolset::handlesTool('nonexistent_tool') === false);
 $t24h = NativeLibreNmsToolset::parseRelativeTime('-24h');
 assert(abs((time() - 86400) - $t24h) <= 2);
@@ -405,5 +406,17 @@ assert(DeviceSshService::validateReadOnlyCommand('delete flash:boot.img')['ok'] 
 assert(DeviceSshService::normalizeApprovalMode('auto_run') === DeviceSshService::APPROVAL_AUTO);
 assert(DeviceSshService::normalizeApprovalMode('anything') === DeviceSshService::APPROVAL_REQUIRE);
 echo "PASS DeviceSshService strict read-only allowlist & guardrails\n";
+
+// 22. Follow-up chips extraction, /timeline & /capacity runbooks, and USD cost estimator
+$fu = AiAgentService::extractFollowups("All good.\n<!--FOLLOWUPS:[\"Check 7d error graph\",\"Pull Oxidized config\"]-->");
+assert($fu['reply'] === 'All good.' && count($fu['followups']) === 2 && $fu['followups'][0] === 'Check 7d error graph');
+$fuFb = AiAgentService::extractFollowups('Done.', [['name' => 'device_ports'], ['name' => 'alerts_get']]);
+assert(count($fuFb['followups']) >= 2);
+$rbCmds2 = array_column(SettingsStore::allRunbooks(), 'command');
+assert(in_array('/timeline', $rbCmds2, true) && in_array('/capacity', $rbCmds2, true));
+assert(TokenUsageStore::estimateCost('anthropic/claude-opus-4-6', 1_000_000, 100_000) === 22.5);
+assert(TokenUsageStore::estimateCost('deepseek/deepseek-v4.1-flash', 1_000_000, 100_000) === 0.38);
+assert(TokenUsageStore::estimateCost('qwen2.5:14b', 1_000_000, 100_000) === 0.0);
+echo "PASS Follow-up chips, /timeline & /capacity runbooks, and USD cost estimator\n";
 
 echo "All unit tests passed.\n";

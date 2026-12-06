@@ -134,14 +134,60 @@ final class TokenUsageStore
         usort($users, static fn (array $a, array $b): int => ((int) ($b['total_tokens'] ?? 0)) <=> ((int) ($a['total_tokens'] ?? 0)));
 
         $models = array_values(array_filter((array) ($data['models'] ?? []), 'is_array'));
+        $totalEstCost = 0.0;
+        foreach ($models as &$m) {
+            $est = self::estimateCost(
+                (string) ($m['model'] ?? ''),
+                (int) ($m['prompt_tokens'] ?? 0),
+                (int) ($m['completion_tokens'] ?? 0)
+            );
+            $m['estimated_cost_usd'] = $est;
+            $totalEstCost += $est;
+        }
+        unset($m);
         usort($models, static fn (array $a, array $b): int => ((int) ($b['total_tokens'] ?? 0)) <=> ((int) ($a['total_tokens'] ?? 0)));
 
+        $totals = is_array($data['totals'] ?? null) ? $data['totals'] : [];
+        $totals['estimated_cost_usd'] = round($totalEstCost, 4);
+
         return [
-            'totals' => $data['totals'],
+            'totals' => $totals,
             'users' => $users,
             'models' => $models,
             'daily' => is_array($data['daily'] ?? null) ? $data['daily'] : [],
         ];
+    }
+
+    /**
+     * Estimates USD spend for a model using typical published $/1M token rates.
+     * Local Ollama / self-hosted models without cloud pricing return 0.0.
+     */
+    public static function estimateCost(string $model, int $promptTokens, int $completionTokens): float
+    {
+        $m = strtolower(trim($model));
+        if ($m === '') {
+            return 0.0;
+        }
+
+        // [input_per_1m, output_per_1m] in USD
+        $rates = match (true) {
+            str_contains($m, 'claude-opus') || str_contains($m, 'opus-4') => [15.0, 75.0],
+            str_contains($m, 'claude-sonnet') || str_contains($m, 'sonnet-4') || str_contains($m, 'sonnet-3') => [3.0, 15.0],
+            str_contains($m, 'claude-haiku') || str_contains($m, 'haiku') => [0.80, 4.0],
+            str_contains($m, 'gpt-4o-mini') => [0.15, 0.60],
+            str_contains($m, 'gpt-4o') || str_contains($m, 'gpt-4.1') => [2.50, 10.0],
+            str_contains($m, 'gpt-5') => [1.25, 10.0],
+            str_contains($m, 'gemini-2.5-pro') || str_contains($m, 'gemini-pro') => [1.25, 10.0],
+            str_contains($m, 'gemini-2.5-flash') || str_contains($m, 'gemini-2.0-flash') || str_contains($m, 'flash-lite') => [0.15, 0.60],
+            str_contains($m, 'deepseek') && str_contains($m, 'r1') => [0.55, 2.19],
+            str_contains($m, 'deepseek') => [0.27, 1.10],
+            str_contains($m, 'qwen') && ! str_contains($m, ':') => [0.30, 1.20],
+            default => [0.0, 0.0], // local Ollama / unknown model
+        };
+
+        $cost = (($promptTokens / 1_000_000) * $rates[0]) + (($completionTokens / 1_000_000) * $rates[1]);
+
+        return round(max(0.0, $cost), 4);
     }
 
     /**

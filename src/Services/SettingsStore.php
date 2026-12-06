@@ -624,6 +624,16 @@ PROMPT;
                 'prompt' => 'Query LibreNMS device links (LLDP/CDP neighbors, ports, uplinks, and active alerts) and draw a clean Mermaid diagram (```mermaid flowchart LR ... ```) showing the topology and blast radius if the target device or uplink fails, followed by a brief impact summary for:',
             ],
             [
+                'command' => '/timeline',
+                'label' => 'Incident Root-Cause Chronological Timeline',
+                'prompt' => 'Build a chronological T-minus Incident Root-Cause Timeline for the target device or alert by correlating LibreNMS eventlogs, syslogs, outages, active alerts, Graylog errors, and recent Oxidized config changes. Present a crisp timestamped timeline table (Time | Source | Event | Significance) followed by a Root-Cause Verdict with confidence level for:',
+            ],
+            [
+                'command' => '/capacity',
+                'label' => 'Fleet Capacity & Failing-Optic Predictor',
+                'prompt' => 'Run fleet_capacity_scan to produce a Proactive Preventive-Maintenance & Capacity Report: 1) Marginal/failing optical transceivers (dBm near low thresholds) before links drop, 2) High-utilization uplinks approaching saturation, 3) Ports with active error deltas right now, and 4) Devices with >80% disk or memory pressure. Prioritize by urgency.',
+            ],
+            [
                 'command' => '/rule',
                 'label' => 'LibreNMS Alert Rule Helper',
                 'prompt' => 'Help me design a LibreNMS Alert Rule (conditions, SQL/macros, severity, delay, and exclusion recommendations) for the following requirement:',

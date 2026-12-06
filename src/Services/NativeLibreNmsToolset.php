@@ -79,6 +79,7 @@ final class NativeLibreNmsToolset
             'device_graph',
             'port_graph',
             'sensor_graph',
+            'fleet_capacity_scan',
         ];
     }
 
@@ -413,10 +414,22 @@ final class NativeLibreNmsToolset
                     'properties' => [
                         'sensor_id' => ['type' => 'integer', 'description' => 'Numeric LibreNMS sensor_id.'],
                         'from' => ['type' => 'string', 'description' => 'Time window start (default: -24h). Examples: -6h, -24h, -7d, -30d.'],
-                        'width' => ['type' => 'integer', 'description' => 'Image width in pixels (default 720, max 1200).'],
-                        'height' => ['type' => 'integer', 'description' => 'Image height in pixels (default 260, max 600).'],
+                        'width' => ['type' => 'integer', 'description' => 'Image width in pixels (default 520, max 1200).'],
+                        'height' => ['type' => 'integer', 'description' => 'Image height in pixels (default 170, max 600).'],
                     ],
                     'required' => ['sensor_id'],
+                ],
+            ],
+            [
+                'name' => 'fleet_capacity_scan',
+                'description' => 'Proactive preventive-maintenance scan across LibreNMS: finds optical transceivers (dBm) approaching or below low thresholds (failing SFPs), high-utilization up interfaces (>65% of ifSpeed), ports with active error deltas, and storage/memory pools above 80%.',
+                'inputSchema' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'device_id' => ['type' => 'integer', 'description' => 'Optional device_id to scope the scan to a single device.'],
+                        'util_threshold_pct' => ['type' => 'integer', 'description' => 'Port utilization % threshold (default 65).'],
+                        'limit' => ['type' => 'integer', 'description' => 'Max items per category (default 20).'],
+                    ],
                 ],
             ],
         ];
@@ -469,6 +482,7 @@ final class NativeLibreNmsToolset
             'oxidized_list' => $this->oxidizedList($args),
             'oxidized_config_get' => $this->oxidizedConfigGet($args),
             'oxidized_config_search' => $this->oxidizedConfigSearch($args),
+            'fleet_capacity_scan' => $this->fleetCapacityScan($args),
             default => throw new RuntimeException("Unsupported native tool: {$toolName}"),
         };
 
@@ -1491,6 +1505,103 @@ final class NativeLibreNmsToolset
             'images' => [$imgPayload],
             'isError' => false,
             'truncated' => false,
+        ];
+    }
+
+    /** @return array<string, mixed> */
+    private function fleetCapacityScan(array $args): array
+    {
+        $limit = max(5, min(50, (int) ($args['limit'] ?? 20)));
+        $utilThreshold = max(10, min(99, (int) ($args['util_threshold_pct'] ?? 65)));
+        $deviceId = ! empty($args['device_id']) ? (int) $args['device_id'] : null;
+        if ($deviceId !== null) {
+            $this->assertDeviceAllowed($deviceId);
+        }
+
+        // 1. Failing / marginal optical transceivers (dBm within 2 dB of low limit or below threshold)
+        $opticsQb = DB::table('sensors as s')
+            ->join('devices as d', 'd.device_id', '=', 's.device_id')
+            ->select(['s.sensor_id', 's.device_id', 'd.hostname', 's.sensor_descr', 's.sensor_current', 's.sensor_limit_low', 's.sensor_limit_low_warn'])
+            ->where('s.sensor_deleted', 0)
+            ->where('s.sensor_class', 'dbm')
+            ->where('s.sensor_current', '>', -100) // exclude invalid/unplugged -2147483 readings
+            ->where(static function ($w): void {
+                $w->whereRaw('(s.sensor_limit_low_warn IS NOT NULL AND s.sensor_current <= s.sensor_limit_low_warn + 2)')
+                    ->orWhereRaw('(s.sensor_limit_low IS NOT NULL AND s.sensor_current <= s.sensor_limit_low + 3)');
+            });
+        $this->scopeByDevice($opticsQb, 's.device_id');
+        if ($deviceId !== null) {
+            $opticsQb->where('s.device_id', $deviceId);
+        }
+        $failingOptics = $opticsQb->orderBy('s.sensor_current')->limit($limit)->get()->map(static fn ($r) => (array) $r)->all();
+
+        // 2. High-utilization interfaces (> utilThreshold% of ifSpeed)
+        $portsQb = DB::table('ports as p')
+            ->join('devices as d', 'd.device_id', '=', 'p.device_id')
+            ->select([
+                'p.port_id', 'p.device_id', 'd.hostname', 'p.ifName', 'p.ifAlias', 'p.ifSpeed',
+                'p.ifInOctets_rate', 'p.ifOutOctets_rate',
+                DB::raw('ROUND(GREATEST(COALESCE(p.ifInOctets_rate,0), COALESCE(p.ifOutOctets_rate,0)) * 800 / p.ifSpeed, 1) as util_pct'),
+            ])
+            ->where('p.deleted', 0)
+            ->where('p.ifOperStatus', 'up')
+            ->where('p.ifSpeed', '>', 0)
+            ->whereRaw('GREATEST(COALESCE(p.ifInOctets_rate,0), COALESCE(p.ifOutOctets_rate,0)) * 800 / p.ifSpeed >= ?', [$utilThreshold]);
+        $this->scopeByDevice($portsQb, 'p.device_id');
+        if ($deviceId !== null) {
+            $portsQb->where('p.device_id', $deviceId);
+        }
+        $hotPorts = $portsQb->orderByDesc('util_pct')->limit($limit)->get()->map(static fn ($r) => (array) $r)->all();
+
+        // 3. Ports with active error deltas right now
+        $errQb = DB::table('ports as p')
+            ->join('devices as d', 'd.device_id', '=', 'p.device_id')
+            ->select(['p.port_id', 'p.device_id', 'd.hostname', 'p.ifName', 'p.ifAlias', 'p.ifInErrors_delta', 'p.ifOutErrors_delta', 'p.ifInErrors', 'p.ifOutErrors'])
+            ->where('p.deleted', 0)
+            ->where('p.ifOperStatus', 'up')
+            ->whereRaw('(COALESCE(p.ifInErrors_delta,0) > 0 OR COALESCE(p.ifOutErrors_delta,0) > 0)');
+        $this->scopeByDevice($errQb, 'p.device_id');
+        if ($deviceId !== null) {
+            $errQb->where('p.device_id', $deviceId);
+        }
+        $activeErrorPorts = $errQb->orderByRaw('(COALESCE(p.ifInErrors_delta,0)+COALESCE(p.ifOutErrors_delta,0)) DESC')->limit($limit)->get()->map(static fn ($r) => (array) $r)->all();
+
+        // 4. High storage & mempool usage (>= 80%)
+        $highStorage = [];
+        if (Schema::hasTable('storage')) {
+            $stQb = DB::table('storage as st')
+                ->join('devices as d', 'd.device_id', '=', 'st.device_id')
+                ->select(['st.device_id', 'd.hostname', 'st.storage_descr', 'st.storage_perc', 'st.storage_perc_warn'])
+                ->where('st.storage_perc', '>=', 80);
+            $this->scopeByDevice($stQb, 'st.device_id');
+            if ($deviceId !== null) {
+                $stQb->where('st.device_id', $deviceId);
+            }
+            $highStorage = $stQb->orderByDesc('st.storage_perc')->limit($limit)->get()->map(static fn ($r) => (array) $r)->all();
+        }
+
+        $highMemory = [];
+        if (Schema::hasTable('mempools')) {
+            $mpQb = DB::table('mempools as m')
+                ->join('devices as d', 'd.device_id', '=', 'm.device_id')
+                ->select(['m.device_id', 'd.hostname', 'm.mempool_descr', 'm.mempool_perc', 'm.mempool_perc_warn'])
+                ->where('m.mempool_deleted', 0)
+                ->where('m.mempool_perc', '>=', 80);
+            $this->scopeByDevice($mpQb, 'm.device_id');
+            if ($deviceId !== null) {
+                $mpQb->where('m.device_id', $deviceId);
+            }
+            $highMemory = $mpQb->orderByDesc('m.mempool_perc')->limit($limit)->get()->map(static fn ($r) => (array) $r)->all();
+        }
+
+        return [
+            'source' => 'native_db',
+            'util_threshold_pct' => $utilThreshold,
+            'failing_or_marginal_optics' => $failingOptics,
+            'high_utilization_ports' => $hotPorts,
+            'active_error_ports' => $activeErrorPorts,
+            'high_storage_usage' => $highStorage,
+            'high_memory_usage' => $highMemory,
         ];
     }
 }

@@ -717,7 +717,20 @@
                         activeConvId = data.conversation_id;
                         setActiveConvId(activeConvId);
                     }
-                    streamDrawerMsg(data.reply, data.tools_used || [], data.images || []);
+                    const dBox = streamDrawerMsg(data.reply, data.tools_used || [], data.images || []);
+                    if (data.followups && data.followups.length) {
+                        const fuRow = document.createElement('div');
+                        fuRow.style.cssText = 'display:flex;flex-wrap:wrap;gap:5px;margin-top:6px;flex-shrink:0;';
+                        data.followups.forEach(function (q) {
+                            const chip = document.createElement('button');
+                            chip.type = 'button';
+                            chip.style.cssText = 'font-size:11px;padding:3px 9px;border-radius:12px;border:1px solid ' + borderCol + ';background:transparent;color:inherit;cursor:pointer;text-align:left;';
+                            chip.textContent = '→ ' + q;
+                            chip.addEventListener('click', function () { sendQuestion(q); });
+                            fuRow.appendChild(chip);
+                        });
+                        msgsEl.appendChild(fuRow);
+                    }
                     if (data.pending_actions && data.pending_actions.length) {
                         data.pending_actions.forEach(function (act) {
                             const card = document.createElement('div');
