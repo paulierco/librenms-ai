@@ -634,6 +634,26 @@ PROMPT;
                 'prompt' => 'Run fleet_capacity_scan to produce a Proactive Preventive-Maintenance & Capacity Report: 1) Marginal/failing optical transceivers (dBm near low thresholds) before links drop, 2) High-utilization uplinks approaching saturation, 3) Ports with active error deltas right now, and 4) Devices with >80% disk or memory pressure. Prioritize by urgency.',
             ],
             [
+                'command' => '/postmortem',
+                'label' => 'Executive Incident Postmortem Report',
+                'prompt' => 'Generate a ready-to-share Executive Incident Postmortem using device_outages, device_availability, logs_alertlog, logs_eventlog, log_pattern_cluster, Graylog (if enabled), and oxidized_diff (if available). Structure cleanly into: 1) Executive Summary & Severity, 2) Downtime & Blast-Radius Impact, 3) Chronological Timeline (UTC), 4) Root Cause Analysis, 5) Resolution & Verification, and 6) Preventive Action Items for:',
+            ],
+            [
+                'command' => '/alert-audit',
+                'label' => 'Alert Fatigue & Blind-Spot Optimizer',
+                'prompt' => 'Run alert_noise_audit (30d) to identify our noisiest/flappiest alert rules, noisiest devices, and alerting blind spots (unalerted down BGP peers or active-error ports). Recommend specific LibreNMS alert rule delay, threshold, and coverage improvements.',
+            ],
+            [
+                'command' => '/changes',
+                'label' => 'Oxidized Config Change & Diff Correlation',
+                'prompt' => 'Run oxidized_versions and oxidized_diff for the target device to inspect recent line-by-line configuration changes, and correlate them with eventlogs, alerts, and routing/interface state for:',
+            ],
+            [
+                'command' => '/blast-radius',
+                'label' => 'Multi-Hop LLDP Blast-Radius & Impact Map',
+                'prompt' => 'Run blast_radius (2 hops) on the target device to quantify downstream switches, active up ports, NAC clients, and BGP/OSPF peers impacted if it fails, and render a clean ```mermaid flowchart LR``` dependency map for:',
+            ],
+            [
                 'command' => '/rule',
                 'label' => 'LibreNMS Alert Rule Helper',
                 'prompt' => 'Help me design a LibreNMS Alert Rule (conditions, SQL/macros, severity, delay, and exclusion recommendations) for the following requirement:',

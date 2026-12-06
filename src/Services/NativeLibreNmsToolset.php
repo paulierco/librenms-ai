@@ -76,10 +76,15 @@ final class NativeLibreNmsToolset
             'oxidized_list',
             'oxidized_config_get',
             'oxidized_config_search',
+            'oxidized_versions',
+            'oxidized_diff',
             'device_graph',
             'port_graph',
             'sensor_graph',
             'fleet_capacity_scan',
+            'alert_noise_audit',
+            'log_pattern_cluster',
+            'blast_radius',
         ];
     }
 
@@ -432,6 +437,67 @@ final class NativeLibreNmsToolset
                     ],
                 ],
             ],
+            [
+                'name' => 'oxidized_versions',
+                'description' => 'List recent Oxidized configuration backup versions (git commit OIDs & timestamps) for a device — great for change correlation.',
+                'inputSchema' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'device_id' => ['type' => 'integer', 'description' => 'Numeric LibreNMS device_id.'],
+                        'hostname' => ['type' => 'string', 'description' => 'Device hostname if device_id is not provided.'],
+                        'limit' => ['type' => 'integer', 'description' => 'Max versions to return (default 10).'],
+                    ],
+                ],
+            ],
+            [
+                'name' => 'oxidized_diff',
+                'description' => 'Fetch a line-by-line Oxidized configuration diff for a device between two versions (defaults to comparing the latest config against the previous backup).',
+                'inputSchema' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'device_id' => ['type' => 'integer', 'description' => 'Numeric LibreNMS device_id.'],
+                        'hostname' => ['type' => 'string', 'description' => 'Device hostname if device_id is not provided.'],
+                        'oid' => ['type' => 'string', 'description' => 'Optional newer git OID (defaults to latest version).'],
+                        'oid2' => ['type' => 'string', 'description' => 'Optional older git OID (defaults to previous version).'],
+                    ],
+                ],
+            ],
+            [
+                'name' => 'alert_noise_audit',
+                'description' => 'Datadog Watchdog / Davis style alert fatigue & blind-spot audit over the last N days: ranks noisiest alert rules, noisiest devices, and detects alerting blind spots (errored ports or down BGP peers with no active alerts).',
+                'inputSchema' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'days' => ['type' => 'integer', 'description' => 'Lookback window in days (default 30, max 90).'],
+                        'limit' => ['type' => 'integer', 'description' => 'Max rows per ranking (default 15).'],
+                    ],
+                ],
+            ],
+            [
+                'name' => 'log_pattern_cluster',
+                'description' => 'Datadog Log Patterns style clustering: compresses hundreds/thousands of LibreNMS syslog & eventlog lines into Top N normalized templates (masking IPs, MACs, ports, numbers) with counts and sample messages.',
+                'inputSchema' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'device_id' => ['type' => 'integer', 'description' => 'Optional device_id filter.'],
+                        'hours' => ['type' => 'integer', 'description' => 'Lookback hours (default 24, max 168).'],
+                        'source' => ['type' => 'string', 'description' => 'Log source: "both" (default), "syslog", or "eventlog".'],
+                        'limit' => ['type' => 'integer', 'description' => 'Top templates to return (default 15).'],
+                    ],
+                ],
+            ],
+            [
+                'name' => 'blast_radius',
+                'description' => 'Dynatrace Smartscape style multi-hop LLDP/CDP dependency & blast-radius analyzer: walks 1-3 hops from a device to count impacted neighbor devices, active ports, NAC clients, and BGP/OSPF peers, plus returns clean edges for a Mermaid diagram.',
+                'inputSchema' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'device_id' => ['type' => 'integer', 'description' => 'Numeric LibreNMS device_id.'],
+                        'hostname' => ['type' => 'string', 'description' => 'Device hostname if device_id is not provided.'],
+                        'hops' => ['type' => 'integer', 'description' => 'Max LLDP/CDP hops to walk (1-3, default 2).'],
+                    ],
+                ],
+            ],
         ];
     }
 
@@ -482,7 +548,12 @@ final class NativeLibreNmsToolset
             'oxidized_list' => $this->oxidizedList($args),
             'oxidized_config_get' => $this->oxidizedConfigGet($args),
             'oxidized_config_search' => $this->oxidizedConfigSearch($args),
+            'oxidized_versions' => $this->oxidizedVersions($args),
+            'oxidized_diff' => $this->oxidizedDiff($args),
             'fleet_capacity_scan' => $this->fleetCapacityScan($args),
+            'alert_noise_audit' => $this->alertNoiseAudit($args),
+            'log_pattern_cluster' => $this->logPatternCluster($args),
+            'blast_radius' => $this->blastRadius($args),
             default => throw new RuntimeException("Unsupported native tool: {$toolName}"),
         };
 
@@ -1602,6 +1673,371 @@ final class NativeLibreNmsToolset
             'active_error_ports' => $activeErrorPorts,
             'high_storage_usage' => $highStorage,
             'high_memory_usage' => $highMemory,
+        ];
+    }
+
+    /** @return array<string, mixed> */
+    private function oxidizedVersions(array $args): array
+    {
+        $baseUrl = $this->oxidizedBaseUrl();
+        $nodeFull = $this->resolveOxidizedFullName($baseUrl, $args);
+        $limit = max(1, min(30, (int) ($args['limit'] ?? 10)));
+
+        $json = $this->httpGet($baseUrl.'/node/version?node_full='.rawurlencode($nodeFull).'&format=json');
+        $versions = json_decode($json, true);
+        if (! is_array($versions)) {
+            throw new RuntimeException('Oxidized did not return version history (git versioning may be disabled).');
+        }
+
+        $out = [];
+        foreach (array_slice($versions, 0, $limit) as $v) {
+            if (! is_array($v)) {
+                continue;
+            }
+            $out[] = [
+                'oid' => (string) ($v['oid'] ?? ''),
+                'date' => (string) ($v['date'] ?? ''),
+                'time' => (string) ($v['time'] ?? ''),
+                'author' => is_array($v['author'] ?? null) ? (string) ($v['author']['name'] ?? '') : (string) ($v['author'] ?? ''),
+                'message' => (string) ($v['message'] ?? ''),
+            ];
+        }
+
+        return ['source' => 'native_oxidized', 'node_full' => $nodeFull, 'count' => count($out), 'versions' => $out];
+    }
+
+    /** @return array<string, mixed> */
+    private function oxidizedDiff(array $args): array
+    {
+        $baseUrl = $this->oxidizedBaseUrl();
+        $nodeFull = $this->resolveOxidizedFullName($baseUrl, $args);
+        $parts = explode('/', $nodeFull, 2);
+        $group = count($parts) === 2 ? $parts[0] : '';
+        $node = count($parts) === 2 ? $parts[1] : $parts[0];
+
+        $oid = trim((string) ($args['oid'] ?? ''));
+        $oid2 = trim((string) ($args['oid2'] ?? ''));
+
+        if ($oid === '' || $oid2 === '') {
+            $ver = $this->oxidizedVersions(['hostname' => $node, 'device_id' => $args['device_id'] ?? null, 'limit' => 5]);
+            $list = (array) ($ver['versions'] ?? []);
+            if (count($list) < 2) {
+                return [
+                    'source' => 'native_oxidized',
+                    'node_full' => $nodeFull,
+                    'has_diff' => false,
+                    'note' => 'Fewer than 2 config versions exist in Oxidized for this device.',
+                ];
+            }
+            if ($oid === '') {
+                $oid = (string) ($list[0]['oid'] ?? '');
+            }
+            if ($oid2 === '') {
+                $oid2 = (string) ($list[1]['oid'] ?? '');
+            }
+        }
+
+        $qs = http_build_query([
+            'node' => $node,
+            'group' => $group,
+            'oid' => $oid,
+            'oid2' => $oid2,
+            'format' => 'text',
+        ]);
+        $diffText = $this->httpGet($baseUrl.'/node/version/diffs?'.$qs);
+
+        return [
+            'source' => 'native_oxidized',
+            'node_full' => $nodeFull,
+            'oid_new' => $oid,
+            'oid_old' => $oid2,
+            'has_diff' => trim($diffText) !== '',
+            'diff' => trim($diffText) !== '' ? $diffText : '(no differences between selected versions)',
+        ];
+    }
+
+    /** @param array<string, mixed> $args */
+    private function resolveOxidizedFullName(string $baseUrl, array $args): string
+    {
+        $hostname = trim((string) ($args['hostname'] ?? ''));
+        if (! empty($args['device_id'])) {
+            $deviceId = (int) $args['device_id'];
+            $this->assertDeviceAllowed($deviceId);
+            $row = DB::table('devices')->select(['hostname', 'sysName'])->where('device_id', $deviceId)->first();
+            if ($row !== null && $hostname === '') {
+                $hostname = (string) ($row->hostname ?: $row->sysName);
+            }
+        }
+        if ($hostname === '') {
+            throw new RuntimeException('device_id or hostname is required for Oxidized lookup.');
+        }
+
+        try {
+            $infoJson = $this->httpGet($baseUrl.'/node/show/'.rawurlencode($hostname).'?format=json');
+            $info = json_decode($infoJson, true);
+            if (is_array($info) && ! empty($info['full_name'])) {
+                return (string) $info['full_name'];
+            }
+        } catch (Throwable) {
+            // Fall through to raw hostname
+        }
+
+        return $hostname;
+    }
+
+    /** @return array<string, mixed> */
+    private function alertNoiseAudit(array $args): array
+    {
+        $days = max(1, min(90, (int) ($args['days'] ?? 30)));
+        $limit = max(5, min(30, (int) ($args['limit'] ?? 15)));
+        $since = date('Y-m-d H:i:s', time() - ($days * 86400));
+
+        // 1. Noisiest alert rules
+        $rulesQb = DB::table('alert_log as al')
+            ->leftJoin('alert_rules as r', 'r.id', '=', 'al.rule_id')
+            ->select([
+                'al.rule_id',
+                'r.name as rule_name',
+                'r.severity',
+                DB::raw('COUNT(*) as total_events'),
+                DB::raw('SUM(CASE WHEN al.state = 1 THEN 1 ELSE 0 END) as fires'),
+                DB::raw('COUNT(DISTINCT al.device_id) as affected_devices'),
+            ])
+            ->where('al.time_logged', '>=', $since)
+            ->groupBy('al.rule_id', 'r.name', 'r.severity');
+        $this->scopeByDevice($rulesQb, 'al.device_id');
+        $noisyRules = $rulesQb->orderByDesc('total_events')->limit($limit)->get()->map(static fn ($r) => (array) $r)->all();
+
+        // 2. Noisiest devices
+        $devQb = DB::table('alert_log as al')
+            ->leftJoin('devices as d', 'd.device_id', '=', 'al.device_id')
+            ->select([
+                'al.device_id',
+                'd.hostname',
+                DB::raw('COUNT(*) as total_events'),
+                DB::raw('SUM(CASE WHEN al.state = 1 THEN 1 ELSE 0 END) as fires'),
+            ])
+            ->where('al.time_logged', '>=', $since)
+            ->groupBy('al.device_id', 'd.hostname');
+        $this->scopeByDevice($devQb, 'al.device_id');
+        $noisyDevices = $devQb->orderByDesc('total_events')->limit($limit)->get()->map(static fn ($r) => (array) $r)->all();
+
+        // 3. Blind spots: down BGP peers & active-error ports on devices with 0 active alerts
+        $activeAlertDevIds = DB::table('alerts')->where('state', 1)->pluck('device_id')->unique()->all();
+
+        $downBgpQb = DB::table('bgpPeers as b')
+            ->join('devices as d', 'd.device_id', '=', 'b.device_id')
+            ->select(['b.device_id', 'd.hostname', 'b.bgpPeerIdentifier', 'b.bgpPeerRemoteAs', 'b.bgpPeerState'])
+            ->where('b.bgpPeerState', '!=', 'established')
+            ->where('b.bgpPeerAdminStatus', 'start');
+        $this->scopeByDevice($downBgpQb, 'b.device_id');
+        if ($activeAlertDevIds !== []) {
+            $downBgpQb->whereNotIn('b.device_id', $activeAlertDevIds);
+        }
+        $blindBgp = $downBgpQb->limit(10)->get()->map(static fn ($r) => (array) $r)->all();
+
+        $errPortsQb = DB::table('ports as p')
+            ->join('devices as d', 'd.device_id', '=', 'p.device_id')
+            ->select(['p.port_id', 'p.device_id', 'd.hostname', 'p.ifName', 'p.ifInErrors_delta', 'p.ifOutErrors_delta', 'p.ifInErrors'])
+            ->where('p.deleted', 0)
+            ->where('p.ifOperStatus', 'up')
+            ->whereRaw('(COALESCE(p.ifInErrors_delta,0) > 0 OR COALESCE(p.ifOutErrors_delta,0) > 0)');
+        $this->scopeByDevice($errPortsQb, 'p.device_id');
+        if ($activeAlertDevIds !== []) {
+            $errPortsQb->whereNotIn('p.device_id', $activeAlertDevIds);
+        }
+        $blindPorts = $errPortsQb->limit(10)->get()->map(static fn ($r) => (array) $r)->all();
+
+        return [
+            'source' => 'native_db',
+            'lookback_days' => $days,
+            'noisiest_rules' => $noisyRules,
+            'noisiest_devices' => $noisyDevices,
+            'blind_spots' => [
+                'unalerted_down_bgp_peers' => $blindBgp,
+                'unalerted_active_error_ports' => $blindPorts,
+            ],
+        ];
+    }
+
+    /**
+     * Normalizes a raw log line into a cluster template by masking IPs, MACs,
+     * interface indices, hex tokens, and numbers.
+     */
+    public static function normalizeLogPattern(string $msg): string
+    {
+        $s = trim($msg);
+        $s = (string) preg_replace('/\b([0-9a-fA-F]{2}[:-]){5}[0-9a-fA-F]{2}\b/', '<MAC>', $s);
+        $s = (string) preg_replace('/\b\d{1,3}(?:\.\d{1,3}){3}(?:\/\d{1,2})?\b/', '<IP>', $s);
+        $s = (string) preg_replace('/\b\d+\/\d+\/\d+[a-zA-Z0-9]*\b/', '<PORT>', $s);
+        $s = (string) preg_replace('/\b0x[0-9a-fA-F]+\b/', '<HEX>', $s);
+        $s = (string) preg_replace('/\b\d+\b/', '<N>', $s);
+        $s = (string) preg_replace('/\s+/', ' ', $s);
+
+        return substr($s, 0, 220);
+    }
+
+    /** @return array<string, mixed> */
+    private function logPatternCluster(array $args): array
+    {
+        $hours = max(1, min(168, (int) ($args['hours'] ?? 24)));
+        $limit = max(5, min(30, (int) ($args['limit'] ?? 15)));
+        $source = strtolower(trim((string) ($args['source'] ?? 'both')));
+        $deviceId = ! empty($args['device_id']) ? (int) $args['device_id'] : null;
+        if ($deviceId !== null) {
+            $this->assertDeviceAllowed($deviceId);
+        }
+        $since = date('Y-m-d H:i:s', time() - ($hours * 3600));
+
+        $clusters = [];
+        $totalLines = 0;
+
+        $ingest = static function (string $srcName, string $msg, string $ts, string $host) use (&$clusters, &$totalLines): void {
+            $totalLines++;
+            $tpl = self::normalizeLogPattern($msg);
+            $key = $srcName.'|'.$tpl;
+            if (! isset($clusters[$key])) {
+                $clusters[$key] = [
+                    'source' => $srcName,
+                    'template' => $tpl,
+                    'count' => 0,
+                    'first_seen' => $ts,
+                    'last_seen' => $ts,
+                    'sample_host' => $host,
+                    'sample_message' => substr(trim($msg), 0, 240),
+                ];
+            }
+            $clusters[$key]['count']++;
+            if ($ts < $clusters[$key]['first_seen']) {
+                $clusters[$key]['first_seen'] = $ts;
+            }
+            if ($ts > $clusters[$key]['last_seen']) {
+                $clusters[$key]['last_seen'] = $ts;
+            }
+        };
+
+        if ($source === 'both' || $source === 'eventlog') {
+            $evQb = DB::table('eventlog as e')
+                ->leftJoin('devices as d', 'd.device_id', '=', 'e.device_id')
+                ->select(['e.message', 'e.datetime', 'd.hostname'])
+                ->where('e.datetime', '>=', $since);
+            $this->scopeByDevice($evQb, 'e.device_id');
+            if ($deviceId !== null) {
+                $evQb->where('e.device_id', $deviceId);
+            }
+            foreach ($evQb->orderByDesc('e.datetime')->limit(2000)->get() as $r) {
+                $ingest('eventlog', (string) ($r->message ?? ''), (string) ($r->datetime ?? ''), (string) ($r->hostname ?? ''));
+            }
+        }
+
+        if ($source === 'both' || $source === 'syslog') {
+            $syQb = DB::table('syslog as s')
+                ->leftJoin('devices as d', 'd.device_id', '=', 's.device_id')
+                ->select(['s.msg', 's.timestamp', 'd.hostname'])
+                ->where('s.timestamp', '>=', $since);
+            $this->scopeByDevice($syQb, 's.device_id');
+            if ($deviceId !== null) {
+                $syQb->where('s.device_id', $deviceId);
+            }
+            foreach ($syQb->orderByDesc('s.timestamp')->limit(3000)->get() as $r) {
+                $ingest('syslog', (string) ($r->msg ?? ''), (string) ($r->timestamp ?? ''), (string) ($r->hostname ?? ''));
+            }
+        }
+
+        $list = array_values($clusters);
+        usort($list, static fn (array $a, array $b): int => $b['count'] <=> $a['count']);
+
+        return [
+            'source' => 'native_db',
+            'hours' => $hours,
+            'total_lines_scanned' => $totalLines,
+            'unique_templates' => count($list),
+            'top_patterns' => array_slice($list, 0, $limit),
+        ];
+    }
+
+    /** @return array<string, mixed> */
+    private function blastRadius(array $args): array
+    {
+        $deviceId = (int) ($args['device_id'] ?? 0);
+        if ($deviceId <= 0 && ! empty($args['hostname'])) {
+            $h = trim((string) $args['hostname']);
+            $deviceId = (int) (DB::table('devices')->where('hostname', $h)->orWhere('sysName', $h)->orWhere('display', $h)->value('device_id') ?? 0);
+        }
+        if ($deviceId <= 0) {
+            throw new RuntimeException('blast_radius requires device_id or hostname.');
+        }
+        $this->assertDeviceAllowed($deviceId);
+
+        $maxHops = max(1, min(3, (int) ($args['hops'] ?? 2)));
+        $rootHost = (string) (DB::table('devices')->where('device_id', $deviceId)->value('hostname') ?? ('device_'.$deviceId));
+
+        $visited = [$deviceId => 0];
+        $frontier = [$deviceId];
+        $edges = [];
+        $nodes = [$deviceId => ['device_id' => $deviceId, 'hostname' => $rootHost, 'hop' => 0]];
+
+        for ($hop = 1; $hop <= $maxHops && $frontier !== []; $hop++) {
+            $links = DB::table('links as l')
+                ->leftJoin('ports as lp', 'lp.port_id', '=', 'l.local_port_id')
+                ->select(['l.local_device_id', 'lp.ifName as local_port', 'l.remote_device_id', 'l.remote_hostname', 'l.remote_port', 'l.protocol'])
+                ->whereIn('l.local_device_id', $frontier)
+                ->where('l.active', 1)
+                ->limit(250)
+                ->get();
+
+            $nextFrontier = [];
+            foreach ($links as $lk) {
+                $srcId = (int) $lk->local_device_id;
+                $dstId = (int) ($lk->remote_device_id ?? 0);
+                $dstHost = trim((string) ($lk->remote_hostname ?? ''));
+                if ($dstHost === '' && $dstId > 0) {
+                    $dstHost = (string) (DB::table('devices')->where('device_id', $dstId)->value('hostname') ?? ('device_'.$dstId));
+                }
+                if ($dstHost === '') {
+                    continue;
+                }
+                $edges[] = [
+                    'from_device_id' => $srcId,
+                    'from_hostname' => $nodes[$srcId]['hostname'] ?? ('device_'.$srcId),
+                    'local_port' => (string) ($lk->local_port ?? ''),
+                    'to_device_id' => $dstId,
+                    'to_hostname' => $dstHost,
+                    'remote_port' => (string) ($lk->remote_port ?? ''),
+                    'protocol' => (string) ($lk->protocol ?? 'lldp'),
+                    'hop' => $hop,
+                ];
+                if ($dstId > 0 && ! isset($visited[$dstId])) {
+                    $visited[$dstId] = $hop;
+                    $nodes[$dstId] = ['device_id' => $dstId, 'hostname' => $dstHost, 'hop' => $hop];
+                    $nextFrontier[] = $dstId;
+                }
+            }
+            $frontier = array_values(array_unique($nextFrontier));
+        }
+
+        $impactedIds = array_keys($visited);
+        $activePorts = (int) DB::table('ports')->whereIn('device_id', $impactedIds)->where('deleted', 0)->where('ifOperStatus', 'up')->count();
+        $bgpPeers = (int) DB::table('bgpPeers')->whereIn('device_id', $impactedIds)->where('bgpPeerState', 'established')->count();
+        $ospfNbrs = (int) DB::table('ospf_nbrs')->whereIn('device_id', $impactedIds)->count();
+        $nacClients = Schema::hasTable('ports_nac')
+            ? (int) DB::table('ports_nac')->whereIn('device_id', $impactedIds)->where('historical', 0)->count()
+            : 0;
+
+        return [
+            'source' => 'native_db',
+            'root_device' => ['device_id' => $deviceId, 'hostname' => $rootHost],
+            'max_hops' => $maxHops,
+            'impact_summary' => [
+                'total_devices_in_radius' => count($nodes),
+                'downstream_neighbors' => max(0, count($nodes) - 1),
+                'active_up_ports' => $activePorts,
+                'active_nac_clients' => $nacClients,
+                'established_bgp_peers' => $bgpPeers,
+                'ospf_neighbors' => $ospfNbrs,
+            ],
+            'nodes' => array_values($nodes),
+            'edges' => array_slice($edges, 0, 80),
         ];
     }
 }

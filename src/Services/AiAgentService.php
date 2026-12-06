@@ -59,6 +59,8 @@ final class AiAgentService
         'web|search|cve|advisory|internet|online|kb|firmware|bug|oid|mib|google|lookup' => ['web_search'],
         'ssh|cli|show|display|unp|ddm|radius|transceiver|diagnose|switch|router' => ['device_ssh_show'],
         'capacity|forecast|optic|sfp|saturat|margin|preventive|storage|disk|mempool' => ['fleet_capacity_scan'],
+        'postmortem|fatigue|noisy|noise|blind|audit|cluster|pattern|flood' => ['alert_noise_audit', 'log_pattern_cluster', 'oxidized_diff', 'oxidized_versions'],
+        'blast|radius|impact|dependency|downstream|smartscape|hop' => ['blast_radius', 'links_list'],
     ];
 
     /**

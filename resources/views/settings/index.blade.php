@@ -603,7 +603,7 @@
                 <button type="button" id="btn-add-runbook" class="btn btn-default btn-xs"><i class="fa fa-plus"></i> Add Runbook</button>
             </div>
             <div class="panel-body">
-                <p class="help-block" style="margin-top:0;">Built-in commands: <code>/digest</code>, <code>/health</code>, <code>/morning</code>, <code>/handover</code>, <code>/correlate</code>, <code>/audit</code>, <code>/trace</code>, <code>/timeline</code>, <code>/capacity</code>, <code>/upgrade-check</code>, <code>/migrate</code>, <code>/topology</code>, <code>/rule</code>. Add your own custom <code>/commands</code> below.</p>
+                <p class="help-block" style="margin-top:0;">Built-in commands: <code>/digest</code>, <code>/health</code>, <code>/morning</code>, <code>/handover</code>, <code>/correlate</code>, <code>/audit</code>, <code>/trace</code>, <code>/timeline</code>, <code>/capacity</code>, <code>/postmortem</code>, <code>/alert-audit</code>, <code>/changes</code>, <code>/blast-radius</code>, <code>/upgrade-check</code>, <code>/migrate</code>, <code>/topology</code>, <code>/rule</code>. Add your own custom <code>/commands</code> below.</p>
                 <div id="runbooks-container" style="display:flex;flex-direction:column;gap:8px;"></div>
                 <input type="hidden" name="custom_runbooks_json" id="custom_runbooks_json" value="[]">
             </div>

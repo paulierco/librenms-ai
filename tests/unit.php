@@ -356,16 +356,21 @@ assert(SettingsStore::normalizeDataBackend('mcp_only') === SettingsStore::BACKEN
 assert(SettingsStore::normalizeDataBackend('invalid') === SettingsStore::BACKEND_NATIVE_FIRST);
 $native = new NativeLibreNmsToolset();
 $nativeSchemas = $native->getTools();
-assert(count($nativeSchemas) === 28);
+assert(count($nativeSchemas) === 33);
 assert(NativeLibreNmsToolset::handlesTool('device_get') === true);
 assert(NativeLibreNmsToolset::handlesTool('device_ports') === true);
 assert(NativeLibreNmsToolset::handlesTool('oxidized_config_get') === true);
+assert(NativeLibreNmsToolset::handlesTool('oxidized_versions') === true);
+assert(NativeLibreNmsToolset::handlesTool('oxidized_diff') === true);
 assert(NativeLibreNmsToolset::handlesTool('links_list') === true);
 assert(NativeLibreNmsToolset::handlesTool('nac_list') === true);
 assert(NativeLibreNmsToolset::handlesTool('device_graph') === true);
 assert(NativeLibreNmsToolset::handlesTool('port_graph') === true);
 assert(NativeLibreNmsToolset::handlesTool('sensor_graph') === true);
 assert(NativeLibreNmsToolset::handlesTool('fleet_capacity_scan') === true);
+assert(NativeLibreNmsToolset::handlesTool('alert_noise_audit') === true);
+assert(NativeLibreNmsToolset::handlesTool('log_pattern_cluster') === true);
+assert(NativeLibreNmsToolset::handlesTool('blast_radius') === true);
 assert(NativeLibreNmsToolset::handlesTool('nonexistent_tool') === false);
 $t24h = NativeLibreNmsToolset::parseRelativeTime('-24h');
 assert(abs((time() - 86400) - $t24h) <= 2);
@@ -418,5 +423,16 @@ assert(TokenUsageStore::estimateCost('anthropic/claude-opus-4-6', 1_000_000, 100
 assert(TokenUsageStore::estimateCost('deepseek/deepseek-v4.1-flash', 1_000_000, 100_000) === 0.38);
 assert(TokenUsageStore::estimateCost('qwen2.5:14b', 1_000_000, 100_000) === 0.0);
 echo "PASS Follow-up chips, /timeline & /capacity runbooks, and USD cost estimator\n";
+
+// 23. Log pattern clustering normalization & v1.8.0 Datadog/Davis runbooks
+$tpl1 = NativeLibreNmsToolset::normalizeLogPattern('swlogd ipni dos WARN: VRF 0: DoS type invalid ip from 0.0.0.0/bc:24:11:87:46:77 on port 2/1/23');
+$tpl2 = NativeLibreNmsToolset::normalizeLogPattern('swlogd ipni dos WARN: VRF 2: DoS type invalid ip from 10.1.2.3/aa:bb:cc:dd:ee:ff on port 1/1/9');
+assert($tpl1 === $tpl2 && str_contains($tpl1, '<IP>/<MAC>') && str_contains($tpl1, '<PORT>'));
+$rbCmds3 = array_column(SettingsStore::allRunbooks(), 'command');
+assert(in_array('/postmortem', $rbCmds3, true));
+assert(in_array('/alert-audit', $rbCmds3, true));
+assert(in_array('/changes', $rbCmds3, true));
+assert(in_array('/blast-radius', $rbCmds3, true));
+echo "PASS Log pattern clustering & v1.8.0 Datadog/Davis NOC runbooks\n";
 
 echo "All unit tests passed.\n";
