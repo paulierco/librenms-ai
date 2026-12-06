@@ -1,0 +1,301 @@
+<?php
+
+declare(strict_types=1);
+
+namespace LibreNMS\Plugins\Ai\Services;
+
+use Throwable;
+
+/**
+ * Orchestrates the multi-step AI + LibreNMS-MCP tool-calling loop.
+ * Strictly read-only, collects transparent tool execution traces and any
+ * returned graph images, and supports smart tool selection for 77+ MCP tools.
+ */
+final class AiAgentService
+{
+    /** Core tools always available in smart filter mode. */
+    private const CORE_TOOLS = [
+        'alerts_get',
+        'alert_get_by_id',
+        'alert_rules_list',
+        'alert_rule_get',
+        'devices_list',
+        'device_get',
+        'device_ports',
+        'device_availability',
+        'device_outages',
+        'device_maintenance_status',
+        'logs_eventlog',
+        'logs_syslog',
+        'logs_alertlog',
+        'oxidized_list',
+        'oxidized_config_get',
+        'oxidized_config_search',
+        'ports_search',
+        'port_get',
+        'sensors_list',
+        'bgp_list',
+        'ospf_list',
+    ];
+
+    /** Keyword -> tool prefix/substring boosts for smart tool selection. */
+    private const KEYWORD_GROUPS = [
+        'oxidized|config|running|backup|diff|startup|ios|junos|forti|eos' => ['oxidized'],
+        'alert|alarm|rule|template|trigger|down|critical|warning' => ['alert', 'outage', 'availability'],
+        'bgp|peer|asn|prefix|neighbor' => ['bgp', 'routing', 'vrf'],
+        'ospf|area|lsa|route|routing|vrf|ipsec' => ['ospf', 'vrf', 'routing', 'ipsec'],
+        'mac|fdb|arp|ip|vlan|switch|trunk|lldp|cdp|link|neighbor' => ['arp', 'fdb', 'vlan', 'link', 'ip_', 'port'],
+        'graph|chart|plot|traffic|bandwidth|utilization|bps|pps|cpu|mem' => ['graph', 'port', 'sensor', 'device'],
+        'bill|billing|quota|percentile|95th' => ['bill'],
+        'sensor|temp|fan|power|voltage|psu|optical|sfp|transceiver|health' => ['sensor', 'health', 'inventory'],
+        'service|nagios|check|http|ping|icmp|poller' => ['service', 'poller', 'system'],
+        'group|location|site|rack|inventory|serial|model|hardware' => ['group', 'location', 'inventory'],
+        'log|syslog|event|auth|login|audit' => ['log'],
+    ];
+
+    public function __construct(
+        private readonly McpClient $mcp,
+        private readonly LlmClient $llm,
+        private readonly int $maxSteps = 8,
+        private readonly int $maxToolChars = 14000,
+        private readonly string $toolFilterMode = SettingsStore::FILTER_SMART,
+        private readonly string $systemPrompt = SettingsStore::DEFAULT_SYSTEM_PROMPT,
+    ) {
+    }
+
+    public static function fromSettings(): self
+    {
+        $cfg = SettingsStore::all();
+
+        return new self(
+            mcp: McpClient::fromSettings($cfg),
+            llm: LlmClient::fromSettings($cfg),
+            maxSteps: (int) ($cfg['max_tool_steps'] ?? 8),
+            maxToolChars: (int) ($cfg['max_tool_chars'] ?? 14000),
+            toolFilterMode: (string) ($cfg['tool_filter_mode'] ?? SettingsStore::FILTER_SMART),
+            systemPrompt: (string) ($cfg['system_prompt'] ?? SettingsStore::DEFAULT_SYSTEM_PROMPT),
+        );
+    }
+
+    /**
+     * Runs a full user question through the LLM + MCP tool loop.
+     *
+     * @param array<int, array{role: string, content: string}> $history
+     * @param array<string, mixed> $pageContext Optional context from current LibreNMS page
+     * @return array{
+     *   reply: string,
+     *   tools_used: array<int, array<string, mixed>>,
+     *   images: array<int, array{tool: string, mimeType: string, data: string}>,
+     *   usage: array{prompt_tokens: int, completion_tokens: int},
+     *   steps: int
+     * }
+     */
+    public function ask(string $question, array $history = [], array $pageContext = []): array
+    {
+        $allTools = $this->mcp->listTools();
+        $selectedTools = $this->toolFilterMode === SettingsStore::FILTER_ALL
+            ? $allTools
+            : self::selectToolsForQuery($allTools, $question, $pageContext);
+
+        $system = $this->buildSystemPrompt($pageContext);
+
+        // Sanitize prior history (keep last 10 turns max)
+        $messages = [];
+        $recent = array_slice($history, -10);
+        foreach ($recent as $item) {
+            $role = ($item['role'] ?? '') === 'assistant' ? 'assistant' : 'user';
+            $content = trim((string) ($item['content'] ?? ''));
+            if ($content !== '') {
+                $messages[] = ['role' => $role, 'content' => $content];
+            }
+        }
+        $messages[] = ['role' => 'user', 'content' => trim($question)];
+
+        $toolsUsed = [];
+        $images = [];
+        $totalPromptTokens = 0;
+        $totalCompletionTokens = 0;
+        $steps = 0;
+        $finalReply = '';
+
+        for ($step = 1; $step <= $this->maxSteps; $step++) {
+            $steps = $step;
+            $response = $this->llm->chat($system, $messages, $selectedTools);
+            $totalPromptTokens += (int) ($response['usage']['prompt_tokens'] ?? 0);
+            $totalCompletionTokens += (int) ($response['usage']['completion_tokens'] ?? 0);
+
+            $toolCalls = $response['tool_calls'];
+            if ($toolCalls === []) {
+                $finalReply = trim($response['content']);
+                break;
+            }
+
+            $messages[] = [
+                'role' => 'assistant',
+                'content' => $response['content'],
+                'tool_calls' => $toolCalls,
+            ];
+
+            foreach ($toolCalls as $tc) {
+                $toolName = $tc['name'];
+                $toolArgs = $tc['arguments'];
+                $t0 = microtime(true);
+
+                try {
+                    $result = $this->mcp->callTool($toolName, $toolArgs, $this->maxToolChars);
+                    $durationMs = (int) round((microtime(true) - $t0) * 1000);
+
+                    foreach ($result['images'] as $img) {
+                        $images[] = [
+                            'tool' => $toolName,
+                            'mimeType' => $img['mimeType'],
+                            'data' => $img['data'],
+                        ];
+                    }
+
+                    $toolsUsed[] = [
+                        'name' => $toolName,
+                        'arguments' => $toolArgs,
+                        'duration_ms' => $durationMs,
+                        'is_error' => $result['isError'],
+                        'truncated' => $result['truncated'],
+                        'preview' => substr($result['text'], 0, 400),
+                    ];
+
+                    $messages[] = [
+                        'role' => 'tool',
+                        'tool_call_id' => $tc['id'],
+                        'name' => $toolName,
+                        'content' => $result['text'],
+                    ];
+                } catch (Throwable $e) {
+                    $durationMs = (int) round((microtime(true) - $t0) * 1000);
+                    $errText = 'Tool execution error: '.$e->getMessage();
+
+                    $toolsUsed[] = [
+                        'name' => $toolName,
+                        'arguments' => $toolArgs,
+                        'duration_ms' => $durationMs,
+                        'is_error' => true,
+                        'truncated' => false,
+                        'preview' => $errText,
+                    ];
+
+                    $messages[] = [
+                        'role' => 'tool',
+                        'tool_call_id' => $tc['id'],
+                        'name' => $toolName,
+                        'content' => $errText,
+                    ];
+                }
+            }
+        }
+
+        // If we hit maxSteps while still calling tools, ask for a final summary without tools
+        if ($finalReply === '') {
+            $messages[] = [
+                'role' => 'user',
+                'content' => 'Please summarize your findings so far based on the tool outputs above.',
+            ];
+            $summary = $this->llm->chat($system, $messages, []);
+            $totalPromptTokens += (int) ($summary['usage']['prompt_tokens'] ?? 0);
+            $totalCompletionTokens += (int) ($summary['usage']['completion_tokens'] ?? 0);
+            $finalReply = trim($summary['content']);
+        }
+
+        return [
+            'reply' => $finalReply !== '' ? $finalReply : 'I could not generate a response from the configured LLM.',
+            'tools_used' => $toolsUsed,
+            'images' => $images,
+            'usage' => [
+                'prompt_tokens' => $totalPromptTokens,
+                'completion_tokens' => $totalCompletionTokens,
+            ],
+            'steps' => $steps,
+        ];
+    }
+
+    /**
+     * Selects core tools + query-relevant tools so both local and cloud LLMs stay fast and accurate.
+     *
+     * @param array<int, array<string, mixed>> $allTools
+     * @param array<string, mixed> $pageContext
+     * @return array<int, array<string, mixed>>
+     */
+    public static function selectToolsForQuery(array $allTools, string $question, array $pageContext = [], int $limit = 36): array
+    {
+        if (count($allTools) <= $limit) {
+            return $allTools;
+        }
+
+        $haystack = strtolower($question.' '.json_encode($pageContext));
+        $boostTokens = [];
+
+        foreach (self::KEYWORD_GROUPS as $pattern => $tokens) {
+            if (preg_match('/('.$pattern.')/i', $haystack) === 1) {
+                foreach ($tokens as $tok) {
+                    $boostTokens[$tok] = true;
+                }
+            }
+        }
+
+        $scored = [];
+        foreach ($allTools as $idx => $tool) {
+            $name = strtolower((string) ($tool['name'] ?? ''));
+            $score = 0;
+            if (in_array($name, self::CORE_TOOLS, true)) {
+                $score += 100;
+            }
+            foreach (array_keys($boostTokens) as $tok) {
+                if (str_contains($name, $tok)) {
+                    $score += 50;
+                }
+            }
+            $scored[] = ['score' => $score, 'idx' => $idx, 'tool' => $tool];
+        }
+
+        usort($scored, static function (array $a, array $b): int {
+            if ($b['score'] !== $a['score']) {
+                return $b['score'] <=> $a['score'];
+            }
+
+            return $a['idx'] <=> $b['idx'];
+        });
+
+        return array_map(
+            static fn (array $row): array => $row['tool'],
+            array_slice($scored, 0, $limit)
+        );
+    }
+
+    /**
+     * @param array<string, mixed> $pageContext
+     */
+    private function buildSystemPrompt(array $pageContext): string
+    {
+        $prompt = trim($this->systemPrompt) !== '' ? $this->systemPrompt : SettingsStore::DEFAULT_SYSTEM_PROMPT;
+
+        $ctxLines = [];
+        if (! empty($pageContext['device_id'])) {
+            $ctxLines[] = 'Currently viewed LibreNMS device_id: '.(int) $pageContext['device_id'];
+        }
+        if (! empty($pageContext['hostname'])) {
+            $ctxLines[] = 'Currently viewed hostname: '.(string) $pageContext['hostname'];
+        }
+        if (! empty($pageContext['alert_id'])) {
+            $ctxLines[] = 'Focused alert_id: '.(int) $pageContext['alert_id'];
+        }
+        if (! empty($pageContext['port_id'])) {
+            $ctxLines[] = 'Currently viewed port_id: '.(int) $pageContext['port_id'];
+        }
+        if (! empty($pageContext['page_path'])) {
+            $ctxLines[] = 'Current LibreNMS page path: '.(string) $pageContext['page_path'];
+        }
+
+        if ($ctxLines !== []) {
+            $prompt .= "\n\nCurrent UI Context (use this when the user says 'this device', 'this port', or 'this alert'):\n- ".implode("\n- ", $ctxLines);
+        }
+
+        return $prompt;
+    }
+}

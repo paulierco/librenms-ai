@@ -1,0 +1,11 @@
+# Changelog
+
+## 0.1.0
+
+- Initial release of `community/librenms-ai`.
+- Pure-PHP MCP Streamable HTTP client (`McpClient`) supporting `mhajder/librenms-mcp` (`MCP_TRANSPORT=http`), Bearer auth, `Mcp-Session-Id`, SSE/JSON responses, alert tools, and Oxidized configuration tools.
+- Multi-provider LLM client (`LlmClient`) supporting OpenAI-compatible (OpenAI, Ollama, vLLM, OpenRouter), Anthropic Claude, and Google Gemini native APIs with tool calling and model discovery.
+- Smart tool selection and multi-step read-only agent loop (`AiAgentService`) with transparent tool execution traces and inline graph image support.
+- Top-bar `AI` icon next to `Alerts` with context-aware slide-over chat drawer.
+- Full-page workspace (`Overview → Plugins → LibreNMS AI`) with live authorized Active Alerts sidebar and one-click Analyze actions.
+- In-browser admin settings (`Overview → Plugins → LibreNMS AI — Settings`) with encrypted secret storage in LibreNMS `plugins.settings` and live MCP/LLM connection testers.

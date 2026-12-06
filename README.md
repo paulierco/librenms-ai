@@ -1,0 +1,133 @@
+# LibreNMS AI
+
+A native LibreNMS plugin that connects **LibreNMS** to **`mhajder/librenms-mcp`** over Streamable HTTP with **multi-provider LLM support** (OpenAI, Ollama, vLLM, Anthropic Claude, Google Gemini, OpenRouter, or any OpenAI-compatible server) — with **zero extra sidecar containers** and **zero modifications to LibreNMS core**.
+
+## Features
+
+- **Top-Bar `AI` Button Next to `Alerts` + Slide-Over Chat Drawer:** Click the sparkle **AI** icon on any LibreNMS page to open a context-aware troubleshooting drawer (automatically detects `device_id`, `port_id`, or `alert_id` from the current URL).
+- **Full-Page LibreNMS AI Workspace (`Overview → Plugins → LibreNMS AI`):**
+  - Live **Active Alerts** sidebar (scoped to the viewer's authorized LibreNMS devices) with one-click **Analyze** buttons.
+  - Quick operational prompts for alerts, outages, BGP/OSPF audits, syslogs/eventlogs, and **Oxidized** config checks.
+  - Collapsible **MCP Tools Used** trace showing each tool call, arguments, and latency, plus inline graph rendering when MCP returns graphs.
+- **Native Pure-PHP MCP Streamable HTTP Client:** Connects directly to `mhajder/librenms-mcp` (`MCP_TRANSPORT=http`), supporting `Mcp-Session-Id`, `text/event-stream` & JSON responses, Bearer authentication, and all read-only MCP tools including:
+  - **Alerts & Rules** (`alerts_get`, `alert_get_by_id`, `alert_rules_list`, `logs_alertlog`, ...)
+  - **Oxidized Device Configurations** (`oxidized_list`, `oxidized_config_get`, `oxidized_config_search`)
+  - **Devices, Ports, BGP/OSPF/VRF, ARP/FDB, Sensors, Syslogs/Eventlogs, Graphs**
+- **In-Browser Settings UI (`Overview → Plugins → LibreNMS AI — Settings`):**
+  - No `.env` edits required — all settings are stored in LibreNMS's `plugins.settings` table with MCP Bearer Tokens and LLM API Keys **encrypted at rest**.
+  - **Bring Your Own LLM (Open WebUI-style):** One-click presets for **OpenAI**, **Ollama (Local)**, **Anthropic Claude**, **Google Gemini**, **OpenRouter**, or any custom OpenAI-compatible endpoint.
+  - Built-in **Test MCP Connection**, **Fetch Models**, and **Test LLM Connection** checks.
+- **Strictly Read-Only Design:** Intended to pair with `READ_ONLY_MODE=true` on `librenms-mcp` for safe NOC triage and investigation.
+
+---
+
+## Prerequisites
+
+1. **LibreNMS 26.x+** with Composer plugins enabled and **PHP 8.2+** (with `curl` extension).
+2. A running **`mhajder/librenms-mcp`** instance with `MCP_TRANSPORT=http` reachable from your LibreNMS server.
+3. An LLM endpoint/key of your choice (OpenAI, Anthropic, Google Gemini, OpenRouter, or a local Ollama / vLLM server).
+
+### Example `librenms-mcp` Docker Compose
+
+```yaml
+services:
+  librenms-mcp:
+    image: ghcr.io/mhajder/librenms-mcp:latest
+    container_name: librenms-mcp
+    restart: unless-stopped
+    ports:
+      - "8220:8000"
+    environment:
+      LIBRENMS_URL: "https://librenms.example.com"
+      LIBRENMS_TOKEN: "${LIBRENMS_TOKEN}"
+      LIBRENMS_VERIFY_SSL: "true"
+      LIBRENMS_TIMEOUT: "30"
+      MCP_TRANSPORT: "http"
+      MCP_HTTP_HOST: "0.0.0.0"
+      MCP_HTTP_PORT: "8000"
+      MCP_HTTP_BEARER_TOKEN: "${MCP_HTTP_BEARER_TOKEN}"
+      READ_ONLY_MODE: "true"
+      RATE_LIMIT_ENABLED: "true"
+      RATE_LIMIT_MAX_REQUESTS: "100"
+      RATE_LIMIT_WINDOW_MINUTES: "1"
+```
+
+---
+
+## Installation
+
+Run as the `librenms` user from `/opt/librenms`:
+
+```bash
+composer config --global repositories.librenms-ai '{"type":"vcs","url":"https://github.com/paulierco/librenms-ai.git","no-api":true}'
+./lnms plugin:add community/librenms-ai 0.1.0
+php artisan config:clear && php artisan view:clear && php artisan route:clear
+```
+
+### Enable & Configure in the LibreNMS UI
+
+1. In LibreNMS, go to **Overview → Plugins → Plugin Admin** and enable **ai**.
+2. Refresh the page and open **Overview → Plugins → LibreNMS AI — Settings** (or `/plugin/ai/settings`).
+3. Under **1. LibreNMS-MCP Server**:
+   - Enter your MCP URL (e.g. `http://192.168.x.x:8220/mcp`).
+   - Paste your `MCP_HTTP_BEARER_TOKEN` (stored encrypted at rest).
+   - Click **Test MCP Connection** to verify connectivity and inspect discovered Alert & Oxidized tools.
+4. Under **2. LLM Provider**:
+   - Pick a quick preset (**OpenAI**, **Ollama**, **Anthropic Claude**, **Google Gemini**, **OpenRouter**) or enter a custom OpenAI-compatible Base URL.
+   - Enter your API key (optional for local Ollama) and choose a model (use **Fetch** to populate models from your provider).
+   - Click **Test LLM Connection**.
+5. Click **Save Settings**.
+6. Click the **AI** button right next to **Alerts** in the top navbar (for the slide-over drawer) or open **Overview → Plugins → LibreNMS AI** for the full workspace.
+
+---
+
+## Updating
+
+Run as the `librenms` user from `/opt/librenms`:
+
+```bash
+./lnms plugin:add community/librenms-ai <version>
+php artisan config:clear && php artisan view:clear && php artisan route:clear
+```
+
+## Uninstalling
+
+```bash
+./lnms plugin:remove community/librenms-ai
+php artisan config:clear && php artisan view:clear && php artisan route:clear
+```
+
+---
+
+## Optional `.env` Fallback
+
+In-browser settings at `/plugin/ai/settings` always take precedence, so `.env` edits are not needed. If you prefer environment defaults, these variables are supported:
+
+```dotenv
+AI_PLUGIN_MCP_URL=http://192.168.x.x:8220/mcp
+AI_PLUGIN_MCP_BEARER_TOKEN=<your-mcp-bearer-token>
+AI_PLUGIN_MCP_VERIFY_SSL=true
+AI_PLUGIN_MCP_TIMEOUT=30
+
+AI_PLUGIN_LLM_PROVIDER=openai_compatible   # openai_compatible | anthropic | gemini
+AI_PLUGIN_LLM_BASE_URL=https://api.openai.com/v1
+AI_PLUGIN_LLM_API_KEY=<your-llm-api-key>
+AI_PLUGIN_LLM_MODEL=gpt-4o-mini
+AI_PLUGIN_LLM_VERIFY_SSL=true
+AI_PLUGIN_LLM_TIMEOUT=90
+
+AI_PLUGIN_MAX_TOOL_STEPS=8
+AI_PLUGIN_MAX_TOOL_CHARS=14000
+AI_PLUGIN_TOOL_FILTER_MODE=smart           # smart | all
+AI_PLUGIN_NAVBAR_BUTTON=true
+```
+
+---
+
+## Development & Tests
+
+```bash
+find src config routes tests -name '*.php' -exec php -l {} +
+php -d zend.assertions=1 -d assert.exception=1 tests/unit.php
+php -d zend.assertions=1 -d assert.exception=1 tests/blade-compile.php
+```

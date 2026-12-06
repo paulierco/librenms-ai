@@ -1,0 +1,166 @@
+<?php
+
+declare(strict_types=1);
+
+namespace LibreNMS\Plugins\Ai\Http\Controllers;
+
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
+use Illuminate\Routing\Controller;
+use Illuminate\View\View;
+use LibreNMS\Plugins\Ai\AiServiceProvider;
+use LibreNMS\Plugins\Ai\Services\LlmClient;
+use LibreNMS\Plugins\Ai\Services\McpClient;
+use LibreNMS\Plugins\Ai\Services\SettingsStore;
+use Throwable;
+
+final class AiSettingsController extends Controller
+{
+    public function show(Request $request): View
+    {
+        $this->authorizeAdmin($request);
+
+        return view('ai_plugin::settings.index', [
+            'settings' => SettingsStore::all(true),
+            'defaultPrompt' => SettingsStore::DEFAULT_SYSTEM_PROMPT,
+        ]);
+    }
+
+    public function save(Request $request): RedirectResponse
+    {
+        $this->authorizeAdmin($request);
+
+        $validated = $request->validate([
+            'mcp_url' => ['required', 'url', 'max:500'],
+            'mcp_bearer_token' => ['nullable', 'string', 'max:500'],
+            'clear_mcp_token' => ['nullable', 'boolean'],
+            'mcp_verify_ssl' => ['nullable', 'boolean'],
+            'mcp_timeout' => ['nullable', 'integer', 'min:5', 'max:120'],
+
+            'llm_provider' => ['required', 'string', 'in:openai_compatible,anthropic,gemini'],
+            'llm_base_url' => ['required', 'url', 'max:500'],
+            'llm_api_key' => ['nullable', 'string', 'max:500'],
+            'clear_llm_key' => ['nullable', 'boolean'],
+            'llm_model' => ['required', 'string', 'max:200'],
+            'llm_verify_ssl' => ['nullable', 'boolean'],
+            'llm_timeout' => ['nullable', 'integer', 'min:10', 'max:300'],
+
+            'max_tool_steps' => ['nullable', 'integer', 'min:1', 'max:15'],
+            'max_tool_chars' => ['nullable', 'integer', 'min:2000', 'max:40000'],
+            'tool_filter_mode' => ['nullable', 'string', 'in:smart,all'],
+            'navbar_button' => ['nullable', 'boolean'],
+            'system_prompt' => ['nullable', 'string', 'max:8000'],
+        ]);
+
+        $saved = SettingsStore::save([
+            'mcp_url' => $validated['mcp_url'],
+            'mcp_bearer_token' => $validated['mcp_bearer_token'] ?? '',
+            'clear_mcp_token' => $request->boolean('clear_mcp_token'),
+            'mcp_verify_ssl' => $request->boolean('mcp_verify_ssl'),
+            'mcp_timeout' => $validated['mcp_timeout'] ?? 30,
+
+            'llm_provider' => $validated['llm_provider'],
+            'llm_base_url' => $validated['llm_base_url'],
+            'llm_api_key' => $validated['llm_api_key'] ?? '',
+            'clear_llm_key' => $request->boolean('clear_llm_key'),
+            'llm_model' => $validated['llm_model'],
+            'llm_verify_ssl' => $request->boolean('llm_verify_ssl'),
+            'llm_timeout' => $validated['llm_timeout'] ?? 90,
+
+            'max_tool_steps' => $validated['max_tool_steps'] ?? 8,
+            'max_tool_chars' => $validated['max_tool_chars'] ?? 14000,
+            'tool_filter_mode' => $validated['tool_filter_mode'] ?? SettingsStore::FILTER_SMART,
+            'navbar_button' => $request->boolean('navbar_button'),
+            'system_prompt' => $validated['system_prompt'] ?? '',
+        ]);
+
+        if (! $saved) {
+            return redirect()
+                ->route('ai_plugin.settings')
+                ->with('ai_error', 'Failed to save settings. Ensure the "ai" plugin is registered in LibreNMS.');
+        }
+
+        return redirect()
+            ->route('ai_plugin.settings')
+            ->with('ai_success', 'LibreNMS AI settings saved successfully.');
+    }
+
+    public function testMcp(Request $request): JsonResponse
+    {
+        $this->authorizeAdmin($request);
+
+        $current = SettingsStore::all(true);
+        $override = [
+            'mcp_url' => trim((string) $request->input('mcp_url', $current['mcp_url'])),
+            'mcp_bearer_token' => trim((string) $request->input('mcp_bearer_token', '')) ?: $current['mcp_bearer_token'],
+            'mcp_verify_ssl' => $request->has('mcp_verify_ssl') ? $request->boolean('mcp_verify_ssl') : $current['mcp_verify_ssl'],
+            'mcp_timeout' => (int) $request->input('mcp_timeout', $current['mcp_timeout']),
+        ];
+
+        try {
+            $res = McpClient::fromSettings($override)->testConnection();
+
+            return response()->json($res);
+        } catch (Throwable $e) {
+            return response()->json(['ok' => false, 'error' => $e->getMessage()], 422);
+        }
+    }
+
+    public function testLlm(Request $request): JsonResponse
+    {
+        $this->authorizeAdmin($request);
+
+        $current = SettingsStore::all(true);
+        $override = [
+            'llm_provider' => trim((string) $request->input('llm_provider', $current['llm_provider'])),
+            'llm_base_url' => trim((string) $request->input('llm_base_url', $current['llm_base_url'])),
+            'llm_api_key' => trim((string) $request->input('llm_api_key', '')) ?: $current['llm_api_key'],
+            'llm_model' => trim((string) $request->input('llm_model', $current['llm_model'])),
+            'llm_verify_ssl' => $request->has('llm_verify_ssl') ? $request->boolean('llm_verify_ssl') : $current['llm_verify_ssl'],
+            'llm_timeout' => min(30, (int) $request->input('llm_timeout', 30)),
+        ];
+
+        try {
+            $res = LlmClient::fromSettings($override)->testConnection();
+
+            return response()->json($res);
+        } catch (Throwable $e) {
+            return response()->json(['ok' => false, 'error' => $e->getMessage()], 422);
+        }
+    }
+
+    public function listModels(Request $request): JsonResponse
+    {
+        $this->authorizeAdmin($request);
+
+        $current = SettingsStore::all(true);
+        $override = [
+            'llm_provider' => trim((string) $request->input('llm_provider', $current['llm_provider'])),
+            'llm_base_url' => trim((string) $request->input('llm_base_url', $current['llm_base_url'])),
+            'llm_api_key' => trim((string) $request->input('llm_api_key', '')) ?: $current['llm_api_key'],
+            'llm_model' => trim((string) $request->input('llm_model', $current['llm_model'])),
+            'llm_verify_ssl' => $request->has('llm_verify_ssl') ? $request->boolean('llm_verify_ssl') : $current['llm_verify_ssl'],
+            'llm_timeout' => 20,
+        ];
+
+        try {
+            $models = LlmClient::fromSettings($override)->listModels();
+
+            return response()->json(['ok' => true, 'models' => $models]);
+        } catch (Throwable $e) {
+            return response()->json(['ok' => false, 'error' => $e->getMessage()], 422);
+        }
+    }
+
+    private function authorizeAdmin(Request $request): void
+    {
+        abort_unless(AiServiceProvider::isEnabled(), 404);
+        $user = $request->user();
+        $isAdmin = $user !== null && (
+            (method_exists($user, 'isAdmin') && $user->isAdmin())
+            || (method_exists($user, 'hasGlobalAdmin') && $user->hasGlobalAdmin())
+        );
+        abort_unless($isAdmin, 403, 'Administrator privileges required.');
+    }
+}

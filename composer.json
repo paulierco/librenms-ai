@@ -1,0 +1,22 @@
+{
+    "name": "community/librenms-ai",
+    "description": "Native LibreNMS AI assistant plugin powered by LibreNMS-MCP (Streamable HTTP) with multi-provider LLM support (OpenAI, Ollama, Anthropic, Gemini, OpenRouter), top-bar AI drawer next to Alerts, and full-page alert & Oxidized triage workspace.",
+    "type": "library",
+    "license": "MIT",
+    "require": {
+        "php": ">=8.2"
+    },
+    "autoload": {
+        "psr-4": {
+            "LibreNMS\\Plugins\\Ai\\": "src/"
+        }
+    },
+    "extra": {
+        "laravel": {
+            "providers": [
+                "LibreNMS\\Plugins\\Ai\\AiServiceProvider"
+            ]
+        }
+    },
+    "minimum-stability": "stable"
+}
