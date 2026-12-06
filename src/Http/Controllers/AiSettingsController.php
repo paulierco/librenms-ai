@@ -16,6 +16,7 @@ use LibreNMS\Plugins\Ai\Services\KnowledgeStore;
 use LibreNMS\Plugins\Ai\Services\LlmClient;
 use LibreNMS\Plugins\Ai\Services\ManualLibraryStore;
 use LibreNMS\Plugins\Ai\Services\McpClient;
+use LibreNMS\Plugins\Ai\Services\PersonaStore;
 use LibreNMS\Plugins\Ai\Services\PluginBridgeManager;
 use LibreNMS\Plugins\Ai\Services\SettingsStore;
 use LibreNMS\Plugins\Ai\Services\SharedInvestigationStore;
@@ -41,6 +42,8 @@ final class AiSettingsController extends Controller
             'globalQueryPatterns' => $kb->listGlobalPatterns(),
             'indexedManuals' => (new ManualLibraryStore())->listManuals(),
             'skills' => (new SkillLibraryStore())->listAll(),
+            'personas' => (new PersonaStore())->listAll(),
+            'modelChoices' => SettingsStore::modelChoices(),
             'feedbackStats' => (new FeedbackStore())->summary(),
             'sharedSnapshots' => (new SharedInvestigationStore())->listRecent(15),
         ]);
@@ -164,6 +167,41 @@ final class AiSettingsController extends Controller
         $this->authorizeAdmin($request);
 
         $added = (new SkillLibraryStore())->restoreDefaults();
+
+        return response()->json(['ok' => true, 'added' => $added]);
+    }
+
+    public function savePersona(Request $request): JsonResponse
+    {
+        $this->authorizeAdmin($request);
+
+        $validated = $request->validate([
+            'id' => ['nullable', 'string', 'max:64'],
+            'name' => ['required', 'string', 'min:2', 'max:80'],
+            'description' => ['nullable', 'string', 'max:220'],
+            'instructions' => ['nullable', 'string', 'max:4000'],
+            'model_profile' => ['nullable', 'string', 'max:64'],
+        ]);
+
+        $saved = (new PersonaStore())->save($validated);
+
+        return response()->json(['ok' => true, 'persona' => $saved]);
+    }
+
+    public function deletePersona(Request $request, string $personaId): JsonResponse
+    {
+        $this->authorizeAdmin($request);
+
+        $ok = (new PersonaStore())->delete($personaId);
+
+        return response()->json(['ok' => $ok], $ok ? 200 : 404);
+    }
+
+    public function restoreStarterPersonas(Request $request): JsonResponse
+    {
+        $this->authorizeAdmin($request);
+
+        $added = (new PersonaStore())->restoreDefaults();
 
         return response()->json(['ok' => true, 'added' => $added]);
     }

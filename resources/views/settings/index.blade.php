@@ -707,6 +707,95 @@
                 </div>
             </div>
         </div>
+
+        {{-- 8. AI Agent Personas (Editable Roles) --}}
+        <div class="panel panel-default">
+            <div class="panel-heading" style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+                <strong><i class="fa fa-user-secret"></i> 8. AI Agent Personas (Editable Chat Roles)</strong>
+                <div style="display:flex;align-items:center;gap:6px;">
+                    <span class="label label-info">{{ count($personas ?? []) }} personas</span>
+                    <button type="button" id="btn-restore-personas" class="btn btn-default btn-xs" title="Restore any deleted starter personas without overwriting your custom personas"><i class="fa fa-undo"></i> Restore Starters</button>
+                </div>
+            </div>
+            <div class="panel-body">
+                <p class="help-block" style="margin-top:0;">
+                    Personas appear in the chat selector dropdown and control who the AI acts as (its role instructions and optional preferred LLM model profile). Rename, edit, add, or delete any persona below.
+                </p>
+                <div id="personas-list-container" style="display:flex;flex-direction:column;gap:8px;margin-bottom:14px;">
+                    @foreach(($personas ?? []) as $p)
+                        <div class="persona-row" data-persona-id="{{ $p['id'] }}" style="border:1px solid rgba(128,128,128,0.25);border-radius:6px;padding:8px 10px;display:flex;justify-content:space-between;align-items:flex-start;gap:10px;">
+                            <div style="flex:1;min-width:0;">
+                                <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                                    <strong>{{ $p['name'] }}</strong>
+                                    <code>{{ $p['id'] }}</code>
+                                    @if(! empty($p['model_profile']))
+                                        <span class="label label-default" style="font-size:10px;">Model: {{ $p['model_profile'] }}</span>
+                                    @endif
+                                </div>
+                                @if(! empty($p['description']))
+                                    <div class="text-muted" style="font-size:12px;margin-top:2px;">{{ $p['description'] }}</div>
+                                @endif
+                                @if(! empty($p['instructions']))
+                                    <div style="font-size:11px;margin-top:3px;opacity:0.85;white-space:pre-wrap;">{{ $p['instructions'] }}</div>
+                                @endif
+                            </div>
+                            <div style="display:flex;gap:4px;flex-shrink:0;">
+                                <button type="button" class="btn btn-default btn-xs persona-edit-btn"
+                                        data-id="{{ $p['id'] }}"
+                                        data-name="{{ $p['name'] }}"
+                                        data-desc="{{ $p['description'] ?? '' }}"
+                                        data-instructions="{{ $p['instructions'] ?? '' }}"
+                                        data-model="{{ $p['model_profile'] ?? '' }}">
+                                    <i class="fa fa-pencil"></i> Edit
+                                </button>
+                                <button type="button" class="btn btn-danger btn-xs persona-del-btn" data-id="{{ $p['id'] }}" title="Delete persona">&times;</button>
+                            </div>
+                        </div>
+                    @endforeach
+                </div>
+
+                <div style="border:1px dashed rgba(128,128,128,0.35);border-radius:6px;padding:10px 12px;">
+                    <strong style="font-size:12px;display:block;margin-bottom:8px;"><i class="fa fa-plus-circle"></i> Add / Edit AI Persona</strong>
+                    <input type="hidden" id="persona-form-id" value="">
+                    <div class="row">
+                        <div class="col-md-4">
+                            <div class="form-group" style="margin-bottom:8px;">
+                                <label style="font-size:11px;">Display Name</label>
+                                <input type="text" id="persona-form-name" class="form-control input-sm" placeholder="e.g. WAN & BGP Architect">
+                            </div>
+                        </div>
+                        <div class="col-md-4">
+                            <div class="form-group" style="margin-bottom:8px;">
+                                <label style="font-size:11px;">Short Description</label>
+                                <input type="text" id="persona-form-desc" class="form-control input-sm" placeholder="Focused on ISP circuits, BGP & peering">
+                            </div>
+                        </div>
+                        <div class="col-md-4">
+                            <div class="form-group" style="margin-bottom:8px;">
+                                <label style="font-size:11px;">Preferred Model Profile <small class="text-muted">(optional)</small></label>
+                                <select id="persona-form-model" class="form-control input-sm">
+                                    <option value="">Use chat / user default</option>
+                                    @foreach(($modelChoices ?? []) as $mc)
+                                        @if(($mc['id'] ?? '') !== 'default')
+                                            <option value="{{ $mc['id'] }}">{{ $mc['label'] }}</option>
+                                        @endif
+                                    @endforeach
+                                </select>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="form-group" style="margin-bottom:8px;">
+                        <label style="font-size:11px;">Persona Role Instructions <small class="text-muted">(injected into system prompt when selected)</small></label>
+                        <textarea id="persona-form-instructions" class="form-control input-sm" rows="3" placeholder="Act as a Senior WAN & BGP Engineer. Always check bgp_list, port_errors, and Nautobot circuits..."></textarea>
+                    </div>
+                    <div style="display:flex;align-items:center;gap:8px;">
+                        <button type="button" id="btn-save-persona" class="btn btn-primary btn-sm"><i class="fa fa-save"></i> Save Persona</button>
+                        <button type="button" id="btn-reset-persona" class="btn btn-default btn-sm">Clear</button>
+                        <span id="persona-form-status" style="font-size:12px;"></span>
+                    </div>
+                </div>
+            </div>
+        </div>
         </div>
 
         <div class="ai-tab-pane" data-tab="digest" style="display:none;">
@@ -1745,6 +1834,76 @@
                     window.location.reload();
                 } else {
                     st.innerHTML = '<span class="text-danger">' + escAttr(data.message || data.error || 'Failed to save skill') + '</span>';
+                }
+            } catch (e) {
+                st.innerHTML = '<span class="text-danger">' + escAttr(e.message) + '</span>';
+            }
+        });
+    }
+
+    const PERSONAS_BASE_URL = @json(route('ai_plugin.settings.personas.save'));
+    const restorePersonasBtn = document.getElementById('btn-restore-personas');
+    if (restorePersonasBtn) {
+        restorePersonasBtn.addEventListener('click', async function () {
+            if (!confirm('Restore any missing starter AI Personas? Existing edits and custom personas will be kept.')) return;
+            const { ok } = await postJson(@json(route('ai_plugin.settings.personas.restore')), {});
+            if (ok) window.location.reload();
+        });
+    }
+    document.querySelectorAll('.persona-edit-btn').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+            document.getElementById('persona-form-id').value = btn.getAttribute('data-id') || '';
+            document.getElementById('persona-form-name').value = btn.getAttribute('data-name') || '';
+            document.getElementById('persona-form-desc').value = btn.getAttribute('data-desc') || '';
+            document.getElementById('persona-form-instructions').value = btn.getAttribute('data-instructions') || '';
+            document.getElementById('persona-form-model').value = btn.getAttribute('data-model') || '';
+            document.getElementById('persona-form-name').focus();
+        });
+    });
+    document.querySelectorAll('.persona-del-btn').forEach(function (btn) {
+        btn.addEventListener('click', async function () {
+            const id = btn.getAttribute('data-id');
+            if (!id || !confirm('Delete persona "' + id + '"?')) return;
+            const res = await fetch(PERSONAS_BASE_URL + '/' + encodeURIComponent(id), {
+                method: 'DELETE',
+                headers: { 'Accept': 'application/json', 'X-CSRF-TOKEN': csrf }
+            });
+            if (res.ok) window.location.reload();
+        });
+    });
+    const resetPersonaBtn = document.getElementById('btn-reset-persona');
+    if (resetPersonaBtn) {
+        resetPersonaBtn.addEventListener('click', function () {
+            document.getElementById('persona-form-id').value = '';
+            document.getElementById('persona-form-name').value = '';
+            document.getElementById('persona-form-desc').value = '';
+            document.getElementById('persona-form-instructions').value = '';
+            document.getElementById('persona-form-model').value = '';
+            document.getElementById('persona-form-status').textContent = '';
+        });
+    }
+    const savePersonaBtn = document.getElementById('btn-save-persona');
+    if (savePersonaBtn) {
+        savePersonaBtn.addEventListener('click', async function () {
+            const st = document.getElementById('persona-form-status');
+            const name = (document.getElementById('persona-form-name').value || '').trim();
+            if (name.length < 2) {
+                st.innerHTML = '<span class="text-danger">Display Name (min 2 chars) is required.</span>';
+                return;
+            }
+            st.innerHTML = '<span class="text-muted"><i class="fa fa-spinner fa-spin"></i> Saving…</span>';
+            try {
+                const { ok, data } = await postJson(PERSONAS_BASE_URL, {
+                    id: (document.getElementById('persona-form-id').value || '').trim(),
+                    name: name,
+                    description: (document.getElementById('persona-form-desc').value || '').trim(),
+                    instructions: (document.getElementById('persona-form-instructions').value || '').trim(),
+                    model_profile: (document.getElementById('persona-form-model').value || '').trim()
+                });
+                if (ok && data.ok) {
+                    window.location.reload();
+                } else {
+                    st.innerHTML = '<span class="text-danger">' + escAttr(data.message || data.error || 'Failed to save persona') + '</span>';
                 }
             } catch (e) {
                 st.innerHTML = '<span class="text-danger">' + escAttr(e.message) + '</span>';

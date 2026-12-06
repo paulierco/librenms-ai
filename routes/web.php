@@ -181,6 +181,17 @@ Route::middleware(['web', 'auth'])->prefix('plugin/ai')->name('ai_plugin.')->gro
     Route::delete('/settings/skills/{skillId}', [AiSettingsController::class, 'deleteSkill'])
         ->where('skillId', '[a-z0-9_-]{2,64}')
         ->name('settings.skills.delete');
+
+    // Editable AI Agent Personas Manager (admin-only)
+    Route::post('/settings/personas', [AiSettingsController::class, 'savePersona'])
+        ->name('settings.personas.save');
+
+    Route::post('/settings/personas/restore', [AiSettingsController::class, 'restoreStarterPersonas'])
+        ->name('settings.personas.restore');
+
+    Route::delete('/settings/personas/{personaId}', [AiSettingsController::class, 'deletePersona'])
+        ->where('personaId', '[a-z0-9_-]{2,64}')
+        ->name('settings.personas.delete');
 });
 
 // Two-Way ChatOps Webhook (Slack / Telegram / Generic — token-authenticated, strictly read-only)

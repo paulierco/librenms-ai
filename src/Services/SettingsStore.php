@@ -802,43 +802,18 @@ PROMPT;
      */
     public static function allPersonas(): array
     {
-        $builtIn = [
-            [
-                'id' => 'default',
-                'name' => 'NOC Generalist (Default)',
-                'description' => 'Balanced LibreNMS troubleshooting across alerts, ports, routing, logs & Oxidized.',
-                'instructions' => '',
-                'model_profile' => '',
-            ],
-            [
-                'id' => 'security_analyst',
-                'name' => 'Security Analyst',
-                'description' => 'Focuses on CVEs, SNMPv1/v2c exposure, NAC posture, DoS/auth logs & config hardening.',
-                'instructions' => 'Act as a senior Network Security Analyst. Prioritize CVE exposure, weak authentication/SNMPv1-v2c, fail-open NAC, DoS/auth log anomalies, and concrete vendor hardening CLI commands.',
-                'model_profile' => '',
-            ],
-            [
-                'id' => 'switch_specialist',
-                'name' => 'Switch & AOS8 Specialist',
-                'description' => 'Deep L2/L3 switch specialist (AOS6/AOS8, Virtual Chassis, STP, LACP, DDM optics, UNP/NAC).',
-                'instructions' => 'Act as a Principal Switching Engineer specializing in Alcatel-Lucent OmniSwitch AOS6/AOS8, HPE ArubaOS-CX, and Huawei VRP. Always verify CLI syntax and release-note caveats against indexed vendor manuals via knowledge_search_manuals.',
-                'model_profile' => '',
-            ],
-            [
-                'id' => 'automation_architect',
-                'name' => 'Migration & Ansible Architect',
-                'description' => 'Cross-vendor config migration (AOS → HPE/Huawei), golden compliance & Semaphore playbooks.',
-                'instructions' => 'Act as a Network Automation & Migration Architect. Produce clean, idempotent Ansible playbooks, golden-config compliance matrices, and accurate cross-vendor CLI translations grounded in vendor manuals.',
-                'model_profile' => '',
-            ],
-        ];
-
+        $list = (new PersonaStore())->listAll();
         $custom = self::get('custom_personas', []);
-        if (! is_array($custom) || $custom === []) {
-            return $builtIn;
+        if (is_array($custom) && $custom !== []) {
+            $seen = array_fill_keys(array_map(static fn (array $p): string => (string) $p['id'], $list), true);
+            foreach ($custom as $cp) {
+                if (is_array($cp) && ! empty($cp['id']) && ! isset($seen[(string) $cp['id']])) {
+                    $list[] = $cp;
+                }
+            }
         }
 
-        return array_merge($builtIn, $custom);
+        return $list;
     }
 
     /**

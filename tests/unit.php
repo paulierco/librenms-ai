@@ -24,6 +24,7 @@ require_once __DIR__.'/../src/Services/TicketingService.php';
 require_once __DIR__.'/../src/Services/SkillLibraryStore.php';
 require_once __DIR__.'/../src/Services/SharedInvestigationStore.php';
 require_once __DIR__.'/../src/Services/FeedbackStore.php';
+require_once __DIR__.'/../src/Services/PersonaStore.php';
 
 use LibreNMS\Plugins\Ai\Services\AiAgentService;
 use LibreNMS\Plugins\Ai\Services\AttachmentStore;
@@ -37,6 +38,7 @@ use LibreNMS\Plugins\Ai\Services\LlmClient;
 use LibreNMS\Plugins\Ai\Services\ManualLibraryStore;
 use LibreNMS\Plugins\Ai\Services\McpClient;
 use LibreNMS\Plugins\Ai\Services\NativeLibreNmsToolset;
+use LibreNMS\Plugins\Ai\Services\PersonaStore;
 use LibreNMS\Plugins\Ai\Services\PluginBridgeManager;
 use LibreNMS\Plugins\Ai\Services\SelfDiagnosticsService;
 use LibreNMS\Plugins\Ai\Services\SettingsStore;
@@ -575,5 +577,23 @@ foreach (['/incident-correlate', '/recommend-alerts', '/regression-check'] as $c
     assert(in_array($cmd, $rb3, true));
 }
 echo "PASS SharedInvestigationStore, FeedbackStore & v2.3.0 AIOps tools/runbooks\n";
+
+// 28. PersonaStore (4 editable/deletable starter personas + rename + restore)
+$pFile = tempnam(sys_get_temp_dir(), 'ai-personas-');
+@unlink($pFile);
+$pStore = new PersonaStore($pFile);
+assert(count($pStore->listAll()) === 4);
+$renamed = $pStore->save([
+    'id' => 'switch_specialist',
+    'name' => 'Core Switch Engineer',
+    'description' => 'Custom switch role',
+    'instructions' => 'Focus on L2/L3 switching.',
+    'model_profile' => 'fast',
+]);
+assert($renamed['id'] === 'switch_specialist' && $renamed['name'] === 'Core Switch Engineer' && $renamed['model_profile'] === 'fast');
+assert($pStore->delete('switch_specialist') === true && count($pStore->listAll()) === 3);
+assert($pStore->restoreDefaults() === 1 && count($pStore->listAll()) === 4);
+@unlink($pFile);
+echo "PASS PersonaStore (editable/deletable starter personas + restore)\n";
 
 echo "All unit tests passed.\n";
