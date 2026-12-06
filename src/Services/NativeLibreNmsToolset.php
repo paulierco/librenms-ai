@@ -1447,37 +1447,43 @@ final class NativeLibreNmsToolset
             }
         }
 
-        // 3. Universal internal Laravel sub-request to /graph.php (works on all LibreNMS versions)
+        // 3. Universal internal Laravel sub-request to /graph (and legacy /graph.php)
         if ($b64 === '' && function_exists('app') && class_exists(\Illuminate\Http\Request::class)) {
-            try {
-                $subReq = \Illuminate\Http\Request::create('/graph.php', 'GET', $vars);
-                $resp = app()->handle($subReq);
-                $ct = strtolower((string) $resp->headers->get('Content-Type', ''));
-                $raw = (string) $resp->getContent();
-                if ($resp->getStatusCode() === 200 && $raw !== '' && (str_contains($ct, 'image/') || str_starts_with($raw, "\x89PNG") || str_contains($raw, '<svg'))) {
-                    $b64 = base64_encode($raw);
-                    $mime = str_contains($ct, 'svg') || str_contains($raw, '<svg') ? 'image/svg+xml' : 'image/png';
+            $subVars = $vars;
+            unset($subVars['graph_type']);
+            foreach (['/graph', '/graph.php'] as $graphPath) {
+                try {
+                    $subReq = \Illuminate\Http\Request::create($graphPath, 'GET', $subVars);
+                    $resp = app()->handle($subReq);
+                    $ct = strtolower((string) $resp->headers->get('Content-Type', ''));
+                    $raw = (string) $resp->getContent();
+                    if ($resp->getStatusCode() === 200 && $raw !== '' && (str_contains($ct, 'image/') || str_starts_with($raw, "\x89PNG") || str_contains($raw, '<svg'))) {
+                        $b64 = base64_encode($raw);
+                        $mime = str_contains($ct, 'svg') || str_contains($raw, '<svg') ? 'image/svg+xml' : 'image/png';
+                        break;
+                    }
+                } catch (Throwable) {
+                    $b64 = '';
                 }
-            } catch (Throwable) {
-                $b64 = '';
             }
         }
 
-        // 4. Guaranteed browser-session fallback URL (/graph.php?...)
-        $graphUrl = '/graph.php?'.http_build_query($vars);
+        // 4. Guaranteed browser-session fallback URL (/graph?...)
+        $urlVars = $vars;
+        unset($urlVars['graph_type']);
+        $graphUrl = '/graph?'.http_build_query($urlVars);
         $imgPayload = $b64 !== ''
             ? ['mimeType' => $mime, 'data' => $b64, 'url' => $graphUrl]
-            : ['mimeType' => 'image/png', 'data' => '', 'url' => $graphUrl];
+            : ['mimeType' => 'image/svg+xml', 'data' => '', 'url' => $graphUrl];
 
         $meta = json_encode([
             'source' => $b64 !== '' ? 'native_rrd' : 'native_rrd_url',
             'rendered' => true,
             'label' => $label,
             'type' => $vars['type'] ?? '',
-            'url' => $graphUrl,
             'from' => gmdate('c', (int) ($vars['from'] ?? time())),
             'to' => gmdate('c', (int) ($vars['to'] ?? time())),
-            'note' => 'Graph image has been attached and will be displayed inline to the user.',
+            'note' => 'Graph image has been attached and will render inline automatically below your reply. Do NOT write Markdown ![](...) image tags.',
         ], JSON_UNESCAPED_SLASHES) ?: '{"rendered":true}';
 
         return [
