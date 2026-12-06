@@ -102,6 +102,24 @@ PROMPT;
             'digest_webhook_url' => '',
             'digest_webhook_channel' => DigestService::CHANNEL_SLACK,
             'digest_telegram_chat_id' => '',
+
+            'enable_web_search' => false,
+            'web_search_provider' => WebSearchService::PROVIDER_DUCKDUCKGO,
+            'web_search_searxng_url' => '',
+            'web_search_api_key' => '',
+            'has_db_web_search_key' => false,
+            'web_proxy_url' => '',
+            'web_proxy_for_llm' => false,
+
+            'enable_ssh_runner' => false,
+            'ssh_username' => '',
+            'ssh_password' => '',
+            'has_db_ssh_password' => false,
+            'ssh_private_key' => '',
+            'has_db_ssh_key' => false,
+            'ssh_port' => 22,
+            'ssh_timeout' => 15,
+            'ssh_approval_mode' => DeviceSshService::APPROVAL_REQUIRE,
         ];
 
         $stored = self::readRawDbSettings();
@@ -221,6 +239,60 @@ PROMPT;
         if (isset($stored['digest_telegram_chat_id']) && is_string($stored['digest_telegram_chat_id'])) {
             $defaults['digest_telegram_chat_id'] = trim($stored['digest_telegram_chat_id']);
         }
+        if (array_key_exists('enable_web_search', $stored)) {
+            $defaults['enable_web_search'] = (bool) $stored['enable_web_search'];
+        }
+        if (isset($stored['web_search_provider']) && is_string($stored['web_search_provider'])) {
+            $defaults['web_search_provider'] = WebSearchService::normalizeProvider($stored['web_search_provider']);
+        }
+        if (isset($stored['web_search_searxng_url']) && is_string($stored['web_search_searxng_url'])) {
+            $defaults['web_search_searxng_url'] = rtrim(trim($stored['web_search_searxng_url']), '/');
+        }
+        if (! empty($stored['web_search_api_key_encrypted']) && is_string($stored['web_search_api_key_encrypted'])) {
+            $dec = self::decryptSecret($stored['web_search_api_key_encrypted']);
+            if ($dec !== '') {
+                $defaults['web_search_api_key'] = $dec;
+                $defaults['has_db_web_search_key'] = true;
+            }
+        }
+        if (! empty($stored['web_proxy_url_encrypted']) && is_string($stored['web_proxy_url_encrypted'])) {
+            $defaults['web_proxy_url'] = trim(self::decryptSecret($stored['web_proxy_url_encrypted']));
+        } elseif (isset($stored['web_proxy_url']) && is_string($stored['web_proxy_url'])) {
+            $defaults['web_proxy_url'] = trim($stored['web_proxy_url']);
+        }
+        if (array_key_exists('web_proxy_for_llm', $stored)) {
+            $defaults['web_proxy_for_llm'] = (bool) $stored['web_proxy_for_llm'];
+        }
+
+        if (array_key_exists('enable_ssh_runner', $stored)) {
+            $defaults['enable_ssh_runner'] = (bool) $stored['enable_ssh_runner'];
+        }
+        if (isset($stored['ssh_username']) && is_string($stored['ssh_username'])) {
+            $defaults['ssh_username'] = trim($stored['ssh_username']);
+        }
+        if (! empty($stored['ssh_password_encrypted']) && is_string($stored['ssh_password_encrypted'])) {
+            $dec = self::decryptSecret($stored['ssh_password_encrypted']);
+            if ($dec !== '') {
+                $defaults['ssh_password'] = $dec;
+                $defaults['has_db_ssh_password'] = true;
+            }
+        }
+        if (! empty($stored['ssh_private_key_encrypted']) && is_string($stored['ssh_private_key_encrypted'])) {
+            $dec = self::decryptSecret($stored['ssh_private_key_encrypted']);
+            if ($dec !== '') {
+                $defaults['ssh_private_key'] = $dec;
+                $defaults['has_db_ssh_key'] = true;
+            }
+        }
+        if (isset($stored['ssh_port']) && is_numeric($stored['ssh_port'])) {
+            $defaults['ssh_port'] = self::clampInt((int) $stored['ssh_port'], 1, 65535);
+        }
+        if (isset($stored['ssh_timeout']) && is_numeric($stored['ssh_timeout'])) {
+            $defaults['ssh_timeout'] = self::clampInt((int) $stored['ssh_timeout'], 5, 60);
+        }
+        if (isset($stored['ssh_approval_mode']) && is_string($stored['ssh_approval_mode'])) {
+            $defaults['ssh_approval_mode'] = DeviceSshService::normalizeApprovalMode($stored['ssh_approval_mode']);
+        }
 
         return self::$memo = $defaults;
     }
@@ -330,6 +402,41 @@ PROMPT;
             if (array_key_exists('digest_telegram_chat_id', $input)) {
                 $next['digest_telegram_chat_id'] = trim((string) ($input['digest_telegram_chat_id'] ?? ''));
             }
+
+            $next['enable_web_search'] = ! empty($input['enable_web_search']);
+            $next['web_search_provider'] = WebSearchService::normalizeProvider((string) ($input['web_search_provider'] ?? WebSearchService::PROVIDER_DUCKDUCKGO));
+            $next['web_search_searxng_url'] = rtrim(trim((string) ($input['web_search_searxng_url'] ?? '')), '/');
+            if (! empty($input['clear_web_search_key'])) {
+                unset($next['web_search_api_key_encrypted']);
+            } elseif (isset($input['web_search_api_key']) && trim((string) $input['web_search_api_key']) !== '') {
+                $next['web_search_api_key_encrypted'] = self::encryptSecret(trim((string) $input['web_search_api_key']));
+            }
+            if (array_key_exists('web_proxy_url', $input)) {
+                $px = trim((string) ($input['web_proxy_url'] ?? ''));
+                unset($next['web_proxy_url']);
+                if ($px === '') {
+                    unset($next['web_proxy_url_encrypted']);
+                } else {
+                    $next['web_proxy_url_encrypted'] = self::encryptSecret($px);
+                }
+            }
+            $next['web_proxy_for_llm'] = ! empty($input['web_proxy_for_llm']);
+
+            $next['enable_ssh_runner'] = ! empty($input['enable_ssh_runner']);
+            $next['ssh_username'] = trim((string) ($input['ssh_username'] ?? ''));
+            if (! empty($input['clear_ssh_password'])) {
+                unset($next['ssh_password_encrypted']);
+            } elseif (isset($input['ssh_password']) && (string) $input['ssh_password'] !== '') {
+                $next['ssh_password_encrypted'] = self::encryptSecret((string) $input['ssh_password']);
+            }
+            if (! empty($input['clear_ssh_key'])) {
+                unset($next['ssh_private_key_encrypted']);
+            } elseif (isset($input['ssh_private_key']) && trim((string) $input['ssh_private_key']) !== '') {
+                $next['ssh_private_key_encrypted'] = self::encryptSecret(trim((string) $input['ssh_private_key']));
+            }
+            $next['ssh_port'] = self::clampInt((int) ($input['ssh_port'] ?? 22), 1, 65535);
+            $next['ssh_timeout'] = self::clampInt((int) ($input['ssh_timeout'] ?? 15), 5, 60);
+            $next['ssh_approval_mode'] = DeviceSshService::normalizeApprovalMode((string) ($input['ssh_approval_mode'] ?? DeviceSshService::APPROVAL_REQUIRE));
 
             $plugin->settings = $next;
             $plugin->save();

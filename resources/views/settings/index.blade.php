@@ -412,6 +412,155 @@
                 </div>
             </div>
         </div>
+
+        {{-- 3b. Web Search & Outbound Proxy --}}
+        <div class="panel panel-default">
+            <div class="panel-heading">
+                <strong><i class="fa fa-globe"></i> Web Search &amp; Outbound HTTP/SOCKS Proxy (Opt-in)</strong>
+            </div>
+            <div class="panel-body">
+                <div class="checkbox" style="margin-top:0;">
+                    <label>
+                        <input type="checkbox" name="enable_web_search" value="1" @checked(old('enable_web_search', $settings['enable_web_search'] ?? false))>
+                        <strong>Enable built-in <code>web_search</code> tool</strong> (look up CVEs, firmware advisories, SNMP OIDs &amp; vendor KB articles)
+                    </label>
+                </div>
+                <div class="row" style="margin-top:10px;">
+                    <div class="col-md-4">
+                        <div class="form-group">
+                            <label for="web_search_provider">Search Provider</label>
+                            @php $wsProv = old('web_search_provider', $settings['web_search_provider'] ?? 'duckduckgo'); @endphp
+                            <select class="form-control input-sm" id="web_search_provider" name="web_search_provider">
+                                <option value="duckduckgo" {{ $wsProv === 'duckduckgo' ? 'selected' : '' }}>DuckDuckGo (No API key needed)</option>
+                                <option value="searxng" {{ $wsProv === 'searxng' ? 'selected' : '' }}>Self-Hosted SearXNG</option>
+                                <option value="brave" {{ $wsProv === 'brave' ? 'selected' : '' }}>Brave Search API</option>
+                                <option value="tavily" {{ $wsProv === 'tavily' ? 'selected' : '' }}>Tavily Search API</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div class="col-md-4">
+                        <div class="form-group">
+                            <label for="web_search_searxng_url">SearXNG URL <small class="text-muted">(if SearXNG)</small></label>
+                            <input type="url" class="form-control input-sm" id="web_search_searxng_url" name="web_search_searxng_url"
+                                   value="{{ old('web_search_searxng_url', $settings['web_search_searxng_url'] ?? '') }}"
+                                   placeholder="http://192.168.4.146:8080">
+                        </div>
+                    </div>
+                    <div class="col-md-4">
+                        <div class="form-group">
+                            <label for="web_search_api_key">Search API Key <small class="text-muted">(Brave / Tavily)</small></label>
+                            <input type="password" class="form-control input-sm" id="web_search_api_key" name="web_search_api_key"
+                                   placeholder="{{ !empty($settings['has_db_web_search_key']) ? '•••••••• (saved — leave blank to keep)' : 'Optional API key' }}"
+                                   autocomplete="new-password">
+                            @if(!empty($settings['has_db_web_search_key']))
+                                <label style="font-weight:normal;margin-top:3px;font-size:11px;">
+                                    <input type="checkbox" name="clear_web_search_key" value="1"> Clear saved search API key
+                                </label>
+                            @endif
+                        </div>
+                    </div>
+                </div>
+                <div class="row">
+                    <div class="col-md-8">
+                        <div class="form-group" style="margin-bottom:4px;">
+                            <label for="web_proxy_url">Outbound HTTP / HTTPS / SOCKS5 Proxy URL <small class="text-muted">(optional, encrypted at rest)</small></label>
+                            <input type="text" class="form-control input-sm" id="web_proxy_url" name="web_proxy_url"
+                                   value="{{ old('web_proxy_url', $settings['web_proxy_url'] ?? '') }}"
+                                   placeholder="http://proxy.corp:3128  or  http://user:pass@proxy.corp:3128  or  socks5h://127.0.0.1:1080">
+                        </div>
+                    </div>
+                    <div class="col-md-4" style="padding-top:24px;">
+                        <label style="font-weight:normal;font-size:12px;">
+                            <input type="checkbox" name="web_proxy_for_llm" value="1" @checked(old('web_proxy_for_llm', $settings['web_proxy_for_llm'] ?? false))>
+                            Also route LLM API calls through this proxy
+                        </label>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        {{-- 3c. Read-Only Live SSH CLI Runner --}}
+        <div class="panel panel-default">
+            <div class="panel-heading">
+                <strong><i class="fa fa-terminal"></i> Read-Only Live SSH CLI Runner (<code>device_ssh_show</code> — Opt-in)</strong>
+            </div>
+            <div class="panel-body">
+                <div class="checkbox" style="margin-top:0;">
+                    <label>
+                        <input type="checkbox" name="enable_ssh_runner" value="1" @checked(old('enable_ssh_runner', $settings['enable_ssh_runner'] ?? false))>
+                        <strong>Enable Read-Only Live SSH CLI Runner</strong> (powered by LibreNMS's bundled <code>phpseclib</code>)
+                    </label>
+                </div>
+                <p class="help-block" style="margin-top:4px;">
+                    Strictly PHP-enforced allowlist: permits <strong>only</strong> read-only inspection commands (<code>show ...</code>, <code>display ...</code>, <code>get ...</code>, <code>ping</code>, <code>traceroute</code>, MikroTik <code>... print</code>). Hard-blocks chaining (<code>; &amp;&amp; || |</code>) and all config/write/reboot commands. Every command respects per-user device RBAC and is audited in LibreNMS <strong>Eventlog</strong>. Use a dedicated read-only TACACS+/RADIUS/local account.
+                </p>
+                <div class="row">
+                    <div class="col-md-4">
+                        <div class="form-group">
+                            <label for="ssh_username">Read-Only SSH Username</label>
+                            <input type="text" class="form-control input-sm" id="ssh_username" name="ssh_username"
+                                   value="{{ old('ssh_username', $settings['ssh_username'] ?? '') }}"
+                                   placeholder="librenms-ro" autocomplete="off">
+                        </div>
+                    </div>
+                    <div class="col-md-4">
+                        <div class="form-group">
+                            <label for="ssh_password">SSH Password / Key Passphrase <small class="text-muted">(encrypted)</small></label>
+                            <input type="password" class="form-control input-sm" id="ssh_password" name="ssh_password"
+                                   placeholder="{{ !empty($settings['has_db_ssh_password']) ? '•••••••• (saved — leave blank to keep)' : 'Enter RO SSH password' }}"
+                                   autocomplete="new-password">
+                            @if(!empty($settings['has_db_ssh_password']))
+                                <label style="font-weight:normal;margin-top:3px;font-size:11px;">
+                                    <input type="checkbox" name="clear_ssh_password" value="1"> Clear saved SSH password
+                                </label>
+                            @endif
+                        </div>
+                    </div>
+                    <div class="col-md-2">
+                        <div class="form-group">
+                            <label for="ssh_port">SSH Port</label>
+                            <input type="number" class="form-control input-sm" id="ssh_port" name="ssh_port"
+                                   min="1" max="65535" value="{{ old('ssh_port', $settings['ssh_port'] ?? 22) }}">
+                        </div>
+                    </div>
+                    <div class="col-md-2">
+                        <div class="form-group">
+                            <label for="ssh_timeout">Timeout (s)</label>
+                            <input type="number" class="form-control input-sm" id="ssh_timeout" name="ssh_timeout"
+                                   min="5" max="60" value="{{ old('ssh_timeout', $settings['ssh_timeout'] ?? 15) }}">
+                        </div>
+                    </div>
+                </div>
+                <div class="row">
+                    <div class="col-md-6">
+                        <div class="form-group">
+                            <label for="ssh_approval_mode">Execution Approval Mode</label>
+                            @php $sshApp = old('ssh_approval_mode', $settings['ssh_approval_mode'] ?? 'require_approval'); @endphp
+                            <select class="form-control input-sm" id="ssh_approval_mode" name="ssh_approval_mode">
+                                <option value="require_approval" {{ $sshApp === 'require_approval' ? 'selected' : '' }}>
+                                    Require Approve Click (Recommended — shows Approve &amp; Execute card before running)
+                                </option>
+                                <option value="auto_run" {{ $sshApp === 'auto_run' ? 'selected' : '' }}>
+                                    Auto-Run Safe Read-Only Commands (instant zero-click Diagnose depth)
+                                </option>
+                            </select>
+                        </div>
+                    </div>
+                    <div class="col-md-6">
+                        <div class="form-group" style="margin-bottom:0;">
+                            <label for="ssh_private_key">SSH Private Key <small class="text-muted">(optional PEM/OpenSSH, encrypted at rest)</small></label>
+                            <textarea class="form-control input-sm" id="ssh_private_key" name="ssh_private_key" rows="2"
+                                      placeholder="{{ !empty($settings['has_db_ssh_key']) ? '•••••••• (private key saved in DB — leave blank to keep)' : '-----BEGIN OPENSSH PRIVATE KEY-----' }}"></textarea>
+                            @if(!empty($settings['has_db_ssh_key']))
+                                <label style="font-weight:normal;margin-top:3px;font-size:11px;">
+                                    <input type="checkbox" name="clear_ssh_key" value="1"> Clear saved SSH private key
+                                </label>
+                            @endif
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
         </div>
 
         <div class="ai-tab-pane" data-tab="models" style="display:none;">

@@ -56,6 +56,8 @@ final class AiAgentService
         'semaphore|ansible|playbook|template|automation|task|job' => ['semaphore'],
         'plugin|installed' => ['plugin_'],
         'poller|slow|mysql|mariadb|database|db|innodb|lock|bloat|daily|update|git|disk|queue|failed_jobs|performance|librenms|health' => ['self_'],
+        'web|search|cve|advisory|internet|online|kb|firmware|bug|oid|mib|google|lookup' => ['web_search'],
+        'ssh|cli|show|display|unp|ddm|radius|transceiver|diagnose|switch|router' => ['device_ssh_show'],
     ];
 
     /**
@@ -81,6 +83,8 @@ final class AiAgentService
         private readonly string $username = '',
         private readonly string $dataBackend = SettingsStore::BACKEND_NATIVE_FIRST,
         private readonly ?NativeLibreNmsToolset $nativeTools = null,
+        private readonly ?WebSearchService $webSearch = null,
+        private readonly ?DeviceSshService $deviceSsh = null,
     ) {
     }
 
@@ -92,6 +96,11 @@ final class AiAgentService
         $cfg = SettingsStore::resolveLlmConfig($effectiveProfile);
         $bridge = ! empty($cfg['enable_plugin_bridges']) ? new PluginBridgeManager($user) : null;
         $selfDiag = ! empty($cfg['enable_self_diagnostics']) ? new SelfDiagnosticsService($user) : null;
+        $webSearch = ! empty($cfg['enable_web_search']) ? WebSearchService::fromSettings($cfg) : null;
+        $sshSvc = ! empty($cfg['enable_ssh_runner']) ? DeviceSshService::fromSettings($user, $cfg) : null;
+        if ($sshSvc !== null && ! $sshSvc->isReady()) {
+            $sshSvc = null;
+        }
         $dataBackend = SettingsStore::normalizeDataBackend((string) ($cfg['data_backend'] ?? SettingsStore::BACKEND_NATIVE_FIRST));
         $nativeTools = $dataBackend !== SettingsStore::BACKEND_MCP_ONLY ? new NativeLibreNmsToolset($user) : null;
         $mcpClient = ($dataBackend !== SettingsStore::BACKEND_NATIVE_ONLY && trim((string) ($cfg['mcp_url'] ?? '')) !== '')
@@ -137,6 +146,8 @@ final class AiAgentService
             username: $username,
             dataBackend: $dataBackend,
             nativeTools: $nativeTools,
+            webSearch: $webSearch,
+            deviceSsh: $sshSvc,
         );
     }
 
@@ -194,6 +205,8 @@ final class AiAgentService
 
         $pluginTools = $this->pluginBridge !== null ? $this->pluginBridge->listTools() : [];
         $selfTools = $this->selfDiagnostics !== null ? $this->selfDiagnostics->listTools() : [];
+        $webTools = $this->webSearch !== null ? $this->webSearch->listTools() : [];
+        $sshTools = $this->deviceSsh !== null ? $this->deviceSsh->listTools() : [];
         $manualStore = new ManualLibraryStore();
         $vendorSummary = $manualStore->vendorSummary();
         $manualTools = [];
@@ -235,7 +248,7 @@ final class AiAgentService
         }
 
         $allTools = WriteActionManager::filterToolsForPolicy(
-            array_merge($manualTools, $selfTools, $pluginTools, $extraTools, $nativeToolList, $mcpTools),
+            array_merge($manualTools, $webTools, $sshTools, $selfTools, $pluginTools, $extraTools, $nativeToolList, $mcpTools),
             $this->canWrite,
             $this->blockDestructive
         );
@@ -352,6 +365,29 @@ final class AiAgentService
                             'isError' => false,
                             'truncated' => false,
                         ];
+                    } elseif ($this->webSearch !== null && WebSearchService::handlesTool($toolName)) {
+                        $result = $this->webSearch->callTool($toolName, $toolArgs, $this->maxToolChars);
+                    } elseif ($this->deviceSsh !== null && DeviceSshService::handlesTool($toolName)) {
+                        $check = DeviceSshService::validateReadOnlyCommand((string) ($toolArgs['command'] ?? ''));
+                        if (! $check['ok']) {
+                            $result = [
+                                'text' => 'Blocked by Read-Only SSH Guard: '.(string) ($check['reason'] ?? 'Disallowed command.'),
+                                'images' => [],
+                                'isError' => true,
+                                'truncated' => false,
+                            ];
+                        } elseif ($this->deviceSsh->requiresApproval()) {
+                            $queued = $writeMgr->queue($this->userId, $toolName, $toolArgs, null, null);
+                            $pendingActions[] = $queued;
+                            $result = [
+                                'text' => "Read-only SSH command queued for user approval (action_id={$queued['id']}). Do NOT claim it has executed yet; tell the user to click Approve & Execute to run `{$check['command']}`.",
+                                'images' => [],
+                                'isError' => false,
+                                'truncated' => false,
+                            ];
+                        } else {
+                            $result = $this->deviceSsh->runShowCommand($toolArgs, $this->maxToolChars);
+                        }
                     } elseif ($this->selfDiagnostics !== null && SelfDiagnosticsService::handlesTool($toolName)) {
                         $result = $this->selfDiagnostics->callTool($toolName, $toolArgs, $this->maxToolChars);
                     } elseif ($this->pluginBridge !== null && PluginBridgeManager::handlesTool($toolName)) {
@@ -520,6 +556,8 @@ final class AiAgentService
         $n = strtolower($toolName);
 
         return match (true) {
+            $n === 'web_search' => 'Searching the web…',
+            $n === 'device_ssh_show' => 'Running read-only SSH command on device…',
             $n === 'knowledge_search_manuals' => 'Searching vendor manuals & release notes…',
             $n === 'self_poller_health' => 'Inspecting LibreNMS pollers & slow devices…',
             $n === 'self_mysql_diagnostics' => 'Inspecting MySQL queries & table sizes…',
@@ -569,7 +607,7 @@ final class AiAgentService
         foreach ($allTools as $idx => $tool) {
             $name = strtolower((string) ($tool['name'] ?? ''));
             $score = 0;
-            if (str_starts_with($name, 'plugin_') || str_starts_with($name, 'self_') || str_starts_with($name, 'knowledge_')) {
+            if (str_starts_with($name, 'plugin_') || str_starts_with($name, 'self_') || str_starts_with($name, 'knowledge_') || $name === 'web_search' || $name === 'device_ssh_show') {
                 $score += 120;
             }
             if (in_array($name, self::CORE_TOOLS, true)) {

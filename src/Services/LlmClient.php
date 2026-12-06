@@ -22,13 +22,17 @@ final class LlmClient
         private readonly bool $verifySsl = true,
         private readonly int $timeout = 90,
         private readonly float $temperature = 0.2,
-        private readonly int $maxTokens = 4096,
+        private readonly int $maxTokens = 8192,
+        private readonly string $proxyUrl = '',
     ) {
     }
 
     public static function fromSettings(?array $override = null): self
     {
         $cfg = $override ?? SettingsStore::all();
+        $proxy = (! empty($cfg['web_proxy_for_llm']) && ! empty($cfg['web_proxy_url']))
+            ? trim((string) $cfg['web_proxy_url'])
+            : '';
 
         return new self(
             provider: SettingsStore::normalizeProvider((string) ($cfg['llm_provider'] ?? SettingsStore::PROVIDER_OPENAI_COMPAT)),
@@ -39,6 +43,7 @@ final class LlmClient
             timeout: max(10, min(300, (int) ($cfg['llm_timeout'] ?? 90))),
             temperature: max(0.0, min(1.0, (float) ($cfg['llm_temperature'] ?? 0.2))),
             maxTokens: max(512, min(32768, (int) ($cfg['llm_max_tokens'] ?? 8192))),
+            proxyUrl: $proxy,
         );
     }
 
@@ -593,6 +598,9 @@ final class LlmClient
                 throw new RuntimeException('Failed to encode LLM JSON payload.');
             }
             $opts[CURLOPT_POSTFIELDS] = $json;
+        }
+        if ($this->proxyUrl !== '') {
+            $opts[CURLOPT_PROXY] = $this->proxyUrl;
         }
 
         curl_setopt_array($ch, $opts);

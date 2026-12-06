@@ -270,6 +270,24 @@ final class AiSettingsController extends Controller
             'digest_webhook_url' => ['nullable', 'url', 'max:500'],
             'digest_webhook_channel' => ['nullable', 'string', 'in:slack,teams,telegram,generic'],
             'digest_telegram_chat_id' => ['nullable', 'string', 'max:64'],
+
+            'enable_web_search' => ['nullable', 'boolean'],
+            'web_search_provider' => ['nullable', 'string', 'in:duckduckgo,searxng,brave,tavily'],
+            'web_search_searxng_url' => ['nullable', 'url', 'max:500'],
+            'web_search_api_key' => ['nullable', 'string', 'max:500'],
+            'clear_web_search_key' => ['nullable', 'boolean'],
+            'web_proxy_url' => ['nullable', 'string', 'max:500'],
+            'web_proxy_for_llm' => ['nullable', 'boolean'],
+
+            'enable_ssh_runner' => ['nullable', 'boolean'],
+            'ssh_username' => ['nullable', 'string', 'max:120'],
+            'ssh_password' => ['nullable', 'string', 'max:500'],
+            'clear_ssh_password' => ['nullable', 'boolean'],
+            'ssh_private_key' => ['nullable', 'string', 'max:16000'],
+            'clear_ssh_key' => ['nullable', 'boolean'],
+            'ssh_port' => ['nullable', 'integer', 'min:1', 'max:65535'],
+            'ssh_timeout' => ['nullable', 'integer', 'min:5', 'max:60'],
+            'ssh_approval_mode' => ['nullable', 'string', 'in:require_approval,auto_run'],
         ]);
 
         $modelProfiles = json_decode((string) ($validated['model_profiles_json'] ?? '[]'), true);
@@ -329,6 +347,24 @@ final class AiSettingsController extends Controller
             'digest_webhook_url' => trim((string) ($validated['digest_webhook_url'] ?? '')),
             'digest_webhook_channel' => (string) ($validated['digest_webhook_channel'] ?? DigestService::CHANNEL_SLACK),
             'digest_telegram_chat_id' => trim((string) ($validated['digest_telegram_chat_id'] ?? '')),
+
+            'enable_web_search' => $request->boolean('enable_web_search'),
+            'web_search_provider' => (string) ($validated['web_search_provider'] ?? 'duckduckgo'),
+            'web_search_searxng_url' => trim((string) ($validated['web_search_searxng_url'] ?? '')),
+            'web_search_api_key' => (string) ($validated['web_search_api_key'] ?? ''),
+            'clear_web_search_key' => $request->boolean('clear_web_search_key'),
+            'web_proxy_url' => trim((string) ($validated['web_proxy_url'] ?? '')),
+            'web_proxy_for_llm' => $request->boolean('web_proxy_for_llm'),
+
+            'enable_ssh_runner' => $request->boolean('enable_ssh_runner'),
+            'ssh_username' => trim((string) ($validated['ssh_username'] ?? '')),
+            'ssh_password' => (string) ($validated['ssh_password'] ?? ''),
+            'clear_ssh_password' => $request->boolean('clear_ssh_password'),
+            'ssh_private_key' => (string) ($validated['ssh_private_key'] ?? ''),
+            'clear_ssh_key' => $request->boolean('clear_ssh_key'),
+            'ssh_port' => $validated['ssh_port'] ?? 22,
+            'ssh_timeout' => $validated['ssh_timeout'] ?? 15,
+            'ssh_approval_mode' => (string) ($validated['ssh_approval_mode'] ?? 'require_approval'),
         ]);
 
         if (! $saved) {

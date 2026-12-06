@@ -15,6 +15,7 @@ use LibreNMS\Plugins\Ai\AiServiceProvider;
 use LibreNMS\Plugins\Ai\Services\AiAgentService;
 use LibreNMS\Plugins\Ai\Services\AttachmentStore;
 use LibreNMS\Plugins\Ai\Services\ChatHistoryStore;
+use LibreNMS\Plugins\Ai\Services\DeviceSshService;
 use LibreNMS\Plugins\Ai\Services\DigestService;
 use LibreNMS\Plugins\Ai\Services\KnowledgeStore;
 use LibreNMS\Plugins\Ai\Services\McpClient;
@@ -264,7 +265,7 @@ final class AiChatController extends Controller
     {
         abort_unless(AiServiceProvider::isEnabled(), 404);
         $user = $request->user();
-        abort_unless(SettingsStore::canUserWrite($user), 403, 'Read-Write mode and Administrator privileges are required.');
+        abort_unless(SettingsStore::canUserUseAi($user), 403);
 
         $userId = $this->resolveUserId($user);
         $username = (string) ($user?->username ?? ('user_'.$userId));
@@ -276,6 +277,26 @@ final class AiChatController extends Controller
 
         $toolName = (string) ($action['tool'] ?? '');
         $toolArgs = is_array($action['arguments'] ?? null) ? $action['arguments'] : [];
+
+        // Read-only SSH runner approvals do not require Read-Write mode
+        if ($toolName === 'device_ssh_show') {
+            abort_unless((bool) SettingsStore::get('enable_ssh_runner', false), 403, 'Read-Only SSH Runner is disabled.');
+            try {
+                $cfg = SettingsStore::all();
+                $maxChars = (int) ($cfg['max_tool_chars'] ?? 14000);
+                $res = DeviceSshService::fromSettings($user, $cfg)->runShowCommand($toolArgs, $maxChars);
+
+                return response()->json([
+                    'ok' => empty($res['isError']),
+                    'tool' => $toolName,
+                    'output' => $res['text'],
+                ]);
+            } catch (Throwable $e) {
+                return response()->json(['ok' => false, 'error' => $e->getMessage()], 422);
+            }
+        }
+
+        abort_unless(SettingsStore::canUserWrite($user), 403, 'Read-Write mode and Administrator privileges are required.');
 
         if ((bool) SettingsStore::get('block_destructive_deletes', true) && WriteActionManager::isDestructiveTool($toolName)) {
             WriteActionManager::logAuditEvent($username, $toolName, $toolArgs, false);

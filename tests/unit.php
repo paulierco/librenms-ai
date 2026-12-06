@@ -17,10 +17,13 @@ require_once __DIR__.'/../src/Services/AttachmentStore.php';
 require_once __DIR__.'/../src/Services/ManualLibraryStore.php';
 require_once __DIR__.'/../src/Services/DigestService.php';
 require_once __DIR__.'/../src/Services/NativeLibreNmsToolset.php';
+require_once __DIR__.'/../src/Services/WebSearchService.php';
+require_once __DIR__.'/../src/Services/DeviceSshService.php';
 
 use LibreNMS\Plugins\Ai\Services\AiAgentService;
 use LibreNMS\Plugins\Ai\Services\AttachmentStore;
 use LibreNMS\Plugins\Ai\Services\ChatHistoryStore;
+use LibreNMS\Plugins\Ai\Services\DeviceSshService;
 use LibreNMS\Plugins\Ai\Services\DigestService;
 use LibreNMS\Plugins\Ai\Services\KnowledgeStore;
 use LibreNMS\Plugins\Ai\Services\LlmClient;
@@ -32,6 +35,7 @@ use LibreNMS\Plugins\Ai\Services\SelfDiagnosticsService;
 use LibreNMS\Plugins\Ai\Services\SettingsStore;
 use LibreNMS\Plugins\Ai\Services\TokenUsageStore;
 use LibreNMS\Plugins\Ai\Services\UserPreferencesStore;
+use LibreNMS\Plugins\Ai\Services\WebSearchService;
 use LibreNMS\Plugins\Ai\Services\WriteActionManager;
 
 // 1. SettingsStore normalization
@@ -367,5 +371,36 @@ assert(abs((time() - 86400) - $t24h) <= 2);
 $t7d = NativeLibreNmsToolset::parseRelativeTime('-7d');
 assert(abs((time() - 604800) - $t7d) <= 2);
 echo "PASS NativeLibreNmsToolset tool schemas, RRD graph helpers & backend mode normalization\n";
+
+// 20. WebSearchService provider normalization & DuckDuckGo HTML parser
+assert(WebSearchService::normalizeProvider('SEARXNG') === WebSearchService::PROVIDER_SEARXNG);
+assert(WebSearchService::normalizeProvider('brave') === WebSearchService::PROVIDER_BRAVE);
+assert(WebSearchService::normalizeProvider('tavily') === WebSearchService::PROVIDER_TAVILY);
+assert(WebSearchService::normalizeProvider('unknown') === WebSearchService::PROVIDER_DUCKDUCKGO);
+$ddgSample = '<a class="result__a" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fexample.com%2Fcve">CVE-2026-0001 Advisory</a><a class="result__snippet">Affects OmniSwitch AOS8</a>';
+$ddgParsed = WebSearchService::parseDuckDuckGoHtml($ddgSample, 5);
+assert(count($ddgParsed) === 1 && $ddgParsed[0]['url'] === 'https://example.com/cve' && str_contains($ddgParsed[0]['snippet'], 'OmniSwitch'));
+echo "PASS WebSearchService provider normalization & DuckDuckGo parser\n";
+
+// 21. DeviceSshService strict read-only command allowlist & guardrails
+assert(DeviceSshService::validateReadOnlyCommand('show unp user details')['ok'] === true);
+assert(DeviceSshService::validateReadOnlyCommand('show interfaces 1/1/7 ddm')['ok'] === true);
+assert(DeviceSshService::validateReadOnlyCommand('display interface brief')['ok'] === true);
+assert(DeviceSshService::validateReadOnlyCommand('get system status')['ok'] === true);
+assert(DeviceSshService::validateReadOnlyCommand('ping 192.168.4.1')['ok'] === true);
+assert(DeviceSshService::validateReadOnlyCommand('/interface print detail')['ok'] === true);
+assert(DeviceSshService::validateReadOnlyCommand('show version; reload')['ok'] === false);
+assert(DeviceSshService::validateReadOnlyCommand('show version && write memory')['ok'] === false);
+assert(DeviceSshService::validateReadOnlyCommand('show running-config | include password')['ok'] === false);
+assert(DeviceSshService::validateReadOnlyCommand('configure terminal')['ok'] === false);
+assert(DeviceSshService::validateReadOnlyCommand('reload')['ok'] === false);
+assert(DeviceSshService::validateReadOnlyCommand('no interfaces 1/1/7')['ok'] === false);
+assert(DeviceSshService::validateReadOnlyCommand('set system hostname hacked')['ok'] === false);
+assert(DeviceSshService::validateReadOnlyCommand('system-view')['ok'] === false);
+assert(DeviceSshService::validateReadOnlyCommand('undo port link-type')['ok'] === false);
+assert(DeviceSshService::validateReadOnlyCommand('delete flash:boot.img')['ok'] === false);
+assert(DeviceSshService::normalizeApprovalMode('auto_run') === DeviceSshService::APPROVAL_AUTO);
+assert(DeviceSshService::normalizeApprovalMode('anything') === DeviceSshService::APPROVAL_REQUIRE);
+echo "PASS DeviceSshService strict read-only allowlist & guardrails\n";
 
 echo "All unit tests passed.\n";
