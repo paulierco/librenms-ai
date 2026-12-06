@@ -98,4 +98,15 @@ Route::middleware(['web', 'auth'])->prefix('plugin/ai')->name('ai_plugin.')->gro
 
     Route::post('/settings/reset-usage', [AiSettingsController::class, 'resetUsage'])
         ->name('settings.reset_usage');
+
+    // Global Vendor Manual & Release Notes Library (admin-only)
+    Route::post('/settings/manuals/upload', [AiSettingsController::class, 'uploadManual'])
+        ->name('settings.manuals.upload');
+
+    Route::post('/settings/manuals/scan', [AiSettingsController::class, 'scanManualsFolder'])
+        ->name('settings.manuals.scan');
+
+    Route::delete('/settings/manuals/{manualId}', [AiSettingsController::class, 'deleteManual'])
+        ->where('manualId', 'man_[a-f0-9]{14}')
+        ->name('settings.manuals.delete');
 });

@@ -157,6 +157,25 @@ final class AiAgentService
         $mcpTools = $this->mcp->listTools();
         $pluginTools = $this->pluginBridge !== null ? $this->pluginBridge->listTools() : [];
         $selfTools = $this->selfDiagnostics !== null ? $this->selfDiagnostics->listTools() : [];
+        $manualStore = new ManualLibraryStore();
+        $vendorSummary = $manualStore->vendorSummary();
+        $manualTools = [];
+        if ($vendorSummary !== []) {
+            $vendorList = implode(', ', array_map(static fn (array $v): string => $v['vendor'], $vendorSummary));
+            $manualTools[] = [
+                'name' => 'knowledge_search_manuals',
+                'description' => "Full-text BM25 search across the organization's indexed vendor PDF manuals and release notes ({$vendorList}). Returns exact filename, page number, and verbatim excerpts for CLI commands, bugs fixed in software releases, hardware specs, and troubleshooting steps.",
+                'inputSchema' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'query' => ['type' => 'string', 'description' => 'Keywords, CLI command, error message, or software version (e.g. "OS6860 ddm optical", "8.10.93.R03 BGP", "vlan members untagged")'],
+                        'vendor' => ['type' => 'string', 'description' => "Optional vendor/OS filter ({$vendorList})"],
+                        'limit' => ['type' => 'integer', 'description' => 'Max excerpts to return (default 6, max 10)'],
+                    ],
+                    'required' => ['query'],
+                ],
+            ];
+        }
         $extraTools = [];
         $extraToolMap = [];
 
@@ -179,7 +198,7 @@ final class AiAgentService
         }
 
         $allTools = WriteActionManager::filterToolsForPolicy(
-            array_merge($selfTools, $pluginTools, $extraTools, $mcpTools),
+            array_merge($manualTools, $selfTools, $pluginTools, $extraTools, $mcpTools),
             $this->canWrite,
             $this->blockDestructive
         );
@@ -189,7 +208,7 @@ final class AiAgentService
             : self::selectToolsForQuery($allTools, $question, $pageContext);
 
         $learned = (new KnowledgeStore())->matchForQuery($this->userId, $question);
-        $system = $this->buildSystemPrompt($pageContext, $learned);
+        $system = $this->buildSystemPrompt($pageContext, $learned, $vendorSummary);
         $pendingActions = [];
         $writeMgr = new WriteActionManager();
 
@@ -278,6 +297,19 @@ final class AiAgentService
                             }
                             WriteActionManager::logAuditEvent($this->username, $toolName, $toolArgs, empty($result['isError']));
                         }
+                    } elseif ($toolName === 'knowledge_search_manuals') {
+                        $hits = $manualStore->search(
+                            query: (string) ($toolArgs['query'] ?? ''),
+                            vendor: isset($toolArgs['vendor']) ? (string) $toolArgs['vendor'] : null,
+                            limit: (int) ($toolArgs['limit'] ?? 6),
+                        );
+                        $encodedHits = json_encode(['matches' => $hits, 'count' => count($hits)], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES);
+                        $result = [
+                            'text' => is_string($encodedHits) ? $encodedHits : '[]',
+                            'images' => [],
+                            'isError' => false,
+                            'truncated' => false,
+                        ];
                     } elseif ($this->selfDiagnostics !== null && SelfDiagnosticsService::handlesTool($toolName)) {
                         $result = $this->selfDiagnostics->callTool($toolName, $toolArgs, $this->maxToolChars);
                     } elseif ($this->pluginBridge !== null && PluginBridgeManager::handlesTool($toolName)) {
@@ -382,6 +414,7 @@ final class AiAgentService
         $n = strtolower($toolName);
 
         return match (true) {
+            $n === 'knowledge_search_manuals' => 'Searching vendor manuals & release notes…',
             $n === 'self_poller_health' => 'Inspecting LibreNMS pollers & slow devices…',
             $n === 'self_mysql_diagnostics' => 'Inspecting MySQL queries & table sizes…',
             $n === 'self_update_and_system' => 'Checking LibreNMS updates, logs & disk…',
@@ -430,7 +463,7 @@ final class AiAgentService
         foreach ($allTools as $idx => $tool) {
             $name = strtolower((string) ($tool['name'] ?? ''));
             $score = 0;
-            if (str_starts_with($name, 'plugin_') || str_starts_with($name, 'self_')) {
+            if (str_starts_with($name, 'plugin_') || str_starts_with($name, 'self_') || str_starts_with($name, 'knowledge_')) {
                 $score += 120;
             }
             if (in_array($name, self::CORE_TOOLS, true)) {
@@ -461,8 +494,9 @@ final class AiAgentService
     /**
      * @param array<string, mixed> $pageContext
      * @param array{rules: array<int, string>, patterns: array<int, array<string, mixed>>} $learned
+     * @param array<int, array{vendor: string, manuals: int, pages: int}> $vendorSummary
      */
-    private function buildSystemPrompt(array $pageContext, array $learned = ['rules' => [], 'patterns' => []]): string
+    private function buildSystemPrompt(array $pageContext, array $learned = ['rules' => [], 'patterns' => []], array $vendorSummary = []): string
     {
         $prompt = trim($this->systemPrompt) !== '' ? $this->systemPrompt : SettingsStore::DEFAULT_SYSTEM_PROMPT;
 
@@ -529,6 +563,14 @@ final class AiAgentService
             if ($lines !== []) {
                 $prompt .= "\n\nPreviously Successful Query Patterns (use these tool sequences as guidance when relevant):\n- ".implode("\n- ", $lines);
             }
+        }
+
+        if ($vendorSummary !== []) {
+            $parts = array_map(
+                static fn (array $v): string => sprintf('%s (%d manuals, %d pages)', $v['vendor'], $v['manuals'], $v['pages']),
+                $vendorSummary
+            );
+            $prompt .= "\n\nIndexed Vendor Manuals & Release Notes Library (use `knowledge_search_manuals` whenever you need exact CLI commands, release-note bugs/fixes, or vendor troubleshooting procedures — always cite filename & page number): ".implode(', ', $parts).'.';
         }
 
         if (! empty($pageContext['attachment_context']) && is_string($pageContext['attachment_context'])) {

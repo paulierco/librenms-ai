@@ -12,6 +12,7 @@ use Illuminate\View\View;
 use LibreNMS\Plugins\Ai\AiServiceProvider;
 use LibreNMS\Plugins\Ai\Services\KnowledgeStore;
 use LibreNMS\Plugins\Ai\Services\LlmClient;
+use LibreNMS\Plugins\Ai\Services\ManualLibraryStore;
 use LibreNMS\Plugins\Ai\Services\McpClient;
 use LibreNMS\Plugins\Ai\Services\PluginBridgeManager;
 use LibreNMS\Plugins\Ai\Services\SettingsStore;
@@ -33,7 +34,84 @@ final class AiSettingsController extends Controller
             'usageStats' => (new TokenUsageStore())->summary(),
             'globalLearnedRules' => $kb->listGlobalRules(),
             'globalQueryPatterns' => $kb->listGlobalPatterns(),
+            'indexedManuals' => (new ManualLibraryStore())->listManuals(),
         ]);
+    }
+
+    public function uploadManual(Request $request): RedirectResponse
+    {
+        $this->authorizeAdmin($request);
+
+        $validated = $request->validate([
+            'manual_file' => ['required', 'file', 'max:102400'], // up to 100 MB (subject to PHP upload_max_filesize)
+            'vendor' => ['nullable', 'string', 'max:32'],
+            'doc_type' => ['nullable', 'string', 'max:32'],
+        ]);
+
+        $file = $request->file('manual_file');
+        if ($file === null || ! $file->isValid()) {
+            return redirect()->route('ai_plugin.settings')->with('ai_error', 'Invalid manual file upload.');
+        }
+
+        try {
+            $res = (new ManualLibraryStore())->indexFile(
+                filePath: $file->getRealPath(),
+                originalName: $file->getClientOriginalName(),
+                vendor: trim((string) ($validated['vendor'] ?? '')) ?: null,
+                docType: trim((string) ($validated['doc_type'] ?? '')) ?: 'auto',
+            );
+
+            return redirect()->route('ai_plugin.settings')->with(
+                'ai_success',
+                sprintf('Indexed %s [%s] — %d pages, %d searchable chunks.', $res['filename'], $res['vendor'], $res['page_count'], $res['chunk_count'])
+            );
+        } catch (Throwable $e) {
+            return redirect()->route('ai_plugin.settings')->with('ai_error', 'Failed to index manual: '.$e->getMessage());
+        }
+    }
+
+    public function scanManualsFolder(Request $request): RedirectResponse
+    {
+        $this->authorizeAdmin($request);
+
+        $validated = $request->validate([
+            'folder_path' => ['required', 'string', 'max:500'],
+            'vendor' => ['nullable', 'string', 'max:32'],
+            'force' => ['nullable', 'boolean'],
+        ]);
+
+        try {
+            $result = (new ManualLibraryStore())->indexFolder(
+                folderPath: (string) $validated['folder_path'],
+                vendorOverride: trim((string) ($validated['vendor'] ?? '')) ?: null,
+                force: $request->boolean('force'),
+            );
+
+            $msg = sprintf(
+                'Folder scan complete: %d indexed, %d skipped, %d errors.',
+                count($result['indexed']),
+                count($result['skipped']),
+                count($result['errors'])
+            );
+            if ($result['errors'] !== []) {
+                $msg .= ' Errors: '.implode(' | ', array_slice($result['errors'], 0, 3));
+            }
+
+            return redirect()->route('ai_plugin.settings')->with(
+                count($result['errors']) > 0 && count($result['indexed']) === 0 ? 'ai_error' : 'ai_success',
+                $msg
+            );
+        } catch (Throwable $e) {
+            return redirect()->route('ai_plugin.settings')->with('ai_error', 'Folder scan failed: '.$e->getMessage());
+        }
+    }
+
+    public function deleteManual(Request $request, string $manualId): JsonResponse
+    {
+        $this->authorizeAdmin($request);
+        $ok = (new ManualLibraryStore())->deleteManual($manualId);
+
+        return response()->json(['ok' => $ok]);
     }
 
     public function resetUsage(Request $request): RedirectResponse

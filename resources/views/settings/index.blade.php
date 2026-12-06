@@ -570,6 +570,85 @@
             @endif
         </div>
     </div>
+
+    {{-- 9. Global Vendor Manual & Release Notes Library (SQLite FTS5) --}}
+    <div class="panel panel-default" style="margin-top: 20px;">
+        <div class="panel-heading">
+            <strong><i class="fa fa-book"></i> Global Vendor Manual &amp; Release Notes Library (SQLite FTS5)</strong>
+        </div>
+        <div class="panel-body">
+            <p class="help-block" style="margin-top:0;">
+                Index hundreds-of-pages vendor PDF manuals &amp; release notes (Alcatel-Lucent <code>aos6</code> / <code>aos8</code>, <code>hpe</code>, <code>huawei</code>, <code>cisco</code>, <code>fortios</code>) once. LibreNMS AI automatically searches them on demand via <code>knowledge_search_manuals</code> and cites exact page numbers.
+                For very large folders, you can also run: <code>php artisan ai:index-manuals /tmp/manuals</code>
+            </p>
+
+            <div class="row" style="margin-bottom: 14px;">
+                <div class="col-md-6">
+                    <form method="POST" action="{{ route('ai_plugin.settings.manuals.scan') }}" style="padding:10px;border:1px solid rgba(128,128,128,0.25);border-radius:6px;">
+                        @csrf
+                        <div style="font-weight:700;margin-bottom:6px;font-size:12px;">Bulk Index Local Folder</div>
+                        <div class="form-group" style="margin-bottom:6px;">
+                            <input type="text" name="folder_path" class="form-control input-sm" placeholder="/tmp/manuals" required>
+                        </div>
+                        <div style="display:flex;gap:6px;align-items:center;">
+                            <input type="text" name="vendor" class="form-control input-sm" placeholder="Vendor tag (blank = auto-detect: aos6/aos8/hpe/huawei)" style="flex:1;">
+                            <label style="margin:0;font-size:11px;font-weight:normal;white-space:nowrap;"><input type="checkbox" name="force" value="1"> Force</label>
+                            <button type="submit" class="btn btn-info btn-sm"><i class="fa fa-folder-open"></i> Scan</button>
+                        </div>
+                    </form>
+                </div>
+                <div class="col-md-6">
+                    <form method="POST" action="{{ route('ai_plugin.settings.manuals.upload') }}" enctype="multipart/form-data" style="padding:10px;border:1px solid rgba(128,128,128,0.25);border-radius:6px;">
+                        @csrf
+                        <div style="font-weight:700;margin-bottom:6px;font-size:12px;">Upload Single Manual (PDF / TXT / MD)</div>
+                        <div class="form-group" style="margin-bottom:6px;">
+                            <input type="file" name="manual_file" class="form-control input-sm" accept=".pdf,.txt,.md" required>
+                        </div>
+                        <div style="display:flex;gap:6px;align-items:center;">
+                            <input type="text" name="vendor" class="form-control input-sm" placeholder="Vendor tag (blank = auto-detect)" style="flex:1;">
+                            <button type="submit" class="btn btn-primary btn-sm"><i class="fa fa-upload"></i> Index</button>
+                        </div>
+                    </form>
+                </div>
+            </div>
+
+            <h5 style="font-weight:700;">Indexed Manuals ({{ count($indexedManuals ?? []) }})</h5>
+            @if(count($indexedManuals ?? []) === 0)
+                <p class="text-muted" style="font-size:12px;margin-bottom:0;">No global vendor manuals indexed yet.</p>
+            @else
+                <div class="table-responsive">
+                    <table class="table table-striped table-condensed" style="font-size:12px;margin-bottom:0;">
+                        <thead>
+                            <tr>
+                                <th>Filename</th>
+                                <th>Vendor / OS</th>
+                                <th>Type</th>
+                                <th class="text-right">Pages</th>
+                                <th class="text-right">Chunks</th>
+                                <th class="text-right">Size</th>
+                                <th></th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach($indexedManuals as $man)
+                                <tr>
+                                    <td><strong>{{ $man['filename'] ?? '' }}</strong></td>
+                                    <td><span class="label label-info">{{ $man['vendor'] ?? 'general' }}</span></td>
+                                    <td><code>{{ $man['doc_type'] ?? 'manual' }}</code></td>
+                                    <td class="text-right">{{ number_format((int) ($man['page_count'] ?? 0)) }}</td>
+                                    <td class="text-right">{{ number_format((int) ($man['chunk_count'] ?? 0)) }}</td>
+                                    <td class="text-right">{{ number_format(((int) ($man['file_size'] ?? 0)) / 1048576, 1) }} MB</td>
+                                    <td class="text-right">
+                                        <button type="button" class="btn btn-danger btn-xs man-del-btn" data-id="{{ $man['id'] ?? '' }}">&times;</button>
+                                    </td>
+                                </tr>
+                            @endforeach
+                        </tbody>
+                    </table>
+                </div>
+            @endif
+        </div>
+    </div>
 </div>
 
 <script>
@@ -836,6 +915,18 @@
                 headers: { 'Accept': 'application/json', 'X-CSRF-TOKEN': CSRF }
             });
             if (res.ok) btn.closest('li').remove();
+        });
+    });
+
+    document.querySelectorAll('.man-del-btn').forEach(function (btn) {
+        btn.addEventListener('click', async function () {
+            const id = btn.getAttribute('data-id');
+            if (!id) return;
+            const res = await fetch(@json(url('/plugin/ai/settings/manuals')) + '/' + encodeURIComponent(id), {
+                method: 'DELETE',
+                headers: { 'Accept': 'application/json', 'X-CSRF-TOKEN': CSRF }
+            });
+            if (res.ok) btn.closest('tr').remove();
         });
     });
 })();

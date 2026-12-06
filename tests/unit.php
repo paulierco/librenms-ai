@@ -14,12 +14,14 @@ require_once __DIR__.'/../src/Services/KnowledgeStore.php';
 require_once __DIR__.'/../src/Services/SelfDiagnosticsService.php';
 require_once __DIR__.'/../src/Services/WriteActionManager.php';
 require_once __DIR__.'/../src/Services/AttachmentStore.php';
+require_once __DIR__.'/../src/Services/ManualLibraryStore.php';
 
 use LibreNMS\Plugins\Ai\Services\AiAgentService;
 use LibreNMS\Plugins\Ai\Services\AttachmentStore;
 use LibreNMS\Plugins\Ai\Services\ChatHistoryStore;
 use LibreNMS\Plugins\Ai\Services\KnowledgeStore;
 use LibreNMS\Plugins\Ai\Services\LlmClient;
+use LibreNMS\Plugins\Ai\Services\ManualLibraryStore;
 use LibreNMS\Plugins\Ai\Services\McpClient;
 use LibreNMS\Plugins\Ai\Services\PluginBridgeManager;
 use LibreNMS\Plugins\Ai\Services\SelfDiagnosticsService;
@@ -250,5 +252,35 @@ assert($attStore->listForUser(10) === []);
 @rmdir($attDir.'/user_10');
 @rmdir($attDir);
 echo "PASS AttachmentStore chunking, retrieval, and per-user isolation\n";
+
+// 14. ManualLibraryStore SQLite FTS5 indexing, vendor auto-detect & BM25 search
+assert(ManualLibraryStore::detectVendorFromFilename('OmniSwitch_AOS8_8.10.93.R03_Release_Notes.pdf') === 'aos8');
+assert(ManualLibraryStore::detectVendorFromFilename('OS6450_AOS6_6.7.2_CLI_Guide.pdf') === 'aos6');
+assert(ManualLibraryStore::detectVendorFromFilename('HPE_ArubaOS_CX_10.13_Guide.pdf') === 'hpe');
+assert(ManualLibraryStore::detectVendorFromFilename('Huawei_CloudEngine_VRP_Manual.pdf') === 'huawei');
+assert(ManualLibraryStore::detectDocTypeFromFilename('AOS8_Release_Notes.pdf') === 'release_notes');
+
+$manDb = sys_get_temp_dir().'/lnms-ai-man-'.bin2hex(random_bytes(4)).'.sqlite';
+$manStore = new ManualLibraryStore($manDb);
+$f1 = tempnam(sys_get_temp_dir(), 'aos8-');
+$f2 = tempnam(sys_get_temp_dir(), 'hpe-');
+file_put_contents($f1, "AOS 8.10.93.R03 Release Notes\nFixed bug CRAOS8X-12345 where BGP Graceful Restart caused flap on OS6860N.\nCLI: show interfaces ddm displays SFP optical power.\n");
+file_put_contents($f2, "HPE ArubaOS-CX CLI Guide\nUse show interface transceiver detail to inspect optical power.\n");
+$m1 = $manStore->indexFile($f1, 'AOS8_8.10.93.R03_Release_Notes.txt');
+$m2 = $manStore->indexFile($f2, 'HPE_ArubaOS_CX_CLI.txt');
+@unlink($f1);
+@unlink($f2);
+assert($m1['vendor'] === 'aos8' && $m1['doc_type'] === 'release_notes');
+assert($m2['vendor'] === 'hpe');
+$hitsAos = $manStore->search('CRAOS8X-12345 BGP', 'aos8', 5);
+assert(count($hitsAos) === 1 && str_contains($hitsAos[0]['excerpt'], 'OS6860N'));
+$hitsHpe = $manStore->search('transceiver optical', 'hpe', 5);
+assert(count($hitsHpe) === 1 && str_contains($hitsHpe[0]['excerpt'], 'ArubaOS-CX'));
+assert($manStore->deleteManual($m1['id']) === true);
+assert(count($manStore->listManuals()) === 1);
+@unlink($manDb);
+@unlink($manDb.'-wal');
+@unlink($manDb.'-shm');
+echo "PASS ManualLibraryStore SQLite FTS5 indexing, vendor auto-detect, and BM25 search\n";
 
 echo "All unit tests passed.\n";

@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.2.0
+
+- **Global Vendor Manual & Release Notes Library (`ManualLibraryStore`, SQLite FTS5 + BM25):**
+  - Index hundreds-of-pages vendor PDF manuals & software release changelogs once (Alcatel-Lucent `aos6` / `aos8`, `hpe`, `huawei`, `cisco`, `fortios`, etc.) with automatic vendor/OS & document-type detection and page-number tracking.
+  - Exposes the **`knowledge_search_manuals`** agentic RAG tool automatically whenever manuals are indexed — the AI searches manuals on demand and cites exact **filename + page number** without bloating unrelated chats.
+  - Added **`php artisan ai:index-manuals {path} {--vendor=} {--force}`** CLI command for fast bulk indexing of folders like `/tmp/manuals/`.
+  - Added **Global Vendor Manual & Release Notes Library** management panel in `/plugin/ai/settings` (bulk folder scan, single file upload, indexed manuals table, and delete).
+
 ## 1.1.0
 
 - **File & PDF Manual Attachments (`AttachmentStore`):**

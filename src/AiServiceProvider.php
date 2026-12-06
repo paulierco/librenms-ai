@@ -8,6 +8,7 @@ use App\View\Components\Device\PageTabs;
 use Illuminate\Support\ServiceProvider;
 use LibreNMS\Interfaces\Plugins\Hooks\MenuEntryHook;
 use LibreNMS\Interfaces\Plugins\PluginManagerInterface;
+use LibreNMS\Plugins\Ai\Console\IndexManualsCommand;
 use LibreNMS\Plugins\Ai\Hooks\AiMenu;
 use LibreNMS\Plugins\Ai\Hooks\AiSettingsMenu;
 use LibreNMS\Plugins\Ai\Services\SettingsStore;
@@ -31,6 +32,10 @@ final class AiServiceProvider extends ServiceProvider
         $this->loadViewsFrom(__DIR__.'/../resources/views', self::CONFIG_KEY);
         $this->app['view']->addLocation(__DIR__.'/../resources/views');
         $this->loadRoutesFrom(__DIR__.'/../routes/web.php');
+
+        if ($this->app->runningInConsole()) {
+            $this->commands([IndexManualsCommand::class]);
+        }
 
         if ((bool) SettingsStore::get('device_tab', true) && class_exists(PageTabs::class) && $plugins->pluginEnabled(self::NAME)) {
             self::registerDeviceTab();
