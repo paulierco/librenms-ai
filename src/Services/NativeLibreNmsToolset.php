@@ -1483,7 +1483,7 @@ final class NativeLibreNmsToolset
             'type' => $vars['type'] ?? '',
             'from' => gmdate('c', (int) ($vars['from'] ?? time())),
             'to' => gmdate('c', (int) ($vars['to'] ?? time())),
-            'note' => 'Graph image has been attached and will render inline automatically below your reply. Do NOT write Markdown ![](...) image tags.',
+            'note' => 'Graph image has been attached and will render automatically at the top of your reply. Do NOT write Markdown ![](...) image tags.',
         ], JSON_UNESCAPED_SLASHES) ?: '{"rendered":true}';
 
         return [

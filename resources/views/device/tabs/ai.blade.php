@@ -179,18 +179,23 @@
         c.style.cssText = role === 'user'
             ? 'background:#4f46e5;color:#fff;padding:8px 12px;border-radius:10px 10px 2px 10px;max-width:82%;word-break:break-word;'
             : 'background:rgba(128,128,128,0.08);padding:10px 12px;border-radius:10px 10px 10px 2px;max-width:96%;word-break:break-word;';
-        const body = document.createElement('div');
-        body.innerHTML = html;
-        c.appendChild(body);
         if (images && images.length) {
+            const imgWrap = document.createElement('div');
+            imgWrap.className = 'ai-msg-images';
+            imgWrap.style.cssText = 'display:flex;flex-direction:column;gap:8px;margin-bottom:10px;';
             images.forEach(function (img) {
                 const im = document.createElement('img');
                 im.src = img.data ? ('data:' + (img.mimeType || 'image/png') + ';base64,' + img.data) : (img.url || '');
                 im.alt = img.tool || 'LibreNMS RRD Graph';
-                im.style.cssText = 'max-width:100%;height:auto;border-radius:6px;margin-top:8px;border:1px solid rgba(128,128,128,0.25);display:block;';
-                c.appendChild(im);
+                im.style.cssText = 'max-width:100%;height:auto;border-radius:6px;border:1px solid rgba(128,128,128,0.25);background:#fff;display:block;';
+                imgWrap.appendChild(im);
             });
+            c.appendChild(imgWrap);
         }
+        const body = document.createElement('div');
+        body.className = 'ai-msg-body';
+        body.innerHTML = html;
+        c.appendChild(body);
         if (tools && tools.length) {
             const d = document.createElement('details');
             d.style.cssText = 'margin-top:8px;font-size:11px;opacity:0.85;';
@@ -222,10 +227,12 @@
     function streamDeviceBubble(rawMd, tools, images) {
         const w = addBubble('assistant', '', tools, rawMd, images);
         const c = w.firstElementChild;
-        const body = c ? c.firstElementChild : null;
+        const body = c ? c.querySelector('.ai-msg-body') : null;
         if (!c || !body) return w;
 
-        const extras = Array.from(c.children).slice(1);
+        const extras = Array.from(c.children).filter(function (el) {
+            return !el.classList.contains('ai-msg-body') && !el.classList.contains('ai-msg-images');
+        });
         extras.forEach(function (el) { el.style.display = 'none'; });
 
         const text = String(rawMd || '');

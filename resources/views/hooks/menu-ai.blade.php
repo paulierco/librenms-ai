@@ -343,6 +343,20 @@
             box.style.cssText = (role === 'user'
                 ? 'flex-shrink:0;align-self:flex-end;background:#4f46e5;color:#fff;padding:8px 11px;border-radius:10px 10px 2px 10px;max-width:88%;word-break:break-word;'
                 : 'flex-shrink:0;align-self:flex-start;background:' + (isDark ? '#272f3e' : '#f1f5f9') + ';padding:9px 11px;border-radius:10px 10px 10px 2px;max-width:96%;word-break:break-word;');
+            if (images && images.length) {
+                const imgWrap = document.createElement('div');
+                imgWrap.className = 'ai-msg-images';
+                imgWrap.style.cssText = 'display:flex;flex-direction:column;gap:8px;margin-bottom:10px;';
+                images.forEach(function (img) {
+                    const im = document.createElement('img');
+                    im.src = img.data ? ('data:' + (img.mimeType || 'image/png') + ';base64,' + img.data) : (img.url || '');
+                    im.alt = img.tool || 'LibreNMS Graph';
+                    im.style.cssText = 'max-width:100%;height:auto;border-radius:6px;border:1px solid ' + borderCol + ';background:#fff;display:block;';
+                    imgWrap.appendChild(im);
+                });
+                box.appendChild(imgWrap);
+            }
+
             const bodyEl = document.createElement('div');
             bodyEl.className = 'ai-msg-body';
             bodyEl.innerHTML = html;
@@ -368,14 +382,6 @@
                         return '<div><code>' + escapeHtml(t.name) + '</code> (' + t.duration_ms + 'ms)' + (t.is_error ? ' <span style="color:#ef4444;">err</span>' : '') + '</div>';
                     }).join('') + '</div>';
                 box.appendChild(det);
-            }
-            if (images && images.length) {
-                images.forEach(function (img) {
-                    const im = document.createElement('img');
-                    im.src = img.data ? ('data:' + (img.mimeType || 'image/png') + ';base64,' + img.data) : (img.url || '');
-                    im.style.cssText = 'max-width:100%;border-radius:6px;margin-top:8px;border:1px solid ' + borderCol + ';';
-                    box.appendChild(im);
-                });
             }
             if (role === 'assistant' && rawContent) {
                 const bar = document.createElement('div');
@@ -409,9 +415,11 @@
 
         function streamDrawerMsg(rawMd, tools, images) {
             const box = appendMsg('assistant', '', tools, images, rawMd);
-            const bodyDiv = box.firstElementChild;
+            const bodyDiv = box.querySelector('.ai-msg-body');
             if (!bodyDiv) return box;
-            const extras = Array.from(box.children).slice(1);
+            const extras = Array.from(box.children).filter(function (el) {
+                return !el.classList.contains('ai-msg-body') && !el.classList.contains('ai-msg-images');
+            });
             extras.forEach(function (el) { el.style.display = 'none'; });
 
             const text = String(rawMd || '');

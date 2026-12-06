@@ -672,6 +672,20 @@
             card.className = 'well well-sm';
             card.style.cssText = 'margin:0;padding:12px 14px;border-radius:12px 12px 12px 2px;max-width:94%;width:auto;word-break:break-word;';
         }
+        if (images && images.length) {
+            const imgWrap = document.createElement('div');
+            imgWrap.className = 'ai-msg-images';
+            imgWrap.style.cssText = 'display:flex;flex-direction:column;gap:8px;margin-bottom:10px;';
+            images.forEach(function (img) {
+                const im = document.createElement('img');
+                im.src = img.data ? ('data:' + (img.mimeType || 'image/png') + ';base64,' + img.data) : (img.url || '');
+                im.alt = img.tool || 'LibreNMS Graph';
+                im.style.cssText = 'max-width:100%;height:auto;border-radius:6px;border:1px solid rgba(128,128,128,0.25);background:#fff;display:block;';
+                imgWrap.appendChild(im);
+            });
+            card.appendChild(imgWrap);
+        }
+
         const bodyEl = document.createElement('div');
         bodyEl.className = 'ai-msg-body';
         bodyEl.innerHTML = html;
@@ -695,16 +709,6 @@
                 }).join('') +
                 '</div>';
             card.appendChild(details);
-        }
-
-        if (images && images.length) {
-            images.forEach(function (img) {
-                const im = document.createElement('img');
-                im.src = img.data ? ('data:' + (img.mimeType || 'image/png') + ';base64,' + img.data) : (img.url || '');
-                im.alt = img.tool || 'LibreNMS Graph';
-                im.style.cssText = 'max-width:100%;border-radius:6px;margin-top:10px;border:1px solid rgba(128,128,128,0.3);';
-                card.appendChild(im);
-            });
         }
 
         if (role === 'assistant' && rawContent) {
@@ -820,11 +824,13 @@
     function streamBubble(rawMd, tools, images, metaText) {
         const wrap = appendBubble('assistant', '', tools, images, metaText, rawMd);
         const card = wrap.firstElementChild;
-        const bodyDiv = card ? card.firstElementChild : null;
+        const bodyDiv = card ? card.querySelector('.ai-msg-body') : null;
         if (!card || !bodyDiv) return wrap;
 
-        // Hide footer elements (tools/meta/action bar) until reveal completes
-        const extras = Array.from(card.children).slice(1);
+        // Hide footer elements (tools/meta/action bar) until reveal completes, keeping graphs visible at top
+        const extras = Array.from(card.children).filter(function (el) {
+            return !el.classList.contains('ai-msg-body') && !el.classList.contains('ai-msg-images');
+        });
         extras.forEach(function (el) { el.style.display = 'none'; });
 
         const text = String(rawMd || '');
