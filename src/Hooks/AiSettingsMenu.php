@@ -6,6 +6,7 @@ namespace LibreNMS\Plugins\Ai\Hooks;
 
 use App\Models\User;
 use LibreNMS\Plugins\Ai\AiServiceProvider;
+use LibreNMS\Plugins\Ai\Services\SettingsStore;
 
 final class AiSettingsMenu extends \App\Plugins\Hooks\MenuEntryHook
 {
@@ -13,12 +14,7 @@ final class AiSettingsMenu extends \App\Plugins\Hooks\MenuEntryHook
 
     public function authorize(User $user): bool
     {
-        if (! AiServiceProvider::isEnabled()) {
-            return false;
-        }
-
-        return (method_exists($user, 'isAdmin') && $user->isAdmin())
-            || (method_exists($user, 'hasGlobalAdmin') && $user->hasGlobalAdmin());
+        return AiServiceProvider::isEnabled() && SettingsStore::isAdminUser($user);
     }
 
     public function data(): array

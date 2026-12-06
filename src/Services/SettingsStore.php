@@ -227,6 +227,27 @@ PROMPT;
         return $all['mcp_url'] !== '' && $all['llm_model'] !== '' && $all['llm_base_url'] !== '';
     }
 
+    public static function isAdminUser(mixed $user): bool
+    {
+        if ($user === null) {
+            return false;
+        }
+        if (method_exists($user, 'can') && $user->can('plugin.admin')) {
+            return true;
+        }
+        if (method_exists($user, 'hasRole') && $user->hasRole('admin')) {
+            return true;
+        }
+        if (method_exists($user, 'isAdmin') && $user->isAdmin()) {
+            return true;
+        }
+        if (method_exists($user, 'hasGlobalAdmin') && $user->hasGlobalAdmin()) {
+            return true;
+        }
+
+        return (int) ($user->level ?? 0) >= 10;
+    }
+
     private static function clampInt(int $value, int $min, int $max): int
     {
         return max($min, min($max, $value));

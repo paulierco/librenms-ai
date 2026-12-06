@@ -25,7 +25,7 @@ final class AiMenu extends \App\Plugins\Hooks\MenuEntryHook
             'navbar_button' => (bool) ($cfg['navbar_button'] ?? true),
             'is_configured' => SettingsStore::isConfigured(),
             'llm_model' => (string) ($cfg['llm_model'] ?? ''),
-            'is_admin' => auth()->user()?->can('manage', \App\Models\Plugin::class) ?? (auth()->user()?->isAdmin() ?? false),
+            'is_admin' => SettingsStore::isAdminUser(auth()->user()),
         ];
     }
 }

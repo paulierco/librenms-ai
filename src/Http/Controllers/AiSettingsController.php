@@ -156,11 +156,6 @@ final class AiSettingsController extends Controller
     private function authorizeAdmin(Request $request): void
     {
         abort_unless(AiServiceProvider::isEnabled(), 404);
-        $user = $request->user();
-        $isAdmin = $user !== null && (
-            (method_exists($user, 'isAdmin') && $user->isAdmin())
-            || (method_exists($user, 'hasGlobalAdmin') && $user->hasGlobalAdmin())
-        );
-        abort_unless($isAdmin, 403, 'Administrator privileges required.');
+        abort_unless(SettingsStore::isAdminUser($request->user()), 403, 'Administrator privileges required.');
     }
 }

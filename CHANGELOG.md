@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.2
+
+- Fix admin detection in LibreNMS 26.x (`SettingsStore::isAdminUser()`) using `can('plugin.admin')`, `hasRole('admin')`, and `level >= 10` so `Overview → Plugins → LibreNMS AI — Settings` and the Settings buttons are visible to LibreNMS administrators.
+
 ## 0.1.1
 
 - Fix `No hint path defined for [ai]` when rendering `MenuEntryHook` views in `layouts/menu.blade.php` by registering the `ai` Blade view namespace alongside `ai_plugin` in `AiServiceProvider`.

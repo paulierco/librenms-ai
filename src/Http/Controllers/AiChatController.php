@@ -158,16 +158,6 @@ final class AiChatController extends Controller
 
     private function isAdmin(mixed $user): bool
     {
-        if ($user === null) {
-            return false;
-        }
-        if (method_exists($user, 'isAdmin') && $user->isAdmin()) {
-            return true;
-        }
-        if (method_exists($user, 'hasGlobalAdmin') && $user->hasGlobalAdmin()) {
-            return true;
-        }
-
-        return false;
+        return SettingsStore::isAdminUser($user);
     }
 }
