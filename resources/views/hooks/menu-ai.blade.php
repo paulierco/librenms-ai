@@ -147,6 +147,15 @@
                 '</form>' +
             '</div>';
 
+        const styleEl = document.createElement('style');
+        styleEl.textContent =
+            '@keyframes lnmsAiPulse{0%,80%,100%{opacity:0.25;transform:scale(0.85);}40%{opacity:1;transform:scale(1.1);}}' +
+            '.lnms-ai-dots{display:inline-flex;align-items:center;gap:4px;margin-right:7px;vertical-align:middle;}' +
+            '.lnms-ai-dots span{width:6px;height:6px;border-radius:50%;background:linear-gradient(135deg,#6366f1,#06b6d4);display:inline-block;animation:lnmsAiPulse 1.3s infinite ease-in-out;}' +
+            '.lnms-ai-dots span:nth-child(2){animation-delay:0.2s;}' +
+            '.lnms-ai-dots span:nth-child(3){animation-delay:0.4s;}';
+        document.head.appendChild(styleEl);
+
         document.body.appendChild(drawer);
 
         const handleEl = document.getElementById('lnms-ai-resize-handle');
@@ -299,7 +308,7 @@
             storedMessages.push({ role: 'user', content: text });
             saveStoredMessages(storedMessages);
 
-            const thinking = appendMsg('assistant', '<em>Investigating via LibreNMS-MCP...</em>');
+            const thinking = appendMsg('assistant', '<span class="lnms-ai-dots"><span></span><span></span><span></span></span><span style="opacity:0.8;">Thinking…</span>');
 
             try {
                 const csrf = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '';

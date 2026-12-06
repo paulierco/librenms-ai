@@ -125,6 +125,30 @@
     </div>
 </div>
 
+<style>
+@keyframes lnmsAiPulse {
+    0%, 80%, 100% { opacity: 0.25; transform: scale(0.85); }
+    40% { opacity: 1; transform: scale(1.1); }
+}
+.lnms-ai-dots {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    margin-right: 8px;
+    vertical-align: middle;
+}
+.lnms-ai-dots span {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: linear-gradient(135deg, #6366f1, #06b6d4);
+    display: inline-block;
+    animation: lnmsAiPulse 1.3s infinite ease-in-out;
+}
+.lnms-ai-dots span:nth-child(2) { animation-delay: 0.2s; }
+.lnms-ai-dots span:nth-child(3) { animation-delay: 0.4s; }
+</style>
+
 <script>
 (function () {
     const CHAT_URL = @json(route('ai_plugin.chat'));
@@ -280,7 +304,7 @@
         storedMessages.push({ role: 'user', content: text });
         saveStored(storedMessages);
 
-        const loading = appendBubble('assistant', '<i class="fa fa-spinner fa-spin"></i> <em>Querying LibreNMS via MCP tools...</em>');
+        const loading = appendBubble('assistant', '<span class="lnms-ai-dots"><span></span><span></span><span></span></span><span style="opacity:0.8;">Thinking…</span>');
         const ctx = Object.assign({}, INITIAL_CONTEXT, extraCtx || {});
 
         try {

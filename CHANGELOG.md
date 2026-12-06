@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.4
+
+- Replace the text-only MCP loading message with a cleaner animated 3-dot `Thinking…` indicator in both the slide-over drawer and full-page workspace.
+
 ## 0.1.3
 
 - Add draggable left-edge resize handle on the slide-over AI drawer (persists preferred width in `localStorage`).
