@@ -402,7 +402,7 @@
                 <div class="form-group" style="margin-top: 8px;">
                     <label for="knowledge_rules">Organization Network Knowledge &amp; Data Filtering Rules</label>
                     <textarea class="form-control" id="knowledge_rules" name="knowledge_rules" rows="4"
-                              placeholder="Examples:&#10;- Alcatel switches at Bocsig log to Graylog only (skip LibreNMS syslog).&#10;- Ignore port-down alerts on access ports unless description contains UPLINK.&#10;- Always include Oxidized last-backup status when auditing core routers.">{{ old('knowledge_rules', $settings['knowledge_rules'] ?? '') }}</textarea>
+                              placeholder="Examples:&#10;- Alcatel switches at Berlin log to Graylog only (skip LibreNMS syslog).&#10;- Ignore port-down alerts on access ports unless description contains UPLINK.&#10;- Always include Oxidized last-backup status when auditing core routers.">{{ old('knowledge_rules', $settings['knowledge_rules'] ?? '') }}</textarea>
                     <p class="help-block">Automatically injected into every AI query so the AI filters noise and follows your NOC's exact conventions.</p>
                 </div>
 
@@ -795,7 +795,7 @@
         </div>
         <div class="panel-body">
             <div style="display:flex;gap:6px;margin-bottom:12px;">
-                <input type="text" id="settings-kb-new-rule" class="form-control input-sm" placeholder="Add a new global rule (e.g. Alcatel switches at Bocsig log to Graylog only)...">
+                <input type="text" id="settings-kb-new-rule" class="form-control input-sm" placeholder="Add a new global rule (e.g. Alcatel switches at Berlin log to Graylog only)...">
                 <button type="button" id="settings-kb-add-btn" class="btn btn-primary btn-sm"><i class="fa fa-plus"></i> Add Global Rule</button>
             </div>
             <h5 style="font-weight:700;margin-top:0;">Approved Global Rules ({{ count($globalLearnedRules ?? []) }})</h5>

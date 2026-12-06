@@ -145,13 +145,13 @@ $prefStore->saveForUser(101, [
     'default_model_profile' => 'p_fast',
     'response_style' => 'concise',
     'tools_display' => 'expanded',
-    'personal_rules' => 'Focus on Bocsig switches',
+    'personal_rules' => 'Focus on Berlin switches',
 ]);
 $p1 = $prefStore->getForUser(101);
 $p2 = $prefStore->getForUser(202);
 assert($p1['response_style'] === 'concise');
 assert($p1['tools_display'] === 'expanded');
-assert($p1['personal_rules'] === 'Focus on Bocsig switches');
+assert($p1['personal_rules'] === 'Focus on Berlin switches');
 assert($p2['response_style'] === 'balanced');
 assert($p2['personal_rules'] === '');
 @array_map('unlink', glob($prefDir.'/*') ?: []);
@@ -178,12 +178,12 @@ echo "PASS TokenUsageStore global, per-user, and per-model stats\n";
 // 10. KnowledgeStore rules, few-shot pattern matching, isolation & hint extraction
 $kbDir = sys_get_temp_dir().'/lnms-ai-kb-'.bin2hex(random_bytes(4));
 $kb = new KnowledgeStore($kbDir);
-$rGlobal = $kb->addRule('Alcatel switches at Bocsig log to Graylog only', 'global', 1, 'admin', 'manual');
+$rGlobal = $kb->addRule('Alcatel switches at Berlin log to Graylog only', 'global', 1, 'admin', 'manual');
 $rPriv1 = $kb->addRule('Private hint for user 1 only', 'personal', 1, 'alice', 'remember');
-$kb->addPattern('Check logs of switch0-7.bocsig', ['devices_list', 'plugin_graylog_device_logs'], 'Use Graylog', 'global', 1, 'admin');
+$kb->addPattern('Check logs of switch0-7.berlin', ['devices_list', 'plugin_graylog_device_logs'], 'Use Graylog', 'global', 1, 'admin');
 
-$mUser1 = $kb->matchForQuery(1, 'Show logs for switch0-7.bocsig');
-$mUser2 = $kb->matchForQuery(2, 'Show logs for switch0-7.bocsig');
+$mUser1 = $kb->matchForQuery(1, 'Show logs for switch0-7.berlin');
+$mUser2 = $kb->matchForQuery(2, 'Show logs for switch0-7.berlin');
 assert(count($mUser1['rules']) === 2);
 assert(count($mUser2['rules']) === 1); // User 2 does not see User 1's personal rule
 assert(count($mUser2['patterns']) === 1);
@@ -191,9 +191,9 @@ assert($mUser2['patterns'][0]['tools'] === ['devices_list', 'plugin_graylog_devi
 
 $hints = KnowledgeStore::suggestHintsFromTrace([
     ['name' => 'logs_syslog', 'arguments' => ['device_id' => 42], 'preview' => '{"count":0,"logs":[]}', 'is_error' => false],
-    ['name' => 'plugin_graylog_device_logs', 'arguments' => ['device_id' => 42, 'hostname' => 'switch0-7.bocsig'], 'preview' => '{"total":12}', 'is_error' => false],
+    ['name' => 'plugin_graylog_device_logs', 'arguments' => ['device_id' => 42, 'hostname' => 'switch0-7.berlin'], 'preview' => '{"total":12}', 'is_error' => false],
 ]);
-assert(count($hints) === 1 && str_contains($hints[0]['text'], 'switch0-7.bocsig'));
+assert(count($hints) === 1 && str_contains($hints[0]['text'], 'switch0-7.berlin'));
 assert($kb->deleteRule($rPriv1['id'], 'personal', 2) === false);
 assert($kb->deleteRule($rPriv1['id'], 'personal', 1) === true);
 assert($kb->deleteRule($rGlobal['id'], 'global', 1) === true);

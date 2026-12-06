@@ -234,7 +234,7 @@
                 </div>
                 <div class="form-group">
                     <label for="pref-rules">My Personal Filtering Notes &amp; Hints</label>
-                    <textarea class="form-control" id="pref-rules" rows="4" placeholder="Examples:&#10;- I manage the Bocsig &amp; Timisoara sites.&#10;- Always show VLAN and Oxidized status when I ask about switches.">{{ $userPrefs['personal_rules'] ?? '' }}</textarea>
+                    <textarea class="form-control" id="pref-rules" rows="4" placeholder="Examples:&#10;- I manage the Berlin &amp; London sites.&#10;- Always show VLAN and Oxidized status when I ask about switches.">{{ $userPrefs['personal_rules'] ?? '' }}</textarea>
                     <p class="help-block">Saved privately for your account only and applied to all your AI chats.</p>
                 </div>
                 <div id="pref-status" style="font-size:12px;"></div>
@@ -257,7 +257,7 @@
             </div>
             <div class="modal-body">
                 <div style="display:flex;gap:6px;margin-bottom:14px;flex-wrap:wrap;">
-                    <input type="text" id="kb-new-rule-text" class="form-control input-sm" style="flex:1;min-width:240px;" placeholder="Add a new rule or fact (e.g. Bocsig switches log to Graylog only)...">
+                    <input type="text" id="kb-new-rule-text" class="form-control input-sm" style="flex:1;min-width:240px;" placeholder="Add a new rule or fact (e.g. Berlin switches log to Graylog only)...">
                     <select id="kb-new-rule-scope" class="form-control input-sm" style="width:auto;">
                         <option value="personal">Personal (only me)</option>
                         @if($isAdmin)
@@ -300,7 +300,7 @@
             <div class="modal-body">
                 <div class="form-group">
                     <label for="remember-text">What should LibreNMS AI remember for future queries?</label>
-                    <textarea class="form-control" id="remember-text" rows="3" placeholder="e.g. For switch0-7.bocsig (192.168.4.247), logs are in Graylog, not LibreNMS syslog."></textarea>
+                    <textarea class="form-control" id="remember-text" rows="3" placeholder="e.g. For switch0-7.berlin (10.10.4.247), logs are in Graylog, not LibreNMS syslog."></textarea>
                 </div>
                 <div class="form-group">
                     <label for="remember-scope">Scope</label>
