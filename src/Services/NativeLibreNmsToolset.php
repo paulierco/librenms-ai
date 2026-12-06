@@ -9,6 +9,7 @@ use App\Facades\LibrenmsConfig;
 use App\Models\Device;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
+use LibreNMS\Util\Graph;
 use RuntimeException;
 use Throwable;
 
@@ -75,6 +76,9 @@ final class NativeLibreNmsToolset
             'oxidized_list',
             'oxidized_config_get',
             'oxidized_config_search',
+            'device_graph',
+            'port_graph',
+            'sensor_graph',
         ];
     }
 
@@ -371,6 +375,50 @@ final class NativeLibreNmsToolset
                     'required' => ['query'],
                 ],
             ],
+            [
+                'name' => 'device_graph',
+                'description' => 'Render a live LibreNMS RRD graph PNG for a device (displayed inline in chat & PDF exports). Common graph_type values: device_bits, device_processor, device_mempool, device_ping_perf, device_poller_perf, device_temperature, device_uptime, device_storage, device_availability.',
+                'inputSchema' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'device_id' => ['type' => 'integer', 'description' => 'Numeric LibreNMS device_id.'],
+                        'graph_type' => ['type' => 'string', 'description' => 'Graph type (default: device_bits). Examples: device_bits, device_processor, device_mempool, device_ping_perf, device_poller_perf, device_temperature.'],
+                        'from' => ['type' => 'string', 'description' => 'Time window start (default: -24h). Examples: -6h, -24h, -7d, -30d, -1y.'],
+                        'width' => ['type' => 'integer', 'description' => 'Image width in pixels (default 720, max 1200).'],
+                        'height' => ['type' => 'integer', 'description' => 'Image height in pixels (default 260, max 600).'],
+                    ],
+                    'required' => ['device_id'],
+                ],
+            ],
+            [
+                'name' => 'port_graph',
+                'description' => 'Render a live LibreNMS RRD graph PNG for a specific interface/port_id (displayed inline in chat & PDF exports). Common graph_type values: port_bits, port_errors, port_upkts, port_nupkts, port_percent.',
+                'inputSchema' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'port_id' => ['type' => 'integer', 'description' => 'Numeric LibreNMS port_id.'],
+                        'graph_type' => ['type' => 'string', 'description' => 'Graph type (default: port_bits). Examples: port_bits, port_errors, port_upkts, port_percent.'],
+                        'from' => ['type' => 'string', 'description' => 'Time window start (default: -24h). Examples: -6h, -24h, -7d, -30d.'],
+                        'width' => ['type' => 'integer', 'description' => 'Image width in pixels (default 720, max 1200).'],
+                        'height' => ['type' => 'integer', 'description' => 'Image height in pixels (default 260, max 600).'],
+                    ],
+                    'required' => ['port_id'],
+                ],
+            ],
+            [
+                'name' => 'sensor_graph',
+                'description' => 'Render a live LibreNMS RRD graph PNG for a hardware/optical sensor_id (temperature, optical dBm, power, fan, voltage) displayed inline in chat & PDF exports.',
+                'inputSchema' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'sensor_id' => ['type' => 'integer', 'description' => 'Numeric LibreNMS sensor_id.'],
+                        'from' => ['type' => 'string', 'description' => 'Time window start (default: -24h). Examples: -6h, -24h, -7d, -30d.'],
+                        'width' => ['type' => 'integer', 'description' => 'Image width in pixels (default 720, max 1200).'],
+                        'height' => ['type' => 'integer', 'description' => 'Image height in pixels (default 260, max 600).'],
+                    ],
+                    'required' => ['sensor_id'],
+                ],
+            ],
         ];
     }
 
@@ -386,6 +434,14 @@ final class NativeLibreNmsToolset
     {
         if (! class_exists(DB::class)) {
             throw new RuntimeException('Laravel DB facade not available for native LibreNMS query.');
+        }
+
+        if (in_array($toolName, ['device_graph', 'port_graph', 'sensor_graph'], true)) {
+            return match ($toolName) {
+                'device_graph' => $this->deviceGraph($args),
+                'port_graph' => $this->portGraph($args),
+                'sensor_graph' => $this->sensorGraph($args),
+            };
         }
 
         $data = match ($toolName) {
@@ -1205,5 +1261,167 @@ final class NativeLibreNmsToolset
         }
 
         return $row;
+    }
+
+    /**
+     * Parses relative time strings (-6h, -24h, -7d, -30d, -1y) or Unix timestamps.
+     */
+    public static function parseRelativeTime(string|int $value, int $defaultSecondsAgo = 86400): int
+    {
+        if (is_int($value) && $value > 0) {
+            return $value;
+        }
+        $raw = trim((string) $value);
+        if ($raw === '') {
+            return time() - $defaultSecondsAgo;
+        }
+        if (ctype_digit($raw)) {
+            return (int) $raw;
+        }
+        if (preg_match('/^-?(\d+)\s*([smhdwy])$/i', $raw, $m) === 1) {
+            $num = (int) $m[1];
+            $unit = strtolower($m[2]);
+            $mult = match ($unit) {
+                's' => 1,
+                'm' => 60,
+                'h' => 3600,
+                'd' => 86400,
+                'w' => 604800,
+                'y' => 31536000,
+                default => 3600,
+            };
+
+            return time() - max(60, $num * $mult);
+        }
+        $ts = strtotime($raw);
+
+        return $ts !== false ? $ts : (time() - $defaultSecondsAgo);
+    }
+
+    /**
+     * @param array<string, mixed> $args
+     * @return array{text: string, images: array<int, array{mimeType: string, data: string}>, isError: bool, truncated: bool}
+     */
+    private function deviceGraph(array $args): array
+    {
+        $deviceId = (int) ($args['device_id'] ?? 0);
+        if ($deviceId <= 0) {
+            throw new RuntimeException('device_graph requires a valid device_id.');
+        }
+        $this->assertDeviceAllowed($deviceId);
+
+        $type = preg_replace('/[^a-zA-Z0-9_-]/', '', (string) ($args['graph_type'] ?? 'device_bits')) ?: 'device_bits';
+        if (! str_starts_with($type, 'device_')) {
+            $type = 'device_'.$type;
+        }
+
+        return $this->renderRrdGraph([
+            'type' => $type,
+            'device' => $deviceId,
+            'from' => self::parseRelativeTime($args['from'] ?? '-24h'),
+            'to' => time(),
+            'width' => max(320, min(1200, (int) ($args['width'] ?? 720))),
+            'height' => max(140, min(600, (int) ($args['height'] ?? 260))),
+            'graph_type' => 'png',
+        ], "Device #{$deviceId} ({$type})");
+    }
+
+    /**
+     * @param array<string, mixed> $args
+     * @return array{text: string, images: array<int, array{mimeType: string, data: string}>, isError: bool, truncated: bool}
+     */
+    private function portGraph(array $args): array
+    {
+        $portId = (int) ($args['port_id'] ?? 0);
+        if ($portId <= 0) {
+            throw new RuntimeException('port_graph requires a valid port_id.');
+        }
+        $row = DB::table('ports')->select(['device_id', 'ifName', 'ifDescr'])->where('port_id', $portId)->first();
+        if ($row === null) {
+            throw new RuntimeException("Port #{$portId} not found.");
+        }
+        $this->assertDeviceAllowed((int) $row->device_id);
+
+        $type = preg_replace('/[^a-zA-Z0-9_-]/', '', (string) ($args['graph_type'] ?? 'port_bits')) ?: 'port_bits';
+        if (! str_starts_with($type, 'port_')) {
+            $type = 'port_'.$type;
+        }
+        $label = (string) ($row->ifName ?: $row->ifDescr ?: ('Port #'.$portId));
+
+        return $this->renderRrdGraph([
+            'type' => $type,
+            'id' => $portId,
+            'from' => self::parseRelativeTime($args['from'] ?? '-24h'),
+            'to' => time(),
+            'width' => max(320, min(1200, (int) ($args['width'] ?? 720))),
+            'height' => max(140, min(600, (int) ($args['height'] ?? 260))),
+            'graph_type' => 'png',
+        ], "Port {$label} (#{$portId}, {$type})");
+    }
+
+    /**
+     * @param array<string, mixed> $args
+     * @return array{text: string, images: array<int, array{mimeType: string, data: string}>, isError: bool, truncated: bool}
+     */
+    private function sensorGraph(array $args): array
+    {
+        $sensorId = (int) ($args['sensor_id'] ?? 0);
+        if ($sensorId <= 0) {
+            throw new RuntimeException('sensor_graph requires a valid sensor_id.');
+        }
+        $row = DB::table('sensors')->select(['device_id', 'sensor_class', 'sensor_descr'])->where('sensor_id', $sensorId)->first();
+        if ($row === null) {
+            throw new RuntimeException("Sensor #{$sensorId} not found.");
+        }
+        $this->assertDeviceAllowed((int) $row->device_id);
+
+        $cls = preg_replace('/[^a-zA-Z0-9_-]/', '', (string) ($row->sensor_class ?? 'temperature')) ?: 'temperature';
+        $type = 'sensor_'.$cls;
+        $descr = (string) ($row->sensor_descr ?? ('Sensor #'.$sensorId));
+
+        return $this->renderRrdGraph([
+            'type' => $type,
+            'id' => $sensorId,
+            'from' => self::parseRelativeTime($args['from'] ?? '-24h'),
+            'to' => time(),
+            'width' => max(320, min(1200, (int) ($args['width'] ?? 720))),
+            'height' => max(140, min(600, (int) ($args['height'] ?? 260))),
+            'graph_type' => 'png',
+        ], "Sensor {$descr} (#{$sensorId}, {$type})");
+    }
+
+    /**
+     * @param array<string, mixed> $vars
+     * @return array{text: string, images: array<int, array{mimeType: string, data: string}>, isError: bool, truncated: bool}
+     */
+    private function renderRrdGraph(array $vars, string $label): array
+    {
+        if (! class_exists(Graph::class)) {
+            throw new RuntimeException('LibreNMS\\Util\\Graph is not available in this environment.');
+        }
+
+        $graph = Graph::get($vars);
+        $b64 = $graph->base64();
+        if ($b64 === '') {
+            throw new RuntimeException("RRD graph rendering returned empty image for {$label}.");
+        }
+
+        $mime = $graph->contentType() ?: 'image/png';
+        $meta = json_encode([
+            'source' => 'native_rrd',
+            'rendered' => true,
+            'label' => $label,
+            'type' => $vars['type'] ?? '',
+            'from' => gmdate('c', (int) ($vars['from'] ?? time())),
+            'to' => gmdate('c', (int) ($vars['to'] ?? time())),
+            'note' => 'Graph image has been attached and will be displayed inline to the user.',
+        ], JSON_UNESCAPED_SLASHES) ?: '{"rendered":true}';
+
+        return [
+            'text' => $meta,
+            'images' => [['mimeType' => $mime, 'data' => $b64]],
+            'isError' => false,
+            'truncated' => false,
+        ];
     }
 }

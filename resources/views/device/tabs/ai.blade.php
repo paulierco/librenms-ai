@@ -172,7 +172,7 @@
         return out.join('');
     }
 
-    function addBubble(role, html, tools, raw) {
+    function addBubble(role, html, tools, raw, images) {
         const w = document.createElement('div');
         w.style.cssText = 'display:flex;flex-direction:column;flex-shrink:0;width:100%;align-items:' + (role === 'user' ? 'flex-end' : 'flex-start') + ';';
         const c = document.createElement('div');
@@ -182,6 +182,15 @@
         const body = document.createElement('div');
         body.innerHTML = html;
         c.appendChild(body);
+        if (images && images.length) {
+            images.forEach(function (img) {
+                const im = document.createElement('img');
+                im.src = 'data:' + (img.mimeType || 'image/png') + ';base64,' + img.data;
+                im.alt = img.tool || 'LibreNMS RRD Graph';
+                im.style.cssText = 'max-width:100%;height:auto;border-radius:6px;margin-top:8px;border:1px solid rgba(128,128,128,0.25);display:block;';
+                c.appendChild(im);
+            });
+        }
         if (tools && tools.length) {
             const d = document.createElement('details');
             d.style.cssText = 'margin-top:8px;font-size:11px;opacity:0.85;';
@@ -210,8 +219,8 @@
         return w;
     }
 
-    function streamDeviceBubble(rawMd, tools) {
-        const w = addBubble('assistant', '', tools, rawMd);
+    function streamDeviceBubble(rawMd, tools, images) {
+        const w = addBubble('assistant', '', tools, rawMd, images);
         const c = w.firstElementChild;
         const body = c ? c.firstElementChild : null;
         if (!c || !body) return w;
@@ -354,7 +363,7 @@
                 addBubble('assistant', '<span class="text-danger">Error: ' + esc((finalData && finalData.error) || 'Failed') + '</span>');
             } else {
                 if (finalData.conversation_id) convId = finalData.conversation_id;
-                streamDeviceBubble(finalData.reply, finalData.tools_used || []);
+                streamDeviceBubble(finalData.reply, finalData.tools_used || [], finalData.images || []);
             }
         } catch (err) {
             loading.remove();

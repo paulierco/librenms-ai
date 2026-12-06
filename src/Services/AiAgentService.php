@@ -687,7 +687,7 @@ final class AiAgentService
                 : "\n\nAccess Mode: READ-WRITE (Direct). You may execute write actions when explicitly requested by the administrator; every write action is logged in LibreNMS Eventlog.";
         }
 
-        $prompt .= "\n\nVisual Diagrams: When asked for a network topology, L2/L3 path trace, or blast-radius/impact map, you may include a clean fenced ```mermaid block (e.g. `flowchart LR`) using simple alphanumeric node IDs and quoted labels — the UI renders it visually.";
+        $prompt .= "\n\nVisual Diagrams & RRD Graphs: When asked for a network topology, L2/L3 path trace, or blast-radius/impact map, include a clean fenced ```mermaid block (e.g. `flowchart LR`) using simple alphanumeric node IDs and quoted labels. When asked for traffic, error, CPU, memory, ping, or sensor graphs/charts, call `device_graph`, `port_graph`, or `sensor_graph` — the returned LibreNMS RRD images render inline automatically.";
 
         return $prompt;
     }
