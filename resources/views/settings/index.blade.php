@@ -476,6 +476,12 @@
                         </label>
                     </div>
                 </div>
+                <div style="margin-top:8px;display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+                    <button type="button" id="btn-test-web-search" class="btn btn-info btn-xs">
+                        <i class="fa fa-search"></i> Test Web Search
+                    </button>
+                    <span id="web-search-test-result" style="font-size:12px;"></span>
+                </div>
             </div>
         </div>
 
@@ -505,9 +511,9 @@
                     </div>
                     <div class="col-md-4">
                         <div class="form-group">
-                            <label for="ssh_password">SSH Password / Key Passphrase <small class="text-muted">(encrypted)</small></label>
+                            <label for="ssh_password" style="white-space:nowrap;">SSH Password <small class="text-muted">(encrypted)</small></label>
                             <input type="password" class="form-control input-sm" id="ssh_password" name="ssh_password"
-                                   placeholder="{{ !empty($settings['has_db_ssh_password']) ? '•••••••• (saved — leave blank to keep)' : 'Enter RO SSH password' }}"
+                                   placeholder="{{ !empty($settings['has_db_ssh_password']) ? '•••••••• (saved — leave blank to keep)' : 'Password or key passphrase' }}"
                                    autocomplete="new-password">
                             @if(!empty($settings['has_db_ssh_password']))
                                 <label style="font-weight:normal;margin-top:3px;font-size:11px;">
@@ -538,10 +544,10 @@
                             @php $sshApp = old('ssh_approval_mode', $settings['ssh_approval_mode'] ?? 'require_approval'); @endphp
                             <select class="form-control input-sm" id="ssh_approval_mode" name="ssh_approval_mode">
                                 <option value="require_approval" {{ $sshApp === 'require_approval' ? 'selected' : '' }}>
-                                    Require Approve Click (Recommended — shows Approve &amp; Execute card before running)
+                                    Require Approve Click (Recommended)
                                 </option>
                                 <option value="auto_run" {{ $sshApp === 'auto_run' ? 'selected' : '' }}>
-                                    Auto-Run Safe Read-Only Commands (instant zero-click Diagnose depth)
+                                    Auto-Run Safe Read-Only Commands
                                 </option>
                             </select>
                         </div>
@@ -1255,6 +1261,31 @@
             if (res.ok) btn.closest('tr').remove();
         });
     });
+
+    const testWebBtn = document.getElementById('btn-test-web-search');
+    if (testWebBtn) {
+        testWebBtn.addEventListener('click', async function () {
+            const out = document.getElementById('web-search-test-result');
+            out.innerHTML = '<i class="fa fa-spinner fa-spin"></i> Testing web search...';
+            try {
+                const { ok, data } = await postJson(@json(route('ai_plugin.settings.test_web_search')), {
+                    web_search_provider: document.getElementById('web_search_provider').value,
+                    web_search_searxng_url: document.getElementById('web_search_searxng_url').value,
+                    web_search_api_key: document.getElementById('web_search_api_key').value,
+                    web_proxy_url: document.getElementById('web_proxy_url').value
+                });
+                if (ok && data.ok) {
+                    const px = data.proxy_used ? ' via proxy' : '';
+                    const sample = data.first_title ? ' — e.g. "' + escAttr(data.first_title.slice(0, 60)) + '"' : '';
+                    out.innerHTML = '<span class="text-success"><strong>Connected!</strong> ' + escAttr(data.provider) + px + ' returned ' + (data.count || 0) + ' results (' + (data.duration_ms || 0) + 'ms)' + sample + '</span>';
+                } else {
+                    out.innerHTML = '<span class="text-danger"><strong>Failed:</strong> ' + escAttr(data.error || 'Unknown error') + '</span>';
+                }
+            } catch (e) {
+                out.innerHTML = '<span class="text-danger"><strong>Error:</strong> ' + escAttr(e.message) + '</span>';
+            }
+        });
+    }
 
     const testDigestBtn = document.getElementById('btn-test-digest');
     if (testDigestBtn) {

@@ -113,6 +113,9 @@ Route::middleware(['web', 'auth'])->prefix('plugin/ai')->name('ai_plugin.')->gro
     Route::post('/settings/test-llm', [AiSettingsController::class, 'testLlm'])
         ->name('settings.test_llm');
 
+    Route::post('/settings/test-web-search', [AiSettingsController::class, 'testWebSearch'])
+        ->name('settings.test_web_search');
+
     Route::post('/settings/models', [AiSettingsController::class, 'listModels'])
         ->name('settings.models');
 

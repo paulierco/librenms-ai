@@ -18,6 +18,7 @@ use LibreNMS\Plugins\Ai\Services\McpClient;
 use LibreNMS\Plugins\Ai\Services\PluginBridgeManager;
 use LibreNMS\Plugins\Ai\Services\SettingsStore;
 use LibreNMS\Plugins\Ai\Services\TokenUsageStore;
+use LibreNMS\Plugins\Ai\Services\WebSearchService;
 use Throwable;
 
 final class AiSettingsController extends Controller
@@ -417,6 +418,40 @@ final class AiSettingsController extends Controller
             $res = LlmClient::fromSettings($override)->testConnection();
 
             return response()->json($res);
+        } catch (Throwable $e) {
+            return response()->json(['ok' => false, 'error' => $e->getMessage()], 422);
+        }
+    }
+
+    public function testWebSearch(Request $request): JsonResponse
+    {
+        $this->authorizeAdmin($request);
+
+        $current = SettingsStore::all(true);
+        $override = [
+            'web_search_provider' => trim((string) $request->input('web_search_provider', $current['web_search_provider'] ?? 'duckduckgo')),
+            'web_search_searxng_url' => trim((string) $request->input('web_search_searxng_url', $current['web_search_searxng_url'] ?? '')),
+            'web_search_api_key' => trim((string) $request->input('web_search_api_key', '')) ?: (string) ($current['web_search_api_key'] ?? ''),
+            'web_proxy_url' => trim((string) $request->input('web_proxy_url', $current['web_proxy_url'] ?? '')),
+            'llm_verify_ssl' => (bool) ($current['llm_verify_ssl'] ?? true),
+        ];
+
+        try {
+            $t0 = microtime(true);
+            $res = WebSearchService::fromSettings($override)->callTool('web_search', ['query' => 'LibreNMS documentation', 'limit' => 2]);
+            $ms = (int) round((microtime(true) - $t0) * 1000);
+            $decoded = json_decode($res['text'], true);
+            $count = is_array($decoded) ? (int) ($decoded['count'] ?? 0) : 0;
+            $firstTitle = is_array($decoded) ? (string) ($decoded['results'][0]['title'] ?? '') : '';
+
+            return response()->json([
+                'ok' => true,
+                'provider' => $override['web_search_provider'],
+                'proxy_used' => $override['web_proxy_url'] !== '',
+                'count' => $count,
+                'first_title' => $firstTitle,
+                'duration_ms' => $ms,
+            ]);
         } catch (Throwable $e) {
             return response()->json(['ok' => false, 'error' => $e->getMessage()], 422);
         }
