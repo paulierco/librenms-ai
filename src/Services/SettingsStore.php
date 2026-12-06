@@ -68,6 +68,7 @@ PROMPT;
             'max_tool_steps' => self::clampInt((int) self::cfg($cfgKey.'.max_tool_steps', 8), 1, 15),
             'max_tool_chars' => self::clampInt((int) self::cfg($cfgKey.'.max_tool_chars', 14000), 2000, 40000),
             'tool_filter_mode' => self::normalizeFilterMode((string) self::cfg($cfgKey.'.tool_filter_mode', self::FILTER_SMART)),
+            'enable_plugin_bridges' => (bool) self::cfg($cfgKey.'.enable_plugin_bridges', true),
             'navbar_button' => (bool) self::cfg($cfgKey.'.navbar_button', true),
             'system_prompt' => trim((string) self::cfg($cfgKey.'.system_prompt', '')) ?: self::DEFAULT_SYSTEM_PROMPT,
         ];
@@ -125,6 +126,9 @@ PROMPT;
         }
         if (isset($stored['tool_filter_mode']) && is_string($stored['tool_filter_mode'])) {
             $defaults['tool_filter_mode'] = self::normalizeFilterMode($stored['tool_filter_mode']);
+        }
+        if (array_key_exists('enable_plugin_bridges', $stored)) {
+            $defaults['enable_plugin_bridges'] = (bool) $stored['enable_plugin_bridges'];
         }
         if (array_key_exists('navbar_button', $stored)) {
             $defaults['navbar_button'] = (bool) $stored['navbar_button'];
@@ -186,6 +190,7 @@ PROMPT;
             $next['max_tool_steps'] = self::clampInt((int) ($input['max_tool_steps'] ?? 8), 1, 15);
             $next['max_tool_chars'] = self::clampInt((int) ($input['max_tool_chars'] ?? 14000), 2000, 40000);
             $next['tool_filter_mode'] = self::normalizeFilterMode((string) ($input['tool_filter_mode'] ?? self::FILTER_SMART));
+            $next['enable_plugin_bridges'] = ! empty($input['enable_plugin_bridges']);
             $next['navbar_button'] = ! empty($input['navbar_button']);
             $next['system_prompt'] = trim((string) ($input['system_prompt'] ?? ''));
 

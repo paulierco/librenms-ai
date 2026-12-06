@@ -7,11 +7,13 @@ require_once __DIR__.'/../src/Services/McpClient.php';
 require_once __DIR__.'/../src/Services/LlmClient.php';
 require_once __DIR__.'/../src/Services/AiAgentService.php';
 require_once __DIR__.'/../src/Services/ChatHistoryStore.php';
+require_once __DIR__.'/../src/Services/PluginBridgeManager.php';
 
 use LibreNMS\Plugins\Ai\Services\AiAgentService;
 use LibreNMS\Plugins\Ai\Services\ChatHistoryStore;
 use LibreNMS\Plugins\Ai\Services\LlmClient;
 use LibreNMS\Plugins\Ai\Services\McpClient;
+use LibreNMS\Plugins\Ai\Services\PluginBridgeManager;
 use LibreNMS\Plugins\Ai\Services\SettingsStore;
 
 // 1. SettingsStore normalization
@@ -89,5 +91,15 @@ assert(count($store->listForUser(101)) === 0);
 @array_map('unlink', glob($tmpDir.'/*') ?: []);
 @rmdir($tmpDir);
 echo "PASS ChatHistoryStore per-user isolation\n";
+
+// 7. PluginBridgeManager discovery & routing
+assert(PluginBridgeManager::handlesTool('plugin_graylog_device_logs') === true);
+assert(PluginBridgeManager::handlesTool('alerts_get') === false);
+$bridgeMgr = new PluginBridgeManager(null);
+$disc = $bridgeMgr->discover();
+assert(isset($disc['bridges']['graylog'], $disc['bridges']['nautobot'], $disc['bridges']['akvorado-flow'], $disc['bridges']['semaphore']));
+$bridgeTools = $bridgeMgr->listTools();
+assert(count($bridgeTools) >= 1 && ($bridgeTools[0]['name'] ?? '') === 'plugin_list_installed');
+echo "PASS PluginBridgeManager discovery and routing\n";
 
 echo "All unit tests passed.\n";

@@ -12,6 +12,7 @@ use Illuminate\View\View;
 use LibreNMS\Plugins\Ai\AiServiceProvider;
 use LibreNMS\Plugins\Ai\Services\LlmClient;
 use LibreNMS\Plugins\Ai\Services\McpClient;
+use LibreNMS\Plugins\Ai\Services\PluginBridgeManager;
 use LibreNMS\Plugins\Ai\Services\SettingsStore;
 use Throwable;
 
@@ -24,6 +25,7 @@ final class AiSettingsController extends Controller
         return view('ai_plugin::settings.index', [
             'settings' => SettingsStore::all(true),
             'defaultPrompt' => SettingsStore::DEFAULT_SYSTEM_PROMPT,
+            'pluginDiscovery' => (new PluginBridgeManager($request->user()))->discover(),
         ]);
     }
 
@@ -49,6 +51,7 @@ final class AiSettingsController extends Controller
             'max_tool_steps' => ['nullable', 'integer', 'min:1', 'max:15'],
             'max_tool_chars' => ['nullable', 'integer', 'min:2000', 'max:40000'],
             'tool_filter_mode' => ['nullable', 'string', 'in:smart,all'],
+            'enable_plugin_bridges' => ['nullable', 'boolean'],
             'navbar_button' => ['nullable', 'boolean'],
             'system_prompt' => ['nullable', 'string', 'max:8000'],
         ]);
@@ -71,6 +74,7 @@ final class AiSettingsController extends Controller
             'max_tool_steps' => $validated['max_tool_steps'] ?? 8,
             'max_tool_chars' => $validated['max_tool_chars'] ?? 14000,
             'tool_filter_mode' => $validated['tool_filter_mode'] ?? SettingsStore::FILTER_SMART,
+            'enable_plugin_bridges' => $request->boolean('enable_plugin_bridges'),
             'navbar_button' => $request->boolean('navbar_button'),
             'system_prompt' => $validated['system_prompt'] ?? '',
         ]);

@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.2.0
+
+- Add automatic **LibreNMS Plugin Discovery & Read-Only Bridges** (`PluginBridgeManager`): auto-detects installed & enabled LibreNMS plugins at runtime and exposes read-only AI tools reusing each plugin's existing configuration and credentials (zero hard dependencies).
+- Built-in read-only bridges for:
+  - **Graylog (`librenms-graylog`):** device log search & fleet overview/silent-logger/events audit.
+  - **Nautobot (`librenms-nautobot`):** Source-of-Truth device details (site, rack, cables, circuits, drift) & fleet overview.
+  - **Akvorado Flow (`librenms-akvorado`):** global top talkers & per-device NetFlow/sFlow traffic breakdown.
+  - **Semaphore (`librenms-semaphore`):** read-only Ansible projects, templates & recent task statuses.
+- Display discovered plugin bridges and enable/disable toggle in `/plugin/ai/settings`.
+
 ## 0.1.5
 
 - Add private per-user **Chat History** (`ChatHistoryStore`) persisted server-side per LibreNMS `user_id` (`storage/app/librenms-ai/users/user_{id}.json`), strictly isolated so conversations are never shared between users.

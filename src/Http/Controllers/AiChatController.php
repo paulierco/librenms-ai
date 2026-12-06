@@ -160,7 +160,7 @@ final class AiChatController extends Controller
         }
 
         try {
-            $agent = AiAgentService::fromSettings();
+            $agent = AiAgentService::fromSettings($request->user());
             $result = $agent->ask(
                 question: (string) $validated['message'],
                 history: $history,

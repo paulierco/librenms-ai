@@ -217,6 +217,33 @@
 
                 <div class="checkbox">
                     <label>
+                        <input type="checkbox" name="enable_plugin_bridges" value="1"
+                               @checked(old('enable_plugin_bridges', $settings['enable_plugin_bridges'] ?? true))>
+                        <strong>Auto-discover &amp; query installed LibreNMS plugins (read-only)</strong> — lets AI read Graylog, Nautobot, Akvorado Flow, and Semaphore directly using each plugin's existing configuration.
+                    </label>
+                </div>
+
+                @if(!empty($pluginDiscovery['bridges']))
+                    <div style="margin: 10px 0 14px; padding: 10px 12px; border: 1px solid rgba(128,128,128,0.25); border-radius: 6px; font-size: 12px;">
+                        <div style="font-weight: 700; margin-bottom: 6px;">Discovered Plugin Bridges:</div>
+                        @foreach($pluginDiscovery['bridges'] as $slug => $bridge)
+                            <div style="display:flex; align-items:center; justify-content:space-between; padding: 4px 0; border-bottom: 1px solid rgba(128,128,128,0.12);">
+                                <div>
+                                    <strong>{{ $bridge['label'] }}</strong>
+                                    <span class="text-muted"> — {{ $bridge['description'] }}</span>
+                                </div>
+                                @if($bridge['enabled'])
+                                    <span class="label label-success">Connected ({{ count($bridge['tools']) }} tools)</span>
+                                @else
+                                    <span class="label label-default">Not installed / disabled</span>
+                                @endif
+                            </div>
+                        @endforeach
+                    </div>
+                @endif
+
+                <div class="checkbox">
+                    <label>
                         <input type="checkbox" name="navbar_button" value="1"
                                @checked(old('navbar_button', $settings['navbar_button']))>
                         Show top-bar <strong>AI</strong> icon &amp; slide-over drawer next to <strong>Alerts</strong>

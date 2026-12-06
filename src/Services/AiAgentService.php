@@ -49,8 +49,12 @@ final class AiAgentService
         'bill|billing|quota|percentile|95th' => ['bill'],
         'sensor|temp|fan|power|voltage|psu|optical|sfp|transceiver|health' => ['sensor', 'health', 'inventory'],
         'service|nagios|check|http|ping|icmp|poller' => ['service', 'poller', 'system'],
-        'group|location|site|rack|inventory|serial|model|hardware' => ['group', 'location', 'inventory'],
-        'log|syslog|event|auth|login|audit' => ['log'],
+        'group|location|site|rack|inventory|serial|model|hardware' => ['group', 'location', 'inventory', 'nautobot'],
+        'log|syslog|event|auth|login|audit|graylog' => ['log', 'graylog'],
+        'nautobot|sot|source of truth|circuit|cable|tenant|contact|contract|drift' => ['nautobot'],
+        'akvorado|netflow|sflow|ipfix|flow|talker|top talker|as|asn' => ['akvorado'],
+        'semaphore|ansible|playbook|template|automation|task|job' => ['semaphore'],
+        'plugin|installed' => ['plugin_'],
     ];
 
     public function __construct(
@@ -60,12 +64,14 @@ final class AiAgentService
         private readonly int $maxToolChars = 14000,
         private readonly string $toolFilterMode = SettingsStore::FILTER_SMART,
         private readonly string $systemPrompt = SettingsStore::DEFAULT_SYSTEM_PROMPT,
+        private readonly ?PluginBridgeManager $pluginBridge = null,
     ) {
     }
 
-    public static function fromSettings(): self
+    public static function fromSettings(mixed $user = null): self
     {
         $cfg = SettingsStore::all();
+        $bridge = ! empty($cfg['enable_plugin_bridges']) ? new PluginBridgeManager($user) : null;
 
         return new self(
             mcp: McpClient::fromSettings($cfg),
@@ -74,6 +80,7 @@ final class AiAgentService
             maxToolChars: (int) ($cfg['max_tool_chars'] ?? 14000),
             toolFilterMode: (string) ($cfg['tool_filter_mode'] ?? SettingsStore::FILTER_SMART),
             systemPrompt: (string) ($cfg['system_prompt'] ?? SettingsStore::DEFAULT_SYSTEM_PROMPT),
+            pluginBridge: $bridge,
         );
     }
 
@@ -92,7 +99,10 @@ final class AiAgentService
      */
     public function ask(string $question, array $history = [], array $pageContext = []): array
     {
-        $allTools = $this->mcp->listTools();
+        $mcpTools = $this->mcp->listTools();
+        $pluginTools = $this->pluginBridge !== null ? $this->pluginBridge->listTools() : [];
+        $allTools = array_merge($pluginTools, $mcpTools);
+
         $selectedTools = $this->toolFilterMode === SettingsStore::FILTER_ALL
             ? $allTools
             : self::selectToolsForQuery($allTools, $question, $pageContext);
@@ -142,7 +152,11 @@ final class AiAgentService
                 $t0 = microtime(true);
 
                 try {
-                    $result = $this->mcp->callTool($toolName, $toolArgs, $this->maxToolChars);
+                    if ($this->pluginBridge !== null && PluginBridgeManager::handlesTool($toolName)) {
+                        $result = $this->pluginBridge->callTool($toolName, $toolArgs, $this->maxToolChars);
+                    } else {
+                        $result = $this->mcp->callTool($toolName, $toolArgs, $this->maxToolChars);
+                    }
                     $durationMs = (int) round((microtime(true) - $t0) * 1000);
 
                     foreach ($result['images'] as $img) {
@@ -243,6 +257,9 @@ final class AiAgentService
         foreach ($allTools as $idx => $tool) {
             $name = strtolower((string) ($tool['name'] ?? ''));
             $score = 0;
+            if (str_starts_with($name, 'plugin_')) {
+                $score += 120;
+            }
             if (in_array($name, self::CORE_TOOLS, true)) {
                 $score += 100;
             }
@@ -294,6 +311,19 @@ final class AiAgentService
 
         if ($ctxLines !== []) {
             $prompt .= "\n\nCurrent UI Context (use this when the user says 'this device', 'this port', or 'this alert'):\n- ".implode("\n- ", $ctxLines);
+        }
+
+        if ($this->pluginBridge !== null) {
+            $disc = $this->pluginBridge->discover();
+            $enabledLabels = [];
+            foreach ($disc['bridges'] as $b) {
+                if ($b['enabled']) {
+                    $enabledLabels[] = $b['label'];
+                }
+            }
+            if ($enabledLabels !== []) {
+                $prompt .= "\n\nInstalled LibreNMS Plugin Bridges (live read-only tools available): ".implode(', ', $enabledLabels).'. Use these plugin_* tools whenever the user asks about logs, source of truth, flows, or automation.';
+            }
         }
 
         return $prompt;
