@@ -5,7 +5,7 @@
 @section('content')
 <div class="container-fluid" style="padding: 15px 20px 30px;">
     <div class="row" style="margin-bottom: 14px;">
-        <div class="col-md-8">
+        <div class="col-md-7">
             <h3 style="margin: 0; display:flex; align-items:center; gap:10px;">
                 <span style="display:inline-flex;align-items:center;justify-content:center;width:30px;height:30px;border-radius:8px;background:linear-gradient(135deg,#6366f1,#06b6d4);color:#fff;">
                     <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
@@ -19,7 +19,10 @@
                 @endif
             </h3>
         </div>
-        <div class="col-md-4 text-right">
+        <div class="col-md-5 text-right">
+            <button type="button" id="ai-minimize-btn" class="btn btn-default btn-sm" title="Switch back to slide-over drawer">
+                <i class="fa fa-compress"></i> Drawer ↙
+            </button>
             <button type="button" id="ai-clear-btn" class="btn btn-default btn-sm">
                 <i class="fa fa-refresh"></i> New Chat
             </button>
@@ -102,14 +105,7 @@
         {{-- Main Chat Workspace --}}
         <div class="col-md-8 col-lg-9">
             <div class="panel panel-default" style="display:flex; flex-direction:column; height: 74vh; min-height: 500px;">
-                <div id="ai-chat-messages" class="panel-body" style="flex:1; overflow-y:auto; display:flex; flex-direction:column; gap:12px;">
-                    <div class="well well-sm" style="margin: 0; max-width: 90%;">
-                        <strong>LibreNMS AI</strong>
-                        <p style="margin: 6px 0 0;">
-                            Ask me to troubleshoot alerts, correlate syslogs/eventlogs, inspect interfaces/BGP/OSPF, or search &amp; review <strong>Oxidized</strong> switch/router configurations. All operations run strictly read-only via <code>librenms-mcp</code>.
-                        </p>
-                    </div>
-                </div>
+                <div id="ai-chat-messages" class="panel-body" style="flex:1; overflow-y:auto; display:flex; flex-direction:column; gap:12px;"></div>
                 <div class="panel-footer">
                     <form id="ai-chat-form" style="display:flex; gap:8px;">
                         <input type="text"
@@ -132,6 +128,7 @@
 <script>
 (function () {
     const CHAT_URL = @json(route('ai_plugin.chat'));
+    const HOME_URL = @json(url('/'));
     const CSRF = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || @json(csrf_token());
     const INITIAL_CONTEXT = {
         device_id: @json($initialDeviceId),
@@ -139,13 +136,18 @@
         page_path: '/plugin/ai'
     };
 
+    const STORAGE_KEY = 'lnms_ai_chat_history_v1';
+    const RETURN_URL_KEY = 'lnms_ai_return_url';
+    const AUTO_OPEN_KEY = 'lnms_ai_auto_open_drawer';
+
     const msgsEl = document.getElementById('ai-chat-messages');
     const formEl = document.getElementById('ai-chat-form');
     const inputEl = document.getElementById('ai-chat-input');
     const submitEl = document.getElementById('ai-chat-submit');
     const clearBtn = document.getElementById('ai-clear-btn');
+    const minimizeBtn = document.getElementById('ai-minimize-btn');
 
-    let history = [];
+    let storedMessages = [];
     let busy = false;
 
     function esc(s) {
@@ -168,6 +170,31 @@
         html = html.replace(/^\s*[-*]\s+(.+)$/gm, '<li style="margin-left:18px;list-style:disc;">$1</li>');
         html = html.replace(/\n/g, '<br>');
         return html;
+    }
+
+    function loadStored() {
+        try {
+            const raw = localStorage.getItem(STORAGE_KEY);
+            if (!raw) return [];
+            const parsed = JSON.parse(raw);
+            return Array.isArray(parsed) ? parsed : [];
+        } catch (e) {
+            return [];
+        }
+    }
+
+    function saveStored(list) {
+        const trimmed = list.slice(-40);
+        try {
+            localStorage.setItem(STORAGE_KEY, JSON.stringify(trimmed));
+        } catch (e) {
+            try {
+                const stripped = trimmed.map(function (m) {
+                    return { role: m.role, content: m.content, tools: m.tools || [], meta: m.meta || '' };
+                });
+                localStorage.setItem(STORAGE_KEY, JSON.stringify(stripped));
+            } catch (e2) {}
+        }
     }
 
     function appendBubble(role, html, tools, images, metaText) {
@@ -219,15 +246,41 @@
         return wrap;
     }
 
+    function hydrate() {
+        storedMessages = loadStored();
+        msgsEl.innerHTML = '';
+        if (storedMessages.length === 0) {
+            msgsEl.innerHTML =
+                '<div class="well well-sm" style="margin: 0; max-width: 90%;">' +
+                '<strong>LibreNMS AI</strong>' +
+                '<p style="margin: 6px 0 0;">Ask me to troubleshoot alerts, correlate syslogs/eventlogs, inspect interfaces/BGP/OSPF, or search &amp; review <strong>Oxidized</strong> switch/router configurations. All operations run strictly read-only via <code>librenms-mcp</code>.</p>' +
+                '</div>';
+            return;
+        }
+        storedMessages.forEach(function (m) {
+            if (m.role === 'user') {
+                appendBubble('user', esc(m.content));
+            } else {
+                appendBubble('assistant', renderMd(m.content), m.tools || [], m.images || [], m.meta || '');
+            }
+        });
+    }
+
     async function send(text, extraCtx) {
         if (busy || !text.trim()) return;
         busy = true;
         submitEl.disabled = true;
         inputEl.value = '';
 
-        appendBubble('user', esc(text));
-        const loading = appendBubble('assistant', '<i class="fa fa-spinner fa-spin"></i> <em>Querying LibreNMS via MCP tools...</em>');
+        const historyPayload = storedMessages.slice(-10).map(function (m) {
+            return { role: m.role, content: m.content };
+        });
 
+        appendBubble('user', esc(text));
+        storedMessages.push({ role: 'user', content: text });
+        saveStored(storedMessages);
+
+        const loading = appendBubble('assistant', '<i class="fa fa-spinner fa-spin"></i> <em>Querying LibreNMS via MCP tools...</em>');
         const ctx = Object.assign({}, INITIAL_CONTEXT, extraCtx || {});
 
         try {
@@ -240,7 +293,7 @@
                 },
                 body: JSON.stringify({
                     message: text,
-                    history: history.slice(-10),
+                    history: historyPayload,
                     context: ctx
                 })
             });
@@ -250,11 +303,17 @@
             if (!res.ok || !data.ok) {
                 appendBubble('assistant', '<span class="text-danger"><strong>Error:</strong> ' + esc(data.error || 'Request failed') + '</span>');
             } else {
-                history.push({ role: 'user', content: text });
-                history.push({ role: 'assistant', content: data.reply });
                 const tokens = (data.usage && (data.usage.prompt_tokens || data.usage.completion_tokens))
                     ? ((data.usage.prompt_tokens || 0) + (data.usage.completion_tokens || 0)) + ' tokens'
                     : '';
+                storedMessages.push({
+                    role: 'assistant',
+                    content: data.reply,
+                    tools: data.tools_used || [],
+                    images: data.images || [],
+                    meta: tokens
+                });
+                saveStored(storedMessages);
                 appendBubble('assistant', renderMd(data.reply), data.tools_used || [], data.images || [], tokens);
             }
         } catch (err) {
@@ -273,8 +332,21 @@
     });
 
     clearBtn.addEventListener('click', function () {
-        history = [];
-        msgsEl.innerHTML = '<div class="well well-sm" style="margin:0;max-width:90%;"><strong>LibreNMS AI</strong><p style="margin:6px 0 0;">Started a new conversation.</p></div>';
+        storedMessages = [];
+        try { localStorage.removeItem(STORAGE_KEY); } catch (e) {}
+        hydrate();
+    });
+
+    minimizeBtn.addEventListener('click', function () {
+        let target = HOME_URL;
+        try {
+            sessionStorage.setItem(AUTO_OPEN_KEY, '1');
+            const prev = sessionStorage.getItem(RETURN_URL_KEY);
+            if (prev && !prev.includes('/plugin/ai')) {
+                target = prev;
+            }
+        } catch (e) {}
+        window.location.href = target;
     });
 
     document.querySelectorAll('.ai-quick-prompt').forEach(function (el) {
@@ -294,6 +366,8 @@
             send(prompt, { alert_id: alertId, device_id: deviceId });
         });
     });
+
+    hydrate();
 })();
 </script>
 @endsection

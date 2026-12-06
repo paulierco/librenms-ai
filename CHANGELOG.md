@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.3
+
+- Add draggable left-edge resize handle on the slide-over AI drawer (persists preferred width in `localStorage`).
+- Persist chat history (including MCP tool traces and images) across page refreshes and share it between the slide-over drawer and the full-page `/plugin/ai` workspace.
+- Add **Drawer ↙** button on `/plugin/ai` to switch back to the previous LibreNMS page and automatically re-open the slide-over drawer with the same conversation, plus a **New Chat** button in the drawer header.
+
 ## 0.1.2
 
 - Fix admin detection in LibreNMS 26.x (`SettingsStore::isAdminUser()`) using `can('plugin.admin')`, `hasRole('admin')`, and `level >= 10` so `Overview → Plugins → LibreNMS AI — Settings` and the Settings buttons are visible to LibreNMS administrators.
