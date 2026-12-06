@@ -1,6 +1,25 @@
 # LibreNMS AI
 
-A native LibreNMS plugin that connects **LibreNMS** to **`mhajder/librenms-mcp`** over Streamable HTTP with **multi-provider LLM support** (OpenAI, Ollama, vLLM, Anthropic Claude, Google Gemini, OpenRouter, or any OpenAI-compatible server) — with **zero extra sidecar containers** and **zero modifications to LibreNMS core**.
+A native LibreNMS plugin with **direct PHP/DB LibreNMS access (27 core tools incl. NAC & inline RRD graphs)**, optional **`mhajder/librenms-mcp`** backup, **auto-discovered plugin bridges** (Graylog, Nautobot, Akvorado Flow, Semaphore), **Vendor PDF Manual Library**, **Web Search (with Proxy)**, **Read-Only Live SSH CLI Runner**, and **multi-provider LLM support** (OpenAI, Ollama, vLLM, Anthropic Claude, Google Gemini, OpenRouter) — with **zero extra sidecar containers** and **zero modifications to LibreNMS core**.
+
+![LibreNMS AI — Top-Bar AI Button & Slide-Over Drawer](docs/screenshots/01-navbar-drawer.jpg)
+
+## Screenshots
+
+### Full Workspace — Web Search + Indexed Vendor Manuals + Active Alerts
+![LibreNMS AI — Full Workspace](docs/screenshots/02-full-workspace.jpg)
+
+### Tabbed Admin Settings
+| Connections & LLM | Agent, Bridges, Web Search & SSH |
+|---|---|
+| ![Connections & LLM](docs/screenshots/03-settings-connections.jpg) | ![Agent & Security](docs/screenshots/04-settings-agent-security.jpg) |
+
+| Models & Runbooks | Proactive Digest |
+|---|---|
+| ![Models & Runbooks](docs/screenshots/05-settings-models-runbooks.png) | ![Proactive Digest](docs/screenshots/06-settings-proactive-digest.png) |
+
+### Token Usage & Learned Knowledge Base
+![Usage & Knowledge](docs/screenshots/07-settings-usage-knowledge.png)
 
 ## Features
 
