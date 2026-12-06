@@ -71,6 +71,7 @@ final class AiSettingsController extends Controller
             'max_tool_chars' => ['nullable', 'integer', 'min:2000', 'max:40000'],
             'tool_filter_mode' => ['nullable', 'string', 'in:smart,all'],
             'enable_plugin_bridges' => ['nullable', 'boolean'],
+            'enable_self_diagnostics' => ['nullable', 'boolean'],
             'enabled_bridges' => ['nullable', 'array'],
             'enable_streaming' => ['nullable', 'boolean'],
             'enable_clickable_links' => ['nullable', 'boolean'],
@@ -117,6 +118,7 @@ final class AiSettingsController extends Controller
             'max_tool_chars' => $validated['max_tool_chars'] ?? 14000,
             'tool_filter_mode' => $validated['tool_filter_mode'] ?? SettingsStore::FILTER_SMART,
             'enable_plugin_bridges' => $request->boolean('enable_plugin_bridges'),
+            'enable_self_diagnostics' => $request->boolean('enable_self_diagnostics'),
             'enabled_bridges' => [
                 'graylog' => ! empty($rawBridges['graylog']),
                 'nautobot' => ! empty($rawBridges['nautobot']),

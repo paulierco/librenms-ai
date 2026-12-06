@@ -55,6 +55,7 @@ final class AiAgentService
         'akvorado|netflow|sflow|ipfix|flow|talker|top talker|as|asn' => ['akvorado'],
         'semaphore|ansible|playbook|template|automation|task|job' => ['semaphore'],
         'plugin|installed' => ['plugin_'],
+        'poller|slow|mysql|mariadb|database|db|innodb|lock|bloat|daily|update|git|disk|queue|failed_jobs|performance|librenms|health' => ['self_'],
     ];
 
     /**
@@ -73,6 +74,7 @@ final class AiAgentService
         private readonly string $knowledgeRules = '',
         private readonly array $userPrefs = [],
         private readonly int $userId = 0,
+        private readonly ?SelfDiagnosticsService $selfDiagnostics = null,
     ) {
     }
 
@@ -83,6 +85,7 @@ final class AiAgentService
             : (string) ($userPrefs['default_model_profile'] ?? 'default');
         $cfg = SettingsStore::resolveLlmConfig($effectiveProfile);
         $bridge = ! empty($cfg['enable_plugin_bridges']) ? new PluginBridgeManager($user) : null;
+        $selfDiag = ! empty($cfg['enable_self_diagnostics']) ? new SelfDiagnosticsService($user) : null;
 
         $userId = 0;
         if ($user !== null) {
@@ -114,6 +117,7 @@ final class AiAgentService
             knowledgeRules: trim((string) ($cfg['knowledge_rules'] ?? '')),
             userPrefs: $userPrefs,
             userId: $userId,
+            selfDiagnostics: $selfDiag,
         );
     }
 
@@ -142,6 +146,7 @@ final class AiAgentService
         $emit(['type' => 'status', 'text' => 'Connecting to LibreNMS tools…']);
         $mcpTools = $this->mcp->listTools();
         $pluginTools = $this->pluginBridge !== null ? $this->pluginBridge->listTools() : [];
+        $selfTools = $this->selfDiagnostics !== null ? $this->selfDiagnostics->listTools() : [];
         $extraTools = [];
         $extraToolMap = [];
 
@@ -163,7 +168,7 @@ final class AiAgentService
             }
         }
 
-        $allTools = array_merge($pluginTools, $extraTools, $mcpTools);
+        $allTools = array_merge($selfTools, $pluginTools, $extraTools, $mcpTools);
 
         $selectedTools = $this->toolFilterMode === SettingsStore::FILTER_ALL
             ? $allTools
@@ -222,7 +227,9 @@ final class AiAgentService
                 ]);
 
                 try {
-                    if ($this->pluginBridge !== null && PluginBridgeManager::handlesTool($toolName)) {
+                    if ($this->selfDiagnostics !== null && SelfDiagnosticsService::handlesTool($toolName)) {
+                        $result = $this->selfDiagnostics->callTool($toolName, $toolArgs, $this->maxToolChars);
+                    } elseif ($this->pluginBridge !== null && PluginBridgeManager::handlesTool($toolName)) {
                         $result = $this->pluginBridge->callTool($toolName, $toolArgs, $this->maxToolChars);
                     } elseif (isset($extraToolMap[$toolName])) {
                         $metaExt = $extraToolMap[$toolName];
@@ -323,6 +330,10 @@ final class AiAgentService
         $n = strtolower($toolName);
 
         return match (true) {
+            $n === 'self_poller_health' => 'Inspecting LibreNMS pollers & slow devices…',
+            $n === 'self_mysql_diagnostics' => 'Inspecting MySQL queries & table sizes…',
+            $n === 'self_update_and_system' => 'Checking LibreNMS updates, logs & disk…',
+            $n === 'self_device_poll_profile' => 'Profiling device polling performance…',
             str_contains($n, 'graylog') => 'Searching Graylog logs…',
             str_contains($n, 'nautobot') => 'Querying Nautobot Source of Truth…',
             str_contains($n, 'akvorado') => 'Analyzing Akvorado flow traffic…',
@@ -367,7 +378,7 @@ final class AiAgentService
         foreach ($allTools as $idx => $tool) {
             $name = strtolower((string) ($tool['name'] ?? ''));
             $score = 0;
-            if (str_starts_with($name, 'plugin_')) {
+            if (str_starts_with($name, 'plugin_') || str_starts_with($name, 'self_')) {
                 $score += 120;
             }
             if (in_array($name, self::CORE_TOOLS, true)) {

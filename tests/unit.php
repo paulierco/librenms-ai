@@ -11,6 +11,7 @@ require_once __DIR__.'/../src/Services/PluginBridgeManager.php';
 require_once __DIR__.'/../src/Services/UserPreferencesStore.php';
 require_once __DIR__.'/../src/Services/TokenUsageStore.php';
 require_once __DIR__.'/../src/Services/KnowledgeStore.php';
+require_once __DIR__.'/../src/Services/SelfDiagnosticsService.php';
 
 use LibreNMS\Plugins\Ai\Services\AiAgentService;
 use LibreNMS\Plugins\Ai\Services\ChatHistoryStore;
@@ -18,6 +19,7 @@ use LibreNMS\Plugins\Ai\Services\KnowledgeStore;
 use LibreNMS\Plugins\Ai\Services\LlmClient;
 use LibreNMS\Plugins\Ai\Services\McpClient;
 use LibreNMS\Plugins\Ai\Services\PluginBridgeManager;
+use LibreNMS\Plugins\Ai\Services\SelfDiagnosticsService;
 use LibreNMS\Plugins\Ai\Services\SettingsStore;
 use LibreNMS\Plugins\Ai\Services\TokenUsageStore;
 use LibreNMS\Plugins\Ai\Services\UserPreferencesStore;
@@ -184,5 +186,16 @@ assert($kb->deleteRule($rGlobal['id'], 'global', 1) === true);
 @array_map('unlink', glob($kbDir.'/*') ?: []);
 @rmdir($kbDir);
 echo "PASS KnowledgeStore rules, few-shot patterns, isolation, and hint detection\n";
+
+// 11. SelfDiagnosticsService admin guard & tool routing
+assert(SelfDiagnosticsService::handlesTool('self_poller_health') === true);
+assert(SelfDiagnosticsService::handlesTool('self_mysql_diagnostics') === true);
+assert(SelfDiagnosticsService::handlesTool('alerts_get') === false);
+$nonAdmin = (object) ['level' => 1];
+$admin = (object) ['level' => 10];
+assert((new SelfDiagnosticsService($nonAdmin))->listTools() === []);
+assert(count((new SelfDiagnosticsService($admin))->listTools()) === 4);
+assert((new SelfDiagnosticsService($nonAdmin))->callTool('self_poller_health')['isError'] === true);
+echo "PASS SelfDiagnosticsService admin guard and tool routing\n";
 
 echo "All unit tests passed.\n";

@@ -71,6 +71,7 @@ PROMPT;
             'max_tool_chars' => self::clampInt((int) self::cfg($cfgKey.'.max_tool_chars', 14000), 2000, 40000),
             'tool_filter_mode' => self::normalizeFilterMode((string) self::cfg($cfgKey.'.tool_filter_mode', self::FILTER_SMART)),
             'enable_plugin_bridges' => (bool) self::cfg($cfgKey.'.enable_plugin_bridges', true),
+            'enable_self_diagnostics' => (bool) self::cfg($cfgKey.'.enable_self_diagnostics', true),
             'enabled_bridges' => ['graylog' => true, 'nautobot' => true, 'akvorado-flow' => true, 'semaphore' => true],
             'enable_streaming' => (bool) self::cfg($cfgKey.'.enable_streaming', true),
             'enable_clickable_links' => (bool) self::cfg($cfgKey.'.enable_clickable_links', true),
@@ -161,7 +162,7 @@ PROMPT;
                 }
             }
         }
-        foreach (['enable_streaming', 'enable_clickable_links', 'enable_export', 'enable_slash_runbooks', 'enable_history', 'report_include_tools', 'device_tab', 'navbar_button'] as $bk) {
+        foreach (['enable_self_diagnostics', 'enable_streaming', 'enable_clickable_links', 'enable_export', 'enable_slash_runbooks', 'enable_history', 'report_include_tools', 'device_tab', 'navbar_button'] as $bk) {
             if (array_key_exists($bk, $stored)) {
                 $defaults[$bk] = (bool) $stored[$bk];
             }
@@ -250,6 +251,7 @@ PROMPT;
             $next['max_tool_chars'] = self::clampInt((int) ($input['max_tool_chars'] ?? 14000), 2000, 40000);
             $next['tool_filter_mode'] = self::normalizeFilterMode((string) ($input['tool_filter_mode'] ?? self::FILTER_SMART));
             $next['enable_plugin_bridges'] = ! empty($input['enable_plugin_bridges']);
+            $next['enable_self_diagnostics'] = ! empty($input['enable_self_diagnostics']);
             if (isset($input['enabled_bridges']) && is_array($input['enabled_bridges'])) {
                 $next['enabled_bridges'] = [
                     'graylog' => ! empty($input['enabled_bridges']['graylog']),
@@ -396,6 +398,11 @@ PROMPT;
     public static function allRunbooks(): array
     {
         $builtIn = [
+            [
+                'command' => '/health',
+                'label' => 'LibreNMS Self-Health & Performance Audit',
+                'prompt' => 'Run a full LibreNMS Self-Health & Performance Audit using self_poller_health, self_mysql_diagnostics, and self_update_and_system. Report: 1) Stale/failing pollers & slowest/overdue devices, 2) MySQL active queries, buffer pool hit ratio & largest/bloated tables, 3) Any daily.sh/git update blockers, disk space, failed jobs, and recent librenms.log errors, plus concrete tuning recommendations.',
+            ],
             [
                 'command' => '/morning',
                 'label' => 'Morning NOC Health Briefing',

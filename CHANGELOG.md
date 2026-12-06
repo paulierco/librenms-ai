@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.9.0
+
+- **LibreNMS Self-Diagnostics & Performance Troubleshooting (`SelfDiagnosticsService`, Admin-Only & Read-Only):**
+  - `self_poller_health`: Inspects `pollers`, `poller_cluster`, overdue/unpolled devices, and the top slowest-polling devices hurting LibreNMS performance.
+  - `self_mysql_diagnostics`: Inspects active/locked queries (`SHOW FULL PROCESSLIST`), InnoDB buffer pool hit ratio, row lock waits, connection pressure, slow queries, and the top 15 largest/bloated database tables.
+  - `self_update_and_system`: Diagnoses why LibreNMS isn't updating (git dirty files blocking `daily.sh`, `daily.log` tail), recent `librenms.log` errors, disk space (LibreNMS & RRD), load average, and Laravel `jobs` / `failed_jobs` backlog.
+  - `self_device_poll_profile`: Profiles why a specific device takes too long to poll (poll/discovery duration, port/sensor counts, SNMP settings, poller group).
+- **Built-in `/health` Slash Runbook:** 1-click full LibreNMS Self-Health & Performance Audit.
+- Admin toggle in `/plugin/ai/settings` to enable/disable LibreNMS Self-Diagnostics.
+
 ## 0.8.0
 
 - **Knowledge & Learning Engine (`KnowledgeStore`):**

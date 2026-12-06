@@ -269,6 +269,9 @@
                         <div class="checkbox">
                             <label><input type="checkbox" name="enable_streaming" value="1" @checked(old('enable_streaming', $settings['enable_streaming'] ?? true))> Enable live SSE step-by-step progress streaming</label>
                         </div>
+                        <div class="checkbox">
+                            <label><input type="checkbox" name="enable_self_diagnostics" value="1" @checked(old('enable_self_diagnostics', $settings['enable_self_diagnostics'] ?? true))> Enable <strong>LibreNMS Self-Diagnostics</strong> (Admin-only: pollers, slow devices, MySQL, updates)</label>
+                        </div>
                     </div>
                     <div class="col-md-6">
                         <div class="checkbox">

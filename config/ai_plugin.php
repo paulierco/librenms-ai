@@ -24,6 +24,7 @@ return [
     'max_tool_chars' => (int) env('AI_PLUGIN_MAX_TOOL_CHARS', 14000),
     'tool_filter_mode' => env('AI_PLUGIN_TOOL_FILTER_MODE', 'smart'), // smart | all
     'enable_plugin_bridges' => filter_var(env('AI_PLUGIN_ENABLE_BRIDGES', true), FILTER_VALIDATE_BOOL),
+    'enable_self_diagnostics' => filter_var(env('AI_PLUGIN_ENABLE_SELF_DIAG', true), FILTER_VALIDATE_BOOL),
     'enabled_bridges' => ['graylog' => true, 'nautobot' => true, 'akvorado-flow' => true, 'semaphore' => true],
     'enable_streaming' => filter_var(env('AI_PLUGIN_ENABLE_STREAMING', true), FILTER_VALIDATE_BOOL),
     'enable_clickable_links' => filter_var(env('AI_PLUGIN_ENABLE_LINKS', true), FILTER_VALIDATE_BOOL),
