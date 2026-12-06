@@ -185,7 +185,7 @@
         if (images && images.length) {
             images.forEach(function (img) {
                 const im = document.createElement('img');
-                im.src = 'data:' + (img.mimeType || 'image/png') + ';base64,' + img.data;
+                im.src = img.data ? ('data:' + (img.mimeType || 'image/png') + ';base64,' + img.data) : (img.url || '');
                 im.alt = img.tool || 'LibreNMS RRD Graph';
                 im.style.cssText = 'max-width:100%;height:auto;border-radius:6px;margin-top:8px;border:1px solid rgba(128,128,128,0.25);display:block;';
                 c.appendChild(im);

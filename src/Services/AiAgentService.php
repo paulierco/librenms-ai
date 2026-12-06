@@ -380,8 +380,9 @@ final class AiAgentService
                     foreach ($result['images'] as $img) {
                         $images[] = [
                             'tool' => $toolName,
-                            'mimeType' => $img['mimeType'],
-                            'data' => $img['data'],
+                            'mimeType' => $img['mimeType'] ?? 'image/png',
+                            'data' => $img['data'] ?? '',
+                            'url' => $img['url'] ?? '',
                         ];
                     }
 

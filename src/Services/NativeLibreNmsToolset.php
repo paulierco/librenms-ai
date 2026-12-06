@@ -1418,26 +1418,63 @@ final class NativeLibreNmsToolset
 
     /**
      * @param array<string, mixed> $vars
-     * @return array{text: string, images: array<int, array{mimeType: string, data: string}>, isError: bool, truncated: bool}
+     * @return array{text: string, images: array<int, array{mimeType: string, data: string, url?: string}>, isError: bool, truncated: bool}
      */
     private function renderRrdGraph(array $vars, string $label): array
     {
-        if (! class_exists(Graph::class)) {
-            throw new RuntimeException('LibreNMS\\Util\\Graph is not available in this environment.');
+        $b64 = '';
+        $mime = 'image/png';
+
+        // 1. LibreNMS 26.x+ native Graph::get()
+        if (class_exists(Graph::class) && method_exists(Graph::class, 'get')) {
+            try {
+                $graph = Graph::get($vars);
+                $b64 = (string) $graph->base64();
+                $mime = (string) ($graph->contentType() ?: 'image/png');
+            } catch (Throwable) {
+                $b64 = '';
+            }
         }
 
-        $graph = Graph::get($vars);
-        $b64 = $graph->base64();
-        if ($b64 === '') {
-            throw new RuntimeException("RRD graph rendering returned empty image for {$label}.");
+        // 2. Older LibreNMS Graph::getImage()
+        if ($b64 === '' && class_exists(Graph::class) && method_exists(Graph::class, 'getImage')) {
+            try {
+                $graph = Graph::getImage($vars);
+                $b64 = (string) $graph->base64();
+                $mime = (string) ($graph->contentType() ?: 'image/png');
+            } catch (Throwable) {
+                $b64 = '';
+            }
         }
 
-        $mime = $graph->contentType() ?: 'image/png';
+        // 3. Universal internal Laravel sub-request to /graph.php (works on all LibreNMS versions)
+        if ($b64 === '' && function_exists('app') && class_exists(\Illuminate\Http\Request::class)) {
+            try {
+                $subReq = \Illuminate\Http\Request::create('/graph.php', 'GET', $vars);
+                $resp = app()->handle($subReq);
+                $ct = strtolower((string) $resp->headers->get('Content-Type', ''));
+                $raw = (string) $resp->getContent();
+                if ($resp->getStatusCode() === 200 && $raw !== '' && (str_contains($ct, 'image/') || str_starts_with($raw, "\x89PNG") || str_contains($raw, '<svg'))) {
+                    $b64 = base64_encode($raw);
+                    $mime = str_contains($ct, 'svg') || str_contains($raw, '<svg') ? 'image/svg+xml' : 'image/png';
+                }
+            } catch (Throwable) {
+                $b64 = '';
+            }
+        }
+
+        // 4. Guaranteed browser-session fallback URL (/graph.php?...)
+        $graphUrl = '/graph.php?'.http_build_query($vars);
+        $imgPayload = $b64 !== ''
+            ? ['mimeType' => $mime, 'data' => $b64, 'url' => $graphUrl]
+            : ['mimeType' => 'image/png', 'data' => '', 'url' => $graphUrl];
+
         $meta = json_encode([
-            'source' => 'native_rrd',
+            'source' => $b64 !== '' ? 'native_rrd' : 'native_rrd_url',
             'rendered' => true,
             'label' => $label,
             'type' => $vars['type'] ?? '',
+            'url' => $graphUrl,
             'from' => gmdate('c', (int) ($vars['from'] ?? time())),
             'to' => gmdate('c', (int) ($vars['to'] ?? time())),
             'note' => 'Graph image has been attached and will be displayed inline to the user.',
@@ -1445,7 +1482,7 @@ final class NativeLibreNmsToolset
 
         return [
             'text' => $meta,
-            'images' => [['mimeType' => $mime, 'data' => $b64]],
+            'images' => [$imgPayload],
             'isError' => false,
             'truncated' => false,
         ];

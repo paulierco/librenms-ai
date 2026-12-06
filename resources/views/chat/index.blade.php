@@ -618,7 +618,8 @@
             let imgsHtml = '';
             if (m.images && m.images.length) {
                 imgsHtml = m.images.map(function (img) {
-                    return '<div style="margin-top:10px;"><img src="data:' + img.mimeType + ';base64,' + img.data + '" style="max-width:100%;border:1px solid #d1d5db;border-radius:6px;"></div>';
+                    const src = img.data ? ('data:' + (img.mimeType || 'image/png') + ';base64,' + img.data) : (img.url || '');
+                    return '<div style="margin-top:10px;"><img src="' + src + '" style="max-width:100%;border:1px solid #d1d5db;border-radius:6px;"></div>';
                 }).join('');
             }
             let toolsHtml = '';
@@ -699,7 +700,7 @@
         if (images && images.length) {
             images.forEach(function (img) {
                 const im = document.createElement('img');
-                im.src = 'data:' + img.mimeType + ';base64,' + img.data;
+                im.src = img.data ? ('data:' + (img.mimeType || 'image/png') + ';base64,' + img.data) : (img.url || '');
                 im.alt = img.tool || 'LibreNMS Graph';
                 im.style.cssText = 'max-width:100%;border-radius:6px;margin-top:10px;border:1px solid rgba(128,128,128,0.3);';
                 card.appendChild(im);
