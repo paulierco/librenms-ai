@@ -23,9 +23,14 @@ A native LibreNMS plugin that connects **LibreNMS** to **`mhajder/librenms-mcp`*
 
 ## Prerequisites
 
-1. **LibreNMS 26.x+** with Composer plugins enabled and **PHP 8.2+** (with `curl` extension).
+1. **LibreNMS 26.x+** with Composer plugins enabled and **PHP 8.2+** (with `curl` and `pdo_sqlite` extensions).
 2. A running **`mhajder/librenms-mcp`** instance with `MCP_TRANSPORT=http` reachable from your LibreNMS server.
 3. An LLM endpoint/key of your choice (OpenAI, Anthropic, Google Gemini, OpenRouter, or a local Ollama / vLLM server).
+4. **Optional (Recommended for PDF Manuals & Attachments):** Install `poppler-utils` (`pdftotext`) for the fastest, cleanest page-numbered PDF text extraction on large vendor manuals:
+   ```bash
+   sudo apt install poppler-utils
+   ```
+   *(If `poppler-utils` is not installed, `librenms-ai` automatically falls back to a built-in pure-PHP PDF text extractor.)*
 
 ### Example `librenms-mcp` Docker Compose
 
@@ -78,6 +83,25 @@ php artisan config:clear && php artisan view:clear && php artisan route:clear
    - Click **Test LLM Connection**.
 5. Click **Save Settings**.
 6. Click the **AI** button right next to **Alerts** in the top navbar (for the slide-over drawer) or open **Overview → Plugins → LibreNMS AI** for the full workspace.
+
+---
+
+## Indexing Global Vendor Manuals & Release Notes
+
+To make large (hundreds-of-pages) vendor PDF manuals and software release notes (e.g., Alcatel-Lucent AOS6/AOS8, HPE/Aruba, Huawei, Cisco, FortiOS) searchable across all chats via `knowledge_search_manuals`:
+
+```bash
+# Recommended for exact page-numbered extraction on large PDFs:
+sudo apt install poppler-utils
+
+# Bulk index a folder of manuals from /opt/librenms:
+php artisan ai:index-manuals /tmp/manuals
+
+# Or specify a vendor/OS tag explicitly:
+php artisan ai:index-manuals /tmp/manuals/aos8 --vendor=aos8
+```
+
+You can also upload PDFs or scan a local folder directly in the browser under **Overview → Plugins → LibreNMS AI — Settings → Global Vendor Manual & Release Notes Library**.
 
 ---
 
