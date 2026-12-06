@@ -39,6 +39,9 @@ final class AiChatController extends Controller
             'userId' => $userId,
             'activeAlerts' => $activeAlerts,
             'conversations' => $conversations,
+            'modelChoices' => SettingsStore::availableModelChoices(),
+            'runbooks' => SettingsStore::allRunbooks(),
+            'deviceLinkMap' => $this->getAuthorizedDeviceLinkMap($user, 500),
             'initialPrompt' => trim((string) $request->query('q', '')),
             'initialDeviceId' => $request->query('device_id') ? (int) $request->query('device_id') : null,
             'initialAlertId' => $request->query('alert_id') ? (int) $request->query('alert_id') : null,
@@ -65,12 +68,26 @@ final class AiChatController extends Controller
         abort_unless(AiServiceProvider::isEnabled(), 404);
 
         $userId = $this->resolveUserId($request->user());
+        $search = trim((string) $request->query('q', ''));
         $store = new ChatHistoryStore();
 
         return response()->json([
             'ok' => true,
-            'conversations' => $store->listForUser($userId),
+            'conversations' => $store->listForUser($userId, $search),
         ]);
+    }
+
+    public function togglePinConversation(Request $request, string $conversationId): JsonResponse
+    {
+        abort_unless(AiServiceProvider::isEnabled(), 404);
+
+        $userId = $this->resolveUserId($request->user());
+        $pinned = (new ChatHistoryStore())->togglePinForUser($userId, $conversationId);
+        if ($pinned === null) {
+            return response()->json(['ok' => false, 'error' => 'Conversation not found.'], 404);
+        }
+
+        return response()->json(['ok' => true, 'pinned' => $pinned]);
     }
 
     public function showConversation(Request $request, string $conversationId): JsonResponse
@@ -113,6 +130,7 @@ final class AiChatController extends Controller
         $validated = $request->validate([
             'message' => ['required', 'string', 'min:1', 'max:6000'],
             'conversation_id' => ['nullable', 'string', 'regex:/^c_[a-f0-9]{8,32}$/'],
+            'model_profile' => ['nullable', 'string', 'max:64'],
             'history' => ['nullable', 'array', 'max:20'],
             'history.*.role' => ['required_with:history', 'string', 'in:user,assistant'],
             'history.*.content' => ['required_with:history', 'string', 'max:12000'],
@@ -161,7 +179,8 @@ final class AiChatController extends Controller
         }
 
         try {
-            $agent = AiAgentService::fromSettings($request->user());
+            $modelProfile = isset($validated['model_profile']) ? (string) $validated['model_profile'] : null;
+            $agent = AiAgentService::fromSettings($request->user(), $modelProfile);
             $result = $agent->ask(
                 question: (string) $validated['message'],
                 history: $history,
@@ -213,6 +232,7 @@ final class AiChatController extends Controller
         $validated = $request->validate([
             'message' => ['required', 'string', 'min:1', 'max:6000'],
             'conversation_id' => ['nullable', 'string', 'regex:/^c_[a-f0-9]{8,32}$/'],
+            'model_profile' => ['nullable', 'string', 'max:64'],
             'context' => ['nullable', 'array'],
             'context.device_id' => ['nullable', 'integer', 'min:1'],
             'context.alert_id' => ['nullable', 'integer', 'min:1'],
@@ -224,9 +244,10 @@ final class AiChatController extends Controller
         $userId = $this->resolveUserId($user);
         $message = (string) $validated['message'];
         $conversationId = isset($validated['conversation_id']) ? (string) $validated['conversation_id'] : null;
+        $modelProfile = isset($validated['model_profile']) ? (string) $validated['model_profile'] : null;
         $pageContext = is_array($validated['context'] ?? null) ? $validated['context'] : [];
 
-        return new StreamedResponse(function () use ($user, $userId, $message, $conversationId, $pageContext): void {
+        return new StreamedResponse(function () use ($user, $userId, $message, $conversationId, $modelProfile, $pageContext): void {
             $sendSse = static function (string $event, array $payload): void {
                 echo "event: {$event}\n";
                 echo 'data: '.json_encode($payload, JSON_UNESCAPED_SLASHES)."\n\n";
@@ -272,7 +293,7 @@ final class AiChatController extends Controller
             }
 
             try {
-                $agent = AiAgentService::fromSettings($user);
+                $agent = AiAgentService::fromSettings($user, $modelProfile);
                 $result = $agent->ask(
                     question: $message,
                     history: $history,
@@ -375,5 +396,36 @@ final class AiChatController extends Controller
         }
 
         return (int) ($user->id ?? 0);
+    }
+
+    /**
+     * Lightweight hostname => device_id map (authorized devices only) for clickable links in AI answers.
+     *
+     * @return array<string, int>
+     */
+    private function getAuthorizedDeviceLinkMap(mixed $user, int $limit = 500): array
+    {
+        if (! class_exists(Device::class) || $user === null) {
+            return [];
+        }
+
+        try {
+            $query = Device::query()->select(['device_id', 'hostname'])->limit($limit);
+            if (method_exists(Device::class, 'scopeHasAccess')) {
+                $query->hasAccess($user);
+            }
+
+            $map = [];
+            foreach ($query->get() as $d) {
+                $h = trim((string) ($d->hostname ?? ''));
+                if ($h !== '' && strlen($h) >= 3) {
+                    $map[$h] = (int) $d->device_id;
+                }
+            }
+
+            return $map;
+        } catch (Throwable) {
+            return [];
+        }
     }
 }

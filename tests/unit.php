@@ -83,6 +83,11 @@ $u1 = $store->appendExchange(101, null, 'Check BGP on core-rtr-01', 'All BGP pee
 $u2 = $store->appendExchange(202, null, 'Secret user 2 chat', 'User 2 reply.');
 assert(count($store->listForUser(101)) === 1);
 assert(count($store->listForUser(202)) === 1);
+assert(count($store->listForUser(101, 'core-rtr-01')) === 1);
+assert(count($store->listForUser(101, 'nonexistent-host')) === 0);
+assert($store->togglePinForUser(101, $u1['id']) === true);
+assert($store->togglePinForUser(101, $u2['id']) === null);
+assert(($store->listForUser(101)[0]['pinned'] ?? false) === true);
 assert($store->getForUser(101, $u2['id']) === null);
 assert($store->deleteForUser(101, $u2['id']) === false);
 assert($store->getForUser(202, $u2['id']) !== null);
@@ -90,7 +95,13 @@ assert($store->deleteForUser(101, $u1['id']) === true);
 assert(count($store->listForUser(101)) === 0);
 @array_map('unlink', glob($tmpDir.'/*') ?: []);
 @rmdir($tmpDir);
-echo "PASS ChatHistoryStore per-user isolation\n";
+echo "PASS ChatHistoryStore per-user isolation, search, and pinning\n";
+
+// 7. Runbooks & Model Choices
+$runbooks = SettingsStore::allRunbooks();
+assert(count($runbooks) >= 6);
+assert(count(SettingsStore::availableModelChoices()) >= 1);
+echo "PASS SettingsStore runbooks and model choices\n";
 
 // 7. PluginBridgeManager discovery & routing
 assert(PluginBridgeManager::handlesTool('plugin_graylog_device_logs') === true);

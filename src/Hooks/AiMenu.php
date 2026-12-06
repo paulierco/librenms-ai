@@ -32,6 +32,8 @@ final class AiMenu extends \App\Plugins\Hooks\MenuEntryHook
             'llm_model' => (string) ($cfg['llm_model'] ?? ''),
             'is_admin' => SettingsStore::isAdminUser($user),
             'user_id' => $userId,
+            'model_choices' => SettingsStore::availableModelChoices(),
+            'runbooks' => SettingsStore::allRunbooks(),
         ];
     }
 }

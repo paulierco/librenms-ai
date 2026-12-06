@@ -57,6 +57,9 @@ final class AiAgentService
         'plugin|installed' => ['plugin_'],
     ];
 
+    /**
+     * @param array<string, McpClient> $extraMcpClients Map of server slug => McpClient
+     */
     public function __construct(
         private readonly McpClient $mcp,
         private readonly LlmClient $llm,
@@ -65,13 +68,27 @@ final class AiAgentService
         private readonly string $toolFilterMode = SettingsStore::FILTER_SMART,
         private readonly string $systemPrompt = SettingsStore::DEFAULT_SYSTEM_PROMPT,
         private readonly ?PluginBridgeManager $pluginBridge = null,
+        private readonly array $extraMcpClients = [],
     ) {
     }
 
-    public static function fromSettings(mixed $user = null): self
+    public static function fromSettings(mixed $user = null, ?string $modelProfileId = null): self
     {
-        $cfg = SettingsStore::all();
+        $cfg = SettingsStore::resolveLlmConfig($modelProfileId);
         $bridge = ! empty($cfg['enable_plugin_bridges']) ? new PluginBridgeManager($user) : null;
+
+        $extraClients = [];
+        foreach ((array) ($cfg['extra_mcp_servers'] ?? []) as $srv) {
+            if (! is_array($srv) || empty($srv['slug']) || empty($srv['url'])) {
+                continue;
+            }
+            $extraClients[(string) $srv['slug']] = new McpClient(
+                url: McpClient::normalizeUrl((string) $srv['url']),
+                bearerToken: (string) ($srv['bearer_token'] ?? ''),
+                verifySsl: (bool) ($srv['verify_ssl'] ?? true),
+                timeout: max(5, min(60, (int) ($cfg['mcp_timeout'] ?? 30))),
+            );
+        }
 
         return new self(
             mcp: McpClient::fromSettings($cfg),
@@ -81,6 +98,7 @@ final class AiAgentService
             toolFilterMode: (string) ($cfg['tool_filter_mode'] ?? SettingsStore::FILTER_SMART),
             systemPrompt: (string) ($cfg['system_prompt'] ?? SettingsStore::DEFAULT_SYSTEM_PROMPT),
             pluginBridge: $bridge,
+            extraMcpClients: $extraClients,
         );
     }
 
@@ -109,7 +127,28 @@ final class AiAgentService
         $emit(['type' => 'status', 'text' => 'Connecting to LibreNMS tools…']);
         $mcpTools = $this->mcp->listTools();
         $pluginTools = $this->pluginBridge !== null ? $this->pluginBridge->listTools() : [];
-        $allTools = array_merge($pluginTools, $mcpTools);
+        $extraTools = [];
+        $extraToolMap = [];
+
+        foreach ($this->extraMcpClients as $slug => $extClient) {
+            try {
+                foreach ($extClient->listTools() as $et) {
+                    if (! is_array($et) || empty($et['name'])) {
+                        continue;
+                    }
+                    $origName = (string) $et['name'];
+                    $prefixed = 'ext_'.$slug.'__'.$origName;
+                    $et['name'] = $prefixed;
+                    $et['description'] = '['.$slug.' MCP] '.(string) ($et['description'] ?? '');
+                    $extraTools[] = $et;
+                    $extraToolMap[$prefixed] = ['slug' => $slug, 'orig' => $origName];
+                }
+            } catch (Throwable) {
+                // Non-fatal: skip unreachable external MCP server
+            }
+        }
+
+        $allTools = array_merge($pluginTools, $extraTools, $mcpTools);
 
         $selectedTools = $this->toolFilterMode === SettingsStore::FILTER_ALL
             ? $allTools
@@ -169,6 +208,9 @@ final class AiAgentService
                 try {
                     if ($this->pluginBridge !== null && PluginBridgeManager::handlesTool($toolName)) {
                         $result = $this->pluginBridge->callTool($toolName, $toolArgs, $this->maxToolChars);
+                    } elseif (isset($extraToolMap[$toolName])) {
+                        $metaExt = $extraToolMap[$toolName];
+                        $result = $this->extraMcpClients[$metaExt['slug']]->callTool($metaExt['orig'], $toolArgs, $this->maxToolChars);
                     } else {
                         $result = $this->mcp->callTool($toolName, $toolArgs, $this->maxToolChars);
                     }

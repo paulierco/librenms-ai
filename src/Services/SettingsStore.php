@@ -69,8 +69,12 @@ PROMPT;
             'max_tool_chars' => self::clampInt((int) self::cfg($cfgKey.'.max_tool_chars', 14000), 2000, 40000),
             'tool_filter_mode' => self::normalizeFilterMode((string) self::cfg($cfgKey.'.tool_filter_mode', self::FILTER_SMART)),
             'enable_plugin_bridges' => (bool) self::cfg($cfgKey.'.enable_plugin_bridges', true),
+            'device_tab' => (bool) self::cfg($cfgKey.'.device_tab', true),
             'navbar_button' => (bool) self::cfg($cfgKey.'.navbar_button', true),
             'system_prompt' => trim((string) self::cfg($cfgKey.'.system_prompt', '')) ?: self::DEFAULT_SYSTEM_PROMPT,
+            'model_profiles' => [],
+            'extra_mcp_servers' => [],
+            'custom_runbooks' => [],
         ];
 
         $stored = self::readRawDbSettings();
@@ -130,11 +134,23 @@ PROMPT;
         if (array_key_exists('enable_plugin_bridges', $stored)) {
             $defaults['enable_plugin_bridges'] = (bool) $stored['enable_plugin_bridges'];
         }
+        if (array_key_exists('device_tab', $stored)) {
+            $defaults['device_tab'] = (bool) $stored['device_tab'];
+        }
         if (array_key_exists('navbar_button', $stored)) {
             $defaults['navbar_button'] = (bool) $stored['navbar_button'];
         }
         if (isset($stored['system_prompt']) && is_string($stored['system_prompt']) && trim($stored['system_prompt']) !== '') {
             $defaults['system_prompt'] = trim($stored['system_prompt']);
+        }
+        if (isset($stored['model_profiles']) && is_array($stored['model_profiles'])) {
+            $defaults['model_profiles'] = self::hydrateModelProfiles($stored['model_profiles']);
+        }
+        if (isset($stored['extra_mcp_servers']) && is_array($stored['extra_mcp_servers'])) {
+            $defaults['extra_mcp_servers'] = self::hydrateExtraMcpServers($stored['extra_mcp_servers']);
+        }
+        if (isset($stored['custom_runbooks']) && is_array($stored['custom_runbooks'])) {
+            $defaults['custom_runbooks'] = self::sanitizeRunbooks($stored['custom_runbooks']);
         }
 
         return self::$memo = $defaults;
@@ -191,8 +207,25 @@ PROMPT;
             $next['max_tool_chars'] = self::clampInt((int) ($input['max_tool_chars'] ?? 14000), 2000, 40000);
             $next['tool_filter_mode'] = self::normalizeFilterMode((string) ($input['tool_filter_mode'] ?? self::FILTER_SMART));
             $next['enable_plugin_bridges'] = ! empty($input['enable_plugin_bridges']);
+            $next['device_tab'] = ! empty($input['device_tab']);
             $next['navbar_button'] = ! empty($input['navbar_button']);
             $next['system_prompt'] = trim((string) ($input['system_prompt'] ?? ''));
+
+            if (array_key_exists('model_profiles', $input) && is_array($input['model_profiles'])) {
+                $next['model_profiles'] = self::prepareModelProfilesForStorage(
+                    $input['model_profiles'],
+                    is_array($existing['model_profiles'] ?? null) ? $existing['model_profiles'] : []
+                );
+            }
+            if (array_key_exists('extra_mcp_servers', $input) && is_array($input['extra_mcp_servers'])) {
+                $next['extra_mcp_servers'] = self::prepareExtraMcpForStorage(
+                    $input['extra_mcp_servers'],
+                    is_array($existing['extra_mcp_servers'] ?? null) ? $existing['extra_mcp_servers'] : []
+                );
+            }
+            if (array_key_exists('custom_runbooks', $input) && is_array($input['custom_runbooks'])) {
+                $next['custom_runbooks'] = self::sanitizeRunbooks($input['custom_runbooks']);
+            }
 
             $plugin->settings = $next;
             $plugin->save();
@@ -251,6 +284,319 @@ PROMPT;
         }
 
         return (int) ($user->level ?? 0) >= 10;
+    }
+
+    /**
+     * Built-in + user-configured slash-command NOC runbooks.
+     *
+     * @return array<int, array{command: string, label: string, prompt: string}>
+     */
+    public static function allRunbooks(): array
+    {
+        $builtIn = [
+            [
+                'command' => '/morning',
+                'label' => 'Morning NOC Health Briefing',
+                'prompt' => 'Generate a Morning NOC Briefing: summarize active alerts, overnight device outages, top Graylog error talkers (if Graylog is available), and Oxidized backup issues. Use Markdown tables where helpful.',
+            ],
+            [
+                'command' => '/handover',
+                'label' => 'Shift Handover Summary',
+                'prompt' => 'Create a concise Shift Handover Report covering: 1) Active critical/warning alerts, 2) Flapping or down devices/ports, 3) Notable Graylog/eventlog errors, and 4) Pending items for the next shift.',
+            ],
+            [
+                'command' => '/correlate',
+                'label' => 'Correlate All Active Alerts',
+                'prompt' => 'Correlate all active LibreNMS alerts right now. Group related alerts by site/location, upstream device links, and timestamps to identify likely common root causes instead of listing them in isolation.',
+            ],
+            [
+                'command' => '/audit',
+                'label' => 'Oxidized & Cross-Plugin Device Audit',
+                'prompt' => 'Run a full read-only audit on the target device (or specify device after /audit): check LibreNMS health/alerts, Oxidized configuration security (Telnet, weak SNMP, NTP/syslog, VTY access), Graylog errors, Nautobot drift, and Akvorado traffic.',
+            ],
+            [
+                'command' => '/trace',
+                'label' => 'Trace IP or MAC Address',
+                'prompt' => 'Trace the IP or MAC address across LibreNMS ARP/FDB tables, ports, VLANs, Nautobot, and Akvorado flows to show where it is connected and its uplink health:',
+            ],
+            [
+                'command' => '/rule',
+                'label' => 'LibreNMS Alert Rule Helper',
+                'prompt' => 'Help me design a LibreNMS Alert Rule (conditions, SQL/macros, severity, delay, and exclusion recommendations) for the following requirement:',
+            ],
+        ];
+
+        $custom = self::get('custom_runbooks', []);
+        if (! is_array($custom) || $custom === []) {
+            return $builtIn;
+        }
+
+        return array_merge($builtIn, $custom);
+    }
+
+    /**
+     * Returns selectable model list for the in-chat Model Switcher dropdown (no secrets exposed).
+     *
+     * @return array<int, array{id: string, label: string, model: string, provider: string}>
+     */
+    public static function availableModelChoices(): array
+    {
+        $cfg = self::all();
+        $choices = [
+            [
+                'id' => 'default',
+                'label' => ($cfg['llm_model'] !== '' ? $cfg['llm_model'] : 'Default').' (Default)',
+                'model' => (string) ($cfg['llm_model'] ?? ''),
+                'provider' => (string) ($cfg['llm_provider'] ?? self::PROVIDER_OPENAI_COMPAT),
+            ],
+        ];
+
+        foreach ((array) ($cfg['model_profiles'] ?? []) as $p) {
+            if (! is_array($p) || empty($p['id']) || empty($p['model'])) {
+                continue;
+            }
+            $choices[] = [
+                'id' => (string) $p['id'],
+                'label' => (string) ($p['label'] ?: $p['model']),
+                'model' => (string) $p['model'],
+                'provider' => (string) ($p['provider'] ?: $cfg['llm_provider']),
+            ];
+        }
+
+        return $choices;
+    }
+
+    /**
+     * Resolves effective LLM configuration for a selected model profile ID (or default).
+     *
+     * @return array<string, mixed>
+     */
+    public static function resolveLlmConfig(?string $profileId = null): array
+    {
+        $cfg = self::all();
+        if ($profileId === null || $profileId === '' || $profileId === 'default') {
+            return $cfg;
+        }
+
+        foreach ((array) ($cfg['model_profiles'] ?? []) as $p) {
+            if (! is_array($p) || ($p['id'] ?? '') !== $profileId) {
+                continue;
+            }
+            $merged = $cfg;
+            if (! empty($p['provider'])) {
+                $merged['llm_provider'] = self::normalizeProvider((string) $p['provider']);
+            }
+            if (! empty($p['base_url'])) {
+                $merged['llm_base_url'] = rtrim(trim((string) $p['base_url']), '/');
+            }
+            if (! empty($p['api_key'])) {
+                $merged['llm_api_key'] = (string) $p['api_key'];
+            }
+            if (! empty($p['model'])) {
+                $merged['llm_model'] = (string) $p['model'];
+            }
+
+            return $merged;
+        }
+
+        return $cfg;
+    }
+
+    /**
+     * @param array<int, mixed> $rows
+     * @return array<int, array<string, mixed>>
+     */
+    private static function hydrateModelProfiles(array $rows): array
+    {
+        $out = [];
+        foreach ($rows as $row) {
+            if (! is_array($row) || empty($row['model'])) {
+                continue;
+            }
+            $id = preg_replace('/[^a-zA-Z0-9_-]/', '', (string) ($row['id'] ?? ''));
+            if ($id === '') {
+                $id = 'p_'.substr(md5((string) $row['model'].($row['base_url'] ?? '')), 0, 8);
+            }
+            $apiKey = '';
+            $hasKey = false;
+            if (! empty($row['api_key_encrypted']) && is_string($row['api_key_encrypted'])) {
+                $dec = self::decryptSecret($row['api_key_encrypted']);
+                if ($dec !== '') {
+                    $apiKey = $dec;
+                    $hasKey = true;
+                }
+            }
+            $out[] = [
+                'id' => $id,
+                'label' => trim((string) ($row['label'] ?? $row['model'])),
+                'provider' => ! empty($row['provider']) ? self::normalizeProvider((string) $row['provider']) : '',
+                'base_url' => rtrim(trim((string) ($row['base_url'] ?? '')), '/'),
+                'model' => trim((string) $row['model']),
+                'api_key' => $apiKey,
+                'has_key' => $hasKey,
+            ];
+        }
+
+        return $out;
+    }
+
+    /**
+     * @param array<int, mixed> $rows
+     * @param array<int, mixed> $existing
+     * @return array<int, array<string, mixed>>
+     */
+    private static function prepareModelProfilesForStorage(array $rows, array $existing): array
+    {
+        $existingById = [];
+        foreach ($existing as $ex) {
+            if (is_array($ex) && ! empty($ex['id'])) {
+                $existingById[(string) $ex['id']] = $ex;
+            }
+        }
+
+        $out = [];
+        foreach (array_slice($rows, 0, 12) as $row) {
+            if (! is_array($row)) {
+                continue;
+            }
+            $model = trim((string) ($row['model'] ?? ''));
+            if ($model === '') {
+                continue;
+            }
+            $id = preg_replace('/[^a-zA-Z0-9_-]/', '', (string) ($row['id'] ?? ''));
+            if ($id === '') {
+                $id = 'p_'.substr(md5($model.microtime(true)), 0, 8);
+            }
+            $entry = [
+                'id' => $id,
+                'label' => trim((string) ($row['label'] ?? '')) ?: $model,
+                'provider' => ! empty($row['provider']) ? self::normalizeProvider((string) $row['provider']) : '',
+                'base_url' => rtrim(trim((string) ($row['base_url'] ?? '')), '/'),
+                'model' => $model,
+            ];
+
+            $plainKey = trim((string) ($row['api_key'] ?? ''));
+            if ($plainKey !== '') {
+                $entry['api_key_encrypted'] = self::encryptSecret($plainKey);
+            } elseif (! empty($existingById[$id]['api_key_encrypted'])) {
+                $entry['api_key_encrypted'] = (string) $existingById[$id]['api_key_encrypted'];
+            }
+            $out[] = $entry;
+        }
+
+        return $out;
+    }
+
+    /**
+     * @param array<int, mixed> $rows
+     * @return array<int, array<string, mixed>>
+     */
+    private static function hydrateExtraMcpServers(array $rows): array
+    {
+        $out = [];
+        foreach ($rows as $row) {
+            if (! is_array($row) || empty($row['url']) || empty($row['name'])) {
+                continue;
+            }
+            $slug = strtolower((string) preg_replace('/[^a-zA-Z0-9_]/', '_', trim((string) $row['name'])));
+            $slug = trim($slug, '_');
+            if ($slug === '') {
+                continue;
+            }
+            $token = '';
+            $hasToken = false;
+            if (! empty($row['token_encrypted']) && is_string($row['token_encrypted'])) {
+                $dec = self::decryptSecret($row['token_encrypted']);
+                if ($dec !== '') {
+                    $token = $dec;
+                    $hasToken = true;
+                }
+            }
+            $out[] = [
+                'name' => trim((string) $row['name']),
+                'slug' => $slug,
+                'url' => rtrim(trim((string) $row['url']), '/'),
+                'bearer_token' => $token,
+                'has_token' => $hasToken,
+                'verify_ssl' => array_key_exists('verify_ssl', $row) ? (bool) $row['verify_ssl'] : true,
+            ];
+        }
+
+        return $out;
+    }
+
+    /**
+     * @param array<int, mixed> $rows
+     * @param array<int, mixed> $existing
+     * @return array<int, array<string, mixed>>
+     */
+    private static function prepareExtraMcpForStorage(array $rows, array $existing): array
+    {
+        $existingBySlug = [];
+        foreach ($existing as $ex) {
+            if (is_array($ex) && ! empty($ex['name'])) {
+                $s = strtolower((string) preg_replace('/[^a-zA-Z0-9_]/', '_', trim((string) $ex['name'])));
+                $existingBySlug[trim($s, '_')] = $ex;
+            }
+        }
+
+        $out = [];
+        foreach (array_slice($rows, 0, 8) as $row) {
+            if (! is_array($row)) {
+                continue;
+            }
+            $name = trim((string) ($row['name'] ?? ''));
+            $url = rtrim(trim((string) ($row['url'] ?? '')), '/');
+            if ($name === '' || $url === '' || ! filter_var($url, FILTER_VALIDATE_URL)) {
+                continue;
+            }
+            $slug = trim(strtolower((string) preg_replace('/[^a-zA-Z0-9_]/', '_', $name)), '_');
+            if ($slug === '') {
+                continue;
+            }
+            $entry = [
+                'name' => $name,
+                'url' => $url,
+                'verify_ssl' => ! empty($row['verify_ssl']),
+            ];
+            $plain = trim((string) ($row['bearer_token'] ?? ''));
+            if ($plain !== '') {
+                $entry['token_encrypted'] = self::encryptSecret($plain);
+            } elseif (! empty($existingBySlug[$slug]['token_encrypted'])) {
+                $entry['token_encrypted'] = (string) $existingBySlug[$slug]['token_encrypted'];
+            }
+            $out[] = $entry;
+        }
+
+        return $out;
+    }
+
+    /**
+     * @param array<int, mixed> $rows
+     * @return array<int, array{command: string, label: string, prompt: string}>
+     */
+    private static function sanitizeRunbooks(array $rows): array
+    {
+        $out = [];
+        foreach (array_slice($rows, 0, 20) as $row) {
+            if (! is_array($row)) {
+                continue;
+            }
+            $cmd = strtolower(trim((string) ($row['command'] ?? '')));
+            $cmd = ltrim($cmd, '/');
+            $cmd = preg_replace('/[^a-z0-9_-]/', '', $cmd) ?? '';
+            $prompt = trim((string) ($row['prompt'] ?? ''));
+            if ($cmd === '' || $prompt === '') {
+                continue;
+            }
+            $out[] = [
+                'command' => '/'.$cmd,
+                'label' => trim((string) ($row['label'] ?? '')) ?: '/'.$cmd,
+                'prompt' => $prompt,
+            ];
+        }
+
+        return $out;
     }
 
     private static function clampInt(int $value, int $min, int $max): int

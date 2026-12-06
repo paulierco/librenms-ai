@@ -4,11 +4,14 @@ declare(strict_types=1);
 
 namespace LibreNMS\Plugins\Ai;
 
+use App\View\Components\Device\PageTabs;
 use Illuminate\Support\ServiceProvider;
 use LibreNMS\Interfaces\Plugins\Hooks\MenuEntryHook;
 use LibreNMS\Interfaces\Plugins\PluginManagerInterface;
 use LibreNMS\Plugins\Ai\Hooks\AiMenu;
 use LibreNMS\Plugins\Ai\Hooks\AiSettingsMenu;
+use LibreNMS\Plugins\Ai\Services\SettingsStore;
+use LibreNMS\Plugins\Ai\Tabs\AiTab;
 
 final class AiServiceProvider extends ServiceProvider
 {
@@ -29,10 +32,39 @@ final class AiServiceProvider extends ServiceProvider
         $this->app['view']->addLocation(__DIR__.'/../resources/views');
         $this->loadRoutesFrom(__DIR__.'/../routes/web.php');
 
+        if ((bool) SettingsStore::get('device_tab', true) && class_exists(PageTabs::class) && $plugins->pluginEnabled(self::NAME)) {
+            self::registerDeviceTab();
+        }
+
         if (class_exists(\App\Plugins\Hooks\MenuEntryHook::class) && interface_exists(MenuEntryHook::class)) {
             $plugins->publishHook(self::NAME, MenuEntryHook::class, AiMenu::class);
             $plugins->publishHook(self::NAME, MenuEntryHook::class, AiSettingsMenu::class);
         }
+    }
+
+    /** Insert the AI tab immediately before Notes in LibreNMS 26.x. */
+    public static function registerDeviceTab(): void
+    {
+        if (! property_exists(PageTabs::class, 'tabsClasses')) {
+            return;
+        }
+        $tabs = PageTabs::$tabsClasses;
+        if (isset($tabs['ai'])) {
+            return;
+        }
+        $updated = [];
+        $inserted = false;
+        foreach ($tabs as $slug => $controller) {
+            if ($slug === 'notes') {
+                $updated['ai'] = AiTab::class;
+                $inserted = true;
+            }
+            $updated[$slug] = $controller;
+        }
+        if (! $inserted) {
+            $updated['ai'] = AiTab::class;
+        }
+        PageTabs::$tabsClasses = $updated;
     }
 
     public static function isEnabled(?PluginManagerInterface $plugins = null): bool

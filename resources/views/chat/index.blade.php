@@ -65,7 +65,10 @@
                     <strong><i class="fa fa-history"></i> My Chat History</strong>
                     <span class="label label-default" style="font-size:10px;" title="Visible only to your LibreNMS account">Private</span>
                 </div>
-                <div id="ai-history-list" class="panel-body" style="padding: 6px; max-height: 220px; overflow-y: auto; font-size: 12px;">
+                <div style="padding: 6px 6px 2px;">
+                    <input type="search" id="ai-history-search" class="form-control input-sm" placeholder="Search my chats (IP, host, alert)..." autocomplete="off">
+                </div>
+                <div id="ai-history-list" class="panel-body" style="padding: 6px; max-height: 210px; overflow-y: auto; font-size: 12px;">
                     @if(count($conversations) === 0)
                         <p class="text-muted" style="margin: 6px;">No saved chats yet.</p>
                     @endif
@@ -73,8 +76,13 @@
             </div>
 
             <div class="panel panel-default">
-                <div class="panel-heading">
+                <div class="panel-heading" style="display:flex;justify-content:space-between;align-items:center;">
                     <strong><i class="fa fa-exclamation-triangle text-danger"></i> Active Alerts ({{ count($activeAlerts) }})</strong>
+                    @if(count($activeAlerts) > 0 && $isConfigured)
+                        <button type="button" id="ai-correlate-btn" class="btn btn-xs btn-warning" title="Group active alerts by upstream root cause">
+                            <i class="fa fa-sitemap"></i> Correlate
+                        </button>
+                    @endif
                 </div>
                 <div class="panel-body" style="padding: 8px; max-height: 240px; overflow-y: auto;">
                     @if(count($activeAlerts) === 0)
@@ -130,12 +138,20 @@
         <div class="col-md-8 col-lg-9">
             <div class="panel panel-default" style="display:flex; flex-direction:column; height: 76vh; min-height: 520px; overflow:hidden;">
                 <div id="ai-chat-messages" style="flex:1; min-height:0; overflow-y:auto; padding:16px; display:flex; flex-direction:column; gap:12px;"></div>
-                <div class="panel-footer" style="flex-shrink:0;">
-                    <form id="ai-chat-form" style="display:flex; gap:8px;">
+                <div class="panel-footer" style="flex-shrink:0;position:relative;">
+                    <div id="ai-slash-menu" style="display:none;position:absolute;left:12px;right:12px;bottom:100%;margin-bottom:4px;z-index:50;background:#fff;border:1px solid #d1d5db;border-radius:6px;box-shadow:0 -4px 16px rgba(0,0,0,0.14);max-height:220px;overflow-y:auto;font-size:12px;"></div>
+                    <form id="ai-chat-form" style="display:flex;gap:8px;align-items:center;">
+                        @if(count($modelChoices ?? []) > 1)
+                            <select id="ai-model-select" class="form-control" style="width:auto;max-width:190px;flex-shrink:0;" title="Select LLM Model">
+                                @foreach($modelChoices as $mc)
+                                    <option value="{{ $mc['id'] }}">{{ $mc['label'] }}</option>
+                                @endforeach
+                            </select>
+                        @endif
                         <input type="text"
                                id="ai-chat-input"
                                class="form-control"
-                               placeholder="Ask about an alert, device, port errors, BGP peer, Graylog, Nautobot, or Oxidized config..."
+                               placeholder="Ask anything or type / for NOC runbooks (/morning, /handover, /correlate, /audit, /trace, /rule)..."
                                value="{{ $initialPrompt }}"
                                autocomplete="off"
                                @if(!$isConfigured) disabled @endif>
@@ -222,6 +238,9 @@
     const USER_ID = @json((int) ($userId ?? 0));
     const CSRF = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || @json(csrf_token());
     const INITIAL_CONVS = @json($conversations ?? []);
+    const RUNBOOKS = @json($runbooks ?? []);
+    const DEVICE_LINK_MAP = @json($deviceLinkMap ?? []);
+    const DEVICE_BASE_URL = @json(url('/device/device='));
     const INITIAL_CONTEXT = {
         device_id: @json($initialDeviceId),
         alert_id: @json($initialAlertId),
@@ -234,6 +253,10 @@
 
     const msgsEl = document.getElementById('ai-chat-messages');
     const historyListEl = document.getElementById('ai-history-list');
+    const historySearchEl = document.getElementById('ai-history-search');
+    const slashMenuEl = document.getElementById('ai-slash-menu');
+    const modelSelectEl = document.getElementById('ai-model-select');
+    const correlateBtn = document.getElementById('ai-correlate-btn');
     const formEl = document.getElementById('ai-chat-form');
     const inputEl = document.getElementById('ai-chat-input');
     const submitEl = document.getElementById('ai-chat-submit');
@@ -258,9 +281,24 @@
 
     function inlineFormat(s) {
         let out = esc(s);
-        out = out.replace(/`([^`]+)`/g, '<code>$1</code>');
-        out = out.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+        out = out.replace(/`([^`]+)`/g, function (_, code) {
+            const devId = DEVICE_LINK_MAP[code];
+            if (devId) {
+                return '<a href="' + DEVICE_BASE_URL + devId + '" target="_blank" title="Open device in LibreNMS"><code>' + code + '</code></a>';
+            }
+            return '<code>' + code + '</code>';
+        });
+        out = out.replace(/\*\*([^*]+)\*\*/g, function (_, bold) {
+            const devId = DEVICE_LINK_MAP[bold];
+            if (devId) {
+                return '<a href="' + DEVICE_BASE_URL + devId + '" target="_blank" title="Open device in LibreNMS"><strong>' + bold + '</strong></a>';
+            }
+            return '<strong>' + bold + '</strong>';
+        });
         out = out.replace(/\*([^*]+)\*/g, '<em>$1</em>');
+        out = out.replace(/\bdevice_id[=:\s]+(\d+)\b/gi, function (m, id) {
+            return '<a href="' + DEVICE_BASE_URL + id + '" target="_blank" title="Open Device #' + id + '">' + m + '</a>';
+        });
         return out;
     }
 
@@ -541,9 +579,23 @@
             const title = document.createElement('div');
             title.style.cssText = 'flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;';
             title.title = c.title || 'Untitled chat';
-            title.textContent = c.title || 'Untitled chat';
+            title.textContent = (c.pinned ? '📌 ' : '') + (c.title || 'Untitled chat');
             title.addEventListener('click', function () {
                 loadConversation(c.id);
+            });
+
+            const pin = document.createElement('button');
+            pin.type = 'button';
+            pin.innerHTML = '<i class="fa fa-thumb-tack"></i>';
+            pin.title = c.pinned ? 'Unpin chat' : 'Pin chat';
+            pin.style.cssText = 'background:none;border:none;color:inherit;opacity:' + (c.pinned ? '1' : '0.45') + ';cursor:pointer;font-size:11px;padding:0 3px;';
+            pin.addEventListener('click', async function (e) {
+                e.stopPropagation();
+                await fetch(CONVS_URL + '/' + encodeURIComponent(c.id) + '/pin', {
+                    method: 'POST',
+                    headers: { 'Accept': 'application/json', 'X-CSRF-TOKEN': CSRF }
+                });
+                refreshHistory();
             });
 
             const del = document.createElement('button');
@@ -565,6 +617,7 @@
             });
 
             row.appendChild(title);
+            row.appendChild(pin);
             row.appendChild(del);
             historyListEl.appendChild(row);
         });
@@ -572,7 +625,9 @@
 
     async function refreshHistory() {
         try {
-            const res = await fetch(CONVS_URL, { headers: { 'Accept': 'application/json' } });
+            const q = historySearchEl ? historySearchEl.value.trim() : '';
+            const url = q ? (CONVS_URL + '?q=' + encodeURIComponent(q)) : CONVS_URL;
+            const res = await fetch(url, { headers: { 'Accept': 'application/json' } });
             const data = await res.json();
             renderHistoryList((data && data.conversations) ? data.conversations : []);
         } catch (e) {}
@@ -681,6 +736,7 @@
             const data = await streamRequest({
                 message: text,
                 conversation_id: activeConvId,
+                model_profile: modelSelectEl ? modelSelectEl.value : 'default',
                 context: ctx
             }, function (ev) {
                 if (statusSpan && ev.text) statusSpan.textContent = ev.text;
@@ -708,9 +764,70 @@
         }
     }
 
+    function expandSlashCommand(raw) {
+        const trimmed = raw.trim();
+        if (!trimmed.startsWith('/')) return trimmed;
+        const parts = trimmed.split(/\s+/);
+        const cmd = parts[0].toLowerCase();
+        const rest = parts.slice(1).join(' ');
+        const match = RUNBOOKS.find(function (r) { return r.command.toLowerCase() === cmd; });
+        if (!match) return trimmed;
+        return rest ? (match.prompt + ' ' + rest) : match.prompt;
+    }
+
+    function updateSlashMenu() {
+        const val = inputEl.value;
+        if (!val.startsWith('/') || val.includes(' ')) {
+            slashMenuEl.style.display = 'none';
+            return;
+        }
+        const needle = val.toLowerCase();
+        const matches = RUNBOOKS.filter(function (r) {
+            return r.command.toLowerCase().startsWith(needle) || r.label.toLowerCase().includes(needle.slice(1));
+        });
+        if (!matches.length) {
+            slashMenuEl.style.display = 'none';
+            return;
+        }
+        slashMenuEl.innerHTML = matches.map(function (r) {
+            return '<div class="ai-slash-item" data-cmd="' + esc(r.command) + '" style="padding:7px 10px;cursor:pointer;border-bottom:1px solid rgba(128,128,128,0.15);color:#1f2937;">' +
+                '<strong>' + esc(r.command) + '</strong> <span style="opacity:0.75;">— ' + esc(r.label) + '</span></div>';
+        }).join('');
+        slashMenuEl.style.display = 'block';
+        slashMenuEl.querySelectorAll('.ai-slash-item').forEach(function (item) {
+            item.addEventListener('click', function () {
+                const cmd = item.getAttribute('data-cmd') || '';
+                slashMenuEl.style.display = 'none';
+                if (cmd === '/trace' || cmd === '/rule' || cmd === '/audit') {
+                    inputEl.value = cmd + ' ';
+                    inputEl.focus();
+                } else {
+                    send(expandSlashCommand(cmd));
+                }
+            });
+        });
+    }
+
+    inputEl.addEventListener('input', updateSlashMenu);
+
+    let searchTimer = null;
+    if (historySearchEl) {
+        historySearchEl.addEventListener('input', function () {
+            clearTimeout(searchTimer);
+            searchTimer = setTimeout(refreshHistory, 220);
+        });
+    }
+
+    if (correlateBtn) {
+        correlateBtn.addEventListener('click', function () {
+            send(expandSlashCommand('/correlate'));
+        });
+    }
+
     formEl.addEventListener('submit', function (e) {
         e.preventDefault();
-        send(inputEl.value);
+        slashMenuEl.style.display = 'none';
+        send(expandSlashCommand(inputEl.value));
     });
 
     newBtn.addEventListener('click', function () {

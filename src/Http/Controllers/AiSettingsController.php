@@ -52,9 +52,17 @@ final class AiSettingsController extends Controller
             'max_tool_chars' => ['nullable', 'integer', 'min:2000', 'max:40000'],
             'tool_filter_mode' => ['nullable', 'string', 'in:smart,all'],
             'enable_plugin_bridges' => ['nullable', 'boolean'],
+            'device_tab' => ['nullable', 'boolean'],
             'navbar_button' => ['nullable', 'boolean'],
             'system_prompt' => ['nullable', 'string', 'max:8000'],
+            'model_profiles_json' => ['nullable', 'string', 'max:20000'],
+            'extra_mcp_servers_json' => ['nullable', 'string', 'max:20000'],
+            'custom_runbooks_json' => ['nullable', 'string', 'max:20000'],
         ]);
+
+        $modelProfiles = json_decode((string) ($validated['model_profiles_json'] ?? '[]'), true);
+        $extraMcp = json_decode((string) ($validated['extra_mcp_servers_json'] ?? '[]'), true);
+        $customRunbooks = json_decode((string) ($validated['custom_runbooks_json'] ?? '[]'), true);
 
         $saved = SettingsStore::save([
             'mcp_url' => $validated['mcp_url'],
@@ -75,8 +83,12 @@ final class AiSettingsController extends Controller
             'max_tool_chars' => $validated['max_tool_chars'] ?? 14000,
             'tool_filter_mode' => $validated['tool_filter_mode'] ?? SettingsStore::FILTER_SMART,
             'enable_plugin_bridges' => $request->boolean('enable_plugin_bridges'),
+            'device_tab' => $request->boolean('device_tab'),
             'navbar_button' => $request->boolean('navbar_button'),
             'system_prompt' => $validated['system_prompt'] ?? '',
+            'model_profiles' => is_array($modelProfiles) ? $modelProfiles : [],
+            'extra_mcp_servers' => is_array($extraMcp) ? $extraMcp : [],
+            'custom_runbooks' => is_array($customRunbooks) ? $customRunbooks : [],
         ]);
 
         if (! $saved) {

@@ -14,6 +14,9 @@
     const AI_IS_CONFIGURED = @json((bool) ($is_configured ?? false));
     const AI_MODEL = @json((string) ($llm_model ?? ''));
     const AI_USER_ID = @json((int) ($user_id ?? 0));
+    const AI_MODEL_CHOICES = @json($model_choices ?? []);
+    const AI_RUNBOOKS = @json($runbooks ?? []);
+    const AI_DEVICE_BASE = @json(url('/device/device='));
 
     const ACTIVE_CONV_KEY = 'lnms_ai_active_conv_u' + AI_USER_ID;
     const WIDTH_KEY = 'lnms_ai_drawer_width_u' + AI_USER_ID;
@@ -33,6 +36,9 @@
         out = out.replace(/`([^`]+)`/g, '<code style="background:rgba(128,128,128,0.16);padding:1px 4px;border-radius:4px;font-size:12px;">$1</code>');
         out = out.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
         out = out.replace(/\*([^*]+)\*/g, '<em>$1</em>');
+        out = out.replace(/\bdevice_id[=:\s]+(\d+)\b/gi, function (m, id) {
+            return '<a href="' + AI_DEVICE_BASE + id + '" target="_blank" style="text-decoration:underline;">' + m + '</a>';
+        });
         return out;
     }
 
@@ -201,10 +207,16 @@
             '<div id="lnms-ai-drawer-history-panel" style="display:none;flex-shrink:0;max-height:220px;overflow-y:auto;border-bottom:1px solid ' + borderCol + ';background:' + subtleBg + ';padding:8px 10px;font-size:12px;"></div>' +
             '<div id="lnms-ai-drawer-ctx" style="flex-shrink:0;padding:6px 14px;font-size:11px;border-bottom:1px solid ' + borderCol + ';opacity:0.85;display:none;"></div>' +
             '<div id="lnms-ai-drawer-msgs" style="flex:1;min-height:0;overflow-y:auto;padding:12px 14px;display:flex;flex-direction:column;gap:10px;font-size:13px;"></div>' +
-            '<div style="flex-shrink:0;padding:10px 12px;border-top:1px solid ' + borderCol + ';background:' + subtleBg + ';">' +
+            '<div style="flex-shrink:0;padding:10px 12px;border-top:1px solid ' + borderCol + ';background:' + subtleBg + ';position:relative;">' +
+                '<div id="lnms-ai-drawer-slash" style="display:none;position:absolute;left:12px;right:12px;bottom:100%;margin-bottom:4px;z-index:10052;background:' + (isDark ? '#1e2430' : '#fff') + ';border:1px solid ' + borderCol + ';border-radius:6px;box-shadow:0 -4px 16px rgba(0,0,0,0.18);max-height:190px;overflow-y:auto;font-size:12px;"></div>' +
                 '<div id="lnms-ai-drawer-quick" style="display:flex;flex-wrap:wrap;gap:5px;margin-bottom:8px;"></div>' +
+                (AI_MODEL_CHOICES.length > 1
+                    ? '<div style="margin-bottom:6px;"><select id="lnms-ai-drawer-model" style="width:100%;padding:4px 8px;border-radius:5px;border:1px solid ' + borderCol + ';background:' + (isDark ? '#111827' : '#fff') + ';color:inherit;font-size:11.5px;">' +
+                      AI_MODEL_CHOICES.map(function (mc) { return '<option value="' + escapeHtml(mc.id) + '">' + escapeHtml(mc.label) + '</option>'; }).join('') +
+                      '</select></div>'
+                    : '') +
                 '<form id="lnms-ai-drawer-form" style="display:flex;gap:6px;">' +
-                    '<input type="text" id="lnms-ai-drawer-input" placeholder="Ask about alerts, devices, Graylog, Nautobot, Oxidized..." ' +
+                    '<input type="text" id="lnms-ai-drawer-input" placeholder="Ask or type / for runbooks (/morning, /correlate, /audit)..." ' +
                     'style="flex:1;padding:7px 10px;border-radius:6px;border:1px solid ' + borderCol + ';background:' + (isDark ? '#111827' : '#fff') + ';color:inherit;font-size:13px;" autocomplete="off">' +
                     '<button type="submit" id="lnms-ai-drawer-send" style="padding:7px 12px;border-radius:6px;border:none;background:#4f46e5;color:#fff;font-weight:600;cursor:pointer;">Ask</button>' +
                 '</form>' +
@@ -232,6 +244,8 @@
         const historyBtn = document.getElementById('lnms-ai-drawer-history-btn');
         const historyPanel = document.getElementById('lnms-ai-drawer-history-panel');
         const fullEl = document.getElementById('lnms-ai-drawer-full');
+        const drawerModelEl = document.getElementById('lnms-ai-drawer-model');
+        const drawerSlashEl = document.getElementById('lnms-ai-drawer-slash');
 
         let activeConvId = getActiveConvId() || null;
         let open = false;
@@ -439,7 +453,7 @@
                         (isActive ? 'background:rgba(79,70,229,0.16);font-weight:600;' : '');
                     const title = document.createElement('div');
                     title.style.cssText = 'flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;';
-                    title.textContent = c.title || 'Untitled chat';
+                    title.textContent = (c.pinned ? '📌 ' : '') + (c.title || 'Untitled chat');
                     title.addEventListener('click', function () {
                         loadConversation(c.id);
                         historyOpen = false;
@@ -579,6 +593,7 @@
                 const data = await streamQuestion({
                     message: text,
                     conversation_id: activeConvId,
+                    model_profile: drawerModelEl ? drawerModelEl.value : 'default',
                     context: detectPageContext()
                 }, function (ev) {
                     if (statusSpan && ev.text) statusSpan.textContent = ev.text;
@@ -636,9 +651,51 @@
             } catch (e) {}
         });
 
+        function expandDrawerSlash(raw) {
+            const tr = raw.trim();
+            if (!tr.startsWith('/')) return tr;
+            const parts = tr.split(/\s+/);
+            const cmd = parts[0].toLowerCase();
+            const rest = parts.slice(1).join(' ');
+            const hit = AI_RUNBOOKS.find(function (r) { return r.command.toLowerCase() === cmd; });
+            if (!hit) return tr;
+            return rest ? (hit.prompt + ' ' + rest) : hit.prompt;
+        }
+
+        inputEl.addEventListener('input', function () {
+            const v = inputEl.value;
+            if (!v.startsWith('/') || v.includes(' ')) {
+                drawerSlashEl.style.display = 'none';
+                return;
+            }
+            const nd = v.toLowerCase();
+            const hits = AI_RUNBOOKS.filter(function (r) {
+                return r.command.toLowerCase().startsWith(nd) || r.label.toLowerCase().includes(nd.slice(1));
+            });
+            if (!hits.length) { drawerSlashEl.style.display = 'none'; return; }
+            drawerSlashEl.innerHTML = hits.map(function (r) {
+                return '<div data-dcmd="' + escapeHtml(r.command) + '" style="padding:6px 9px;cursor:pointer;border-bottom:1px solid ' + borderCol + ';">' +
+                    '<strong>' + escapeHtml(r.command) + '</strong> <span style="opacity:0.75;">— ' + escapeHtml(r.label) + '</span></div>';
+            }).join('');
+            drawerSlashEl.style.display = 'block';
+            drawerSlashEl.querySelectorAll('[data-dcmd]').forEach(function (el) {
+                el.addEventListener('click', function () {
+                    const c = el.getAttribute('data-dcmd') || '';
+                    drawerSlashEl.style.display = 'none';
+                    if (c === '/trace' || c === '/rule' || c === '/audit') {
+                        inputEl.value = c + ' ';
+                        inputEl.focus();
+                    } else {
+                        sendQuestion(expandDrawerSlash(c));
+                    }
+                });
+            });
+        });
+
         formEl.addEventListener('submit', function (e) {
             e.preventDefault();
-            sendQuestion(inputEl.value);
+            drawerSlashEl.style.display = 'none';
+            sendQuestion(expandDrawerSlash(inputEl.value));
         });
 
         try {

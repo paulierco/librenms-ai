@@ -30,25 +30,79 @@ final class ChatHistoryStore
     }
 
     /**
-     * Lists conversation summaries (newest first) for the given user.
+     * Lists conversation summaries (pinned first, then newest first) for the given user.
+     * Supports optional case-insensitive search across titles and message contents.
      *
-     * @return array<int, array{id: string, title: string, updated_at: string, message_count: int}>
+     * @return array<int, array{id: string, title: string, updated_at: string, message_count: int, pinned: bool}>
      */
-    public function listForUser(int $userId): array
+    public function listForUser(int $userId, string $search = ''): array
     {
         if ($userId <= 0) {
             return [];
         }
 
         $convs = $this->readUserFile($userId);
-        usort($convs, static fn (array $a, array $b): int => strcmp((string) ($b['updated_at'] ?? ''), (string) ($a['updated_at'] ?? '')));
+        $needle = strtolower(trim($search));
+        if ($needle !== '') {
+            $convs = array_values(array_filter($convs, static function (array $c) use ($needle): bool {
+                if (str_contains(strtolower((string) ($c['title'] ?? '')), $needle)) {
+                    return true;
+                }
+                foreach ((array) ($c['messages'] ?? []) as $m) {
+                    if (is_array($m) && str_contains(strtolower((string) ($m['content'] ?? '')), $needle)) {
+                        return true;
+                    }
+                }
+
+                return false;
+            }));
+        }
+
+        usort($convs, static function (array $a, array $b): int {
+            $pinCmp = ((int) ! empty($b['pinned'])) <=> ((int) ! empty($a['pinned']));
+            if ($pinCmp !== 0) {
+                return $pinCmp;
+            }
+
+            return strcmp((string) ($b['updated_at'] ?? ''), (string) ($a['updated_at'] ?? ''));
+        });
 
         return array_map(static fn (array $c): array => [
             'id' => (string) ($c['id'] ?? ''),
             'title' => (string) ($c['title'] ?? 'Untitled chat'),
             'updated_at' => (string) ($c['updated_at'] ?? ''),
             'message_count' => is_array($c['messages'] ?? null) ? count($c['messages']) : 0,
+            'pinned' => ! empty($c['pinned']),
         ], $convs);
+    }
+
+    /**
+     * Toggles pinned state for a user's conversation. Returns new pinned state or null if not found.
+     */
+    public function togglePinForUser(int $userId, string $conversationId): ?bool
+    {
+        if ($userId <= 0 || ! self::isValidId($conversationId)) {
+            return null;
+        }
+
+        $convs = $this->readUserFile($userId);
+        $newState = null;
+        foreach ($convs as &$c) {
+            if (($c['id'] ?? '') === $conversationId) {
+                $newState = empty($c['pinned']);
+                $c['pinned'] = $newState;
+                break;
+            }
+        }
+        unset($c);
+
+        if ($newState === null) {
+            return null;
+        }
+
+        $this->writeUserFile($userId, $convs);
+
+        return $newState;
     }
 
     /**

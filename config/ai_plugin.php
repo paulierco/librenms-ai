@@ -22,6 +22,10 @@ return [
     'max_tool_chars' => (int) env('AI_PLUGIN_MAX_TOOL_CHARS', 14000),
     'tool_filter_mode' => env('AI_PLUGIN_TOOL_FILTER_MODE', 'smart'), // smart | all
     'enable_plugin_bridges' => filter_var(env('AI_PLUGIN_ENABLE_BRIDGES', true), FILTER_VALIDATE_BOOL),
+    'device_tab' => filter_var(env('AI_PLUGIN_DEVICE_TAB', true), FILTER_VALIDATE_BOOL),
     'navbar_button' => filter_var(env('AI_PLUGIN_NAVBAR_BUTTON', true), FILTER_VALIDATE_BOOL),
     'system_prompt' => env('AI_PLUGIN_SYSTEM_PROMPT', ''),
+    'model_profiles' => [],
+    'extra_mcp_servers' => [],
+    'custom_runbooks' => [],
 ];

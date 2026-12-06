@@ -30,6 +30,10 @@ Route::middleware(['web', 'auth'])->prefix('plugin/ai')->name('ai_plugin.')->gro
         ->where('conversationId', 'c_[a-f0-9]{8,32}')
         ->name('conversations.show');
 
+    Route::post('/conversations/{conversationId}/pin', [AiChatController::class, 'togglePinConversation'])
+        ->where('conversationId', 'c_[a-f0-9]{8,32}')
+        ->name('conversations.pin');
+
     Route::delete('/conversations/{conversationId}', [AiChatController::class, 'deleteConversation'])
         ->where('conversationId', 'c_[a-f0-9]{8,32}')
         ->name('conversations.delete');

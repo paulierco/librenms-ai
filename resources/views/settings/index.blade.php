@@ -244,6 +244,14 @@
 
                 <div class="checkbox">
                     <label>
+                        <input type="checkbox" name="device_tab" value="1"
+                               @checked(old('device_tab', $settings['device_tab'] ?? true))>
+                        Show native <strong>AI</strong> tab on every Device page (with 1-click Cross-Plugin Triage &amp; Oxidized Security Audit)
+                    </label>
+                </div>
+
+                <div class="checkbox">
+                    <label>
                         <input type="checkbox" name="navbar_button" value="1"
                                @checked(old('navbar_button', $settings['navbar_button']))>
                         Show top-bar <strong>AI</strong> icon &amp; slide-over drawer next to <strong>Alerts</strong>
@@ -254,6 +262,45 @@
                     <label for="system_prompt">System Prompt</label>
                     <textarea class="form-control" id="system_prompt" name="system_prompt" rows="6">{{ old('system_prompt', $settings['system_prompt']) }}</textarea>
                 </div>
+            </div>
+        </div>
+
+        {{-- 4. Additional Model Profiles (In-Chat Model Switcher) --}}
+        <div class="panel panel-default">
+            <div class="panel-heading" style="display:flex;justify-content:space-between;align-items:center;">
+                <strong>4. Additional Model Profiles (In-Chat Model Switcher)</strong>
+                <button type="button" id="btn-add-profile" class="btn btn-default btn-xs"><i class="fa fa-plus"></i> Add Model Profile</button>
+            </div>
+            <div class="panel-body">
+                <p class="help-block" style="margin-top:0;">Optional: add extra models (e.g. a fast local Ollama model alongside Claude/GPT/Gemini) to switch between them right from the chat bar. Leave Provider / Base URL / API Key blank to reuse your primary LLM settings.</p>
+                <div id="profiles-container" style="display:flex;flex-direction:column;gap:8px;"></div>
+                <input type="hidden" name="model_profiles_json" id="model_profiles_json" value="[]">
+            </div>
+        </div>
+
+        {{-- 5. Additional External MCP Servers --}}
+        <div class="panel panel-default">
+            <div class="panel-heading" style="display:flex;justify-content:space-between;align-items:center;">
+                <strong>5. Additional External MCP Servers (Streamable HTTP)</strong>
+                <button type="button" id="btn-add-mcp" class="btn btn-default btn-xs"><i class="fa fa-plus"></i> Add MCP Server</button>
+            </div>
+            <div class="panel-body">
+                <p class="help-block" style="margin-top:0;">Optional: connect extra Streamable HTTP MCP servers (e.g. Proxmox, vCenter, Cloudflare, Jira/GLPI) alongside <code>librenms-mcp</code> and your auto-discovered LibreNMS plugins. Tokens are encrypted at rest.</p>
+                <div id="extra-mcp-container" style="display:flex;flex-direction:column;gap:8px;"></div>
+                <input type="hidden" name="extra_mcp_servers_json" id="extra_mcp_servers_json" value="[]">
+            </div>
+        </div>
+
+        {{-- 6. Custom Slash-Command Runbooks --}}
+        <div class="panel panel-default">
+            <div class="panel-heading" style="display:flex;justify-content:space-between;align-items:center;">
+                <strong>6. Custom Slash-Command NOC Runbooks</strong>
+                <button type="button" id="btn-add-runbook" class="btn btn-default btn-xs"><i class="fa fa-plus"></i> Add Runbook</button>
+            </div>
+            <div class="panel-body">
+                <p class="help-block" style="margin-top:0;">Built-in commands: <code>/morning</code>, <code>/handover</code>, <code>/correlate</code>, <code>/audit</code>, <code>/trace</code>, <code>/rule</code>. Add your own custom <code>/commands</code> below.</p>
+                <div id="runbooks-container" style="display:flex;flex-direction:column;gap:8px;"></div>
+                <input type="hidden" name="custom_runbooks_json" id="custom_runbooks_json" value="[]">
             </div>
         </div>
 
@@ -354,6 +401,156 @@
         } catch (e) {
             out.innerHTML = '<span class="text-danger"><strong>Error:</strong> ' + e.message + '</span>';
         }
+    });
+
+    @php
+        $initialProfilesData = [];
+        foreach ((array) ($settings['model_profiles'] ?? []) as $p) {
+            if (is_array($p)) {
+                $initialProfilesData[] = [
+                    'id' => $p['id'] ?? '',
+                    'label' => $p['label'] ?? '',
+                    'provider' => $p['provider'] ?? '',
+                    'base_url' => $p['base_url'] ?? '',
+                    'model' => $p['model'] ?? '',
+                    'has_key' => ! empty($p['has_key']),
+                ];
+            }
+        }
+        $initialExtraMcpData = [];
+        foreach ((array) ($settings['extra_mcp_servers'] ?? []) as $m) {
+            if (is_array($m)) {
+                $initialExtraMcpData[] = [
+                    'name' => $m['name'] ?? '',
+                    'url' => $m['url'] ?? '',
+                    'verify_ssl' => ! empty($m['verify_ssl']),
+                    'has_token' => ! empty($m['has_token']),
+                ];
+            }
+        }
+        $initialRunbooksData = array_values((array) ($settings['custom_runbooks'] ?? []));
+    @endphp
+
+    // Dynamic builders for Model Profiles, Extra MCP Servers, and Custom Runbooks
+    const initialProfiles = @json($initialProfilesData);
+    const initialExtraMcp = @json($initialExtraMcpData);
+    const initialRunbooks = @json($initialRunbooksData);
+
+    const profilesBox = document.getElementById('profiles-container');
+    const mcpBox = document.getElementById('extra-mcp-container');
+    const runbooksBox = document.getElementById('runbooks-container');
+
+    function escAttr(v) {
+        return String(v || '').replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
+    }
+
+    function addProfileRow(p) {
+        p = p || {};
+        const row = document.createElement('div');
+        row.className = 'profile-row';
+        row.style.cssText = 'padding:8px;border:1px solid rgba(128,128,128,0.25);border-radius:6px;';
+        row.innerHTML =
+            '<input type="hidden" data-f="id" value="' + escAttr(p.id || '') + '">' +
+            '<div class="row">' +
+                '<div class="col-md-3"><input type="text" class="form-control input-sm" data-f="label" placeholder="Label (e.g. Local Qwen)" value="' + escAttr(p.label) + '"></div>' +
+                '<div class="col-md-3"><input type="text" class="form-control input-sm" data-f="model" placeholder="Model ID (required)" value="' + escAttr(p.model) + '"></div>' +
+                '<div class="col-md-2"><select class="form-control input-sm" data-f="provider">' +
+                    '<option value="">(Same provider)</option>' +
+                    '<option value="openai_compatible"' + (p.provider === 'openai_compatible' ? ' selected' : '') + '>OpenAI-Compat</option>' +
+                    '<option value="anthropic"' + (p.provider === 'anthropic' ? ' selected' : '') + '>Anthropic</option>' +
+                    '<option value="gemini"' + (p.provider === 'gemini' ? ' selected' : '') + '>Gemini</option>' +
+                '</select></div>' +
+                '<div class="col-md-3"><input type="text" class="form-control input-sm" data-f="base_url" placeholder="Base URL (optional)" value="' + escAttr(p.base_url) + '"></div>' +
+                '<div class="col-md-1 text-right"><button type="button" class="btn btn-danger btn-xs rm-row">&times;</button></div>' +
+            '</div>' +
+            '<div style="margin-top:6px;"><input type="password" class="form-control input-sm" data-f="api_key" placeholder="' + (p.has_key ? '•••••••• (saved — leave blank to keep)' : 'API Key (optional override)') + '" autocomplete="new-password"></div>';
+        row.querySelector('.rm-row').addEventListener('click', function () { row.remove(); });
+        profilesBox.appendChild(row);
+    }
+
+    function addMcpRow(m) {
+        m = m || {};
+        const row = document.createElement('div');
+        row.className = 'mcp-row';
+        row.style.cssText = 'padding:8px;border:1px solid rgba(128,128,128,0.25);border-radius:6px;';
+        row.innerHTML =
+            '<div class="row">' +
+                '<div class="col-md-2"><input type="text" class="form-control input-sm" data-f="name" placeholder="Name (proxmox)" value="' + escAttr(m.name) + '"></div>' +
+                '<div class="col-md-5"><input type="url" class="form-control input-sm" data-f="url" placeholder="http://host:port/mcp" value="' + escAttr(m.url) + '"></div>' +
+                '<div class="col-md-3"><input type="password" class="form-control input-sm" data-f="bearer_token" placeholder="' + (m.has_token ? '•••••••• (saved)' : 'Bearer token (optional)') + '" autocomplete="new-password"></div>' +
+                '<div class="col-md-1" style="padding-top:4px;"><label style="font-size:11px;font-weight:normal;"><input type="checkbox" data-f="verify_ssl"' + (m.verify_ssl !== false ? ' checked' : '') + '> SSL</label></div>' +
+                '<div class="col-md-1 text-right"><button type="button" class="btn btn-danger btn-xs rm-row">&times;</button></div>' +
+            '</div>';
+        row.querySelector('.rm-row').addEventListener('click', function () { row.remove(); });
+        mcpBox.appendChild(row);
+    }
+
+    function addRunbookRow(r) {
+        r = r || {};
+        const row = document.createElement('div');
+        row.className = 'runbook-row';
+        row.style.cssText = 'padding:8px;border:1px solid rgba(128,128,128,0.25);border-radius:6px;';
+        row.innerHTML =
+            '<div class="row">' +
+                '<div class="col-md-2"><input type="text" class="form-control input-sm" data-f="command" placeholder="/mycmd" value="' + escAttr(r.command) + '"></div>' +
+                '<div class="col-md-3"><input type="text" class="form-control input-sm" data-f="label" placeholder="Short label" value="' + escAttr(r.label) + '"></div>' +
+                '<div class="col-md-6"><input type="text" class="form-control input-sm" data-f="prompt" placeholder="Prompt template sent to AI" value="' + escAttr(r.prompt) + '"></div>' +
+                '<div class="col-md-1 text-right"><button type="button" class="btn btn-danger btn-xs rm-row">&times;</button></div>' +
+            '</div>';
+        row.querySelector('.rm-row').addEventListener('click', function () { row.remove(); });
+        runbooksBox.appendChild(row);
+    }
+
+    initialProfiles.forEach(addProfileRow);
+    initialExtraMcp.forEach(addMcpRow);
+    initialRunbooks.forEach(addRunbookRow);
+
+    document.getElementById('btn-add-profile').addEventListener('click', function () { addProfileRow({}); });
+    document.getElementById('btn-add-mcp').addEventListener('click', function () { addMcpRow({ verify_ssl: true }); });
+    document.getElementById('btn-add-runbook').addEventListener('click', function () { addRunbookRow({}); });
+
+    document.getElementById('ai-settings-form').addEventListener('submit', function () {
+        const profiles = [];
+        profilesBox.querySelectorAll('.profile-row').forEach(function (r) {
+            const model = r.querySelector('[data-f="model"]').value.trim();
+            if (!model) return;
+            profiles.push({
+                id: r.querySelector('[data-f="id"]').value.trim(),
+                label: r.querySelector('[data-f="label"]').value.trim(),
+                model: model,
+                provider: r.querySelector('[data-f="provider"]').value,
+                base_url: r.querySelector('[data-f="base_url"]').value.trim(),
+                api_key: r.querySelector('[data-f="api_key"]').value.trim()
+            });
+        });
+        document.getElementById('model_profiles_json').value = JSON.stringify(profiles);
+
+        const mcps = [];
+        mcpBox.querySelectorAll('.mcp-row').forEach(function (r) {
+            const name = r.querySelector('[data-f="name"]').value.trim();
+            const url = r.querySelector('[data-f="url"]').value.trim();
+            if (!name || !url) return;
+            mcps.push({
+                name: name,
+                url: url,
+                bearer_token: r.querySelector('[data-f="bearer_token"]').value.trim(),
+                verify_ssl: r.querySelector('[data-f="verify_ssl"]').checked
+            });
+        });
+        document.getElementById('extra_mcp_servers_json').value = JSON.stringify(mcps);
+
+        const rbs = [];
+        runbooksBox.querySelectorAll('.runbook-row').forEach(function (r) {
+            const cmd = r.querySelector('[data-f="command"]').value.trim();
+            const prompt = r.querySelector('[data-f="prompt"]').value.trim();
+            if (!cmd || !prompt) return;
+            rbs.push({
+                command: cmd,
+                label: r.querySelector('[data-f="label"]').value.trim(),
+                prompt: prompt
+            });
+        });
+        document.getElementById('custom_runbooks_json').value = JSON.stringify(rbs);
     });
 })();
 </script>

@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.5.0
+
+- **Clickable LibreNMS Deep Links:** Auto-links `device_id=X` and authorized hostnames inside AI answers straight to `/device/device=X`.
+- **Alert Storm Correlation:** Added 1-click **Correlate** button in Active Alerts header (and `/correlate` runbook) to group active alerts by common upstream root cause.
+- **Native Device `AI` Tab (`AiTab`):** Dedicated **AI** tab on every Device page with 1-click **Full Cross-Plugin Triage**, **Oxidized Security Audit**, **Graylog & Log Errors**, **Ports/Routing/Sensors**, and **Nautobot & Flows** diagnostics.
+- **Slash-Command NOC Runbooks:** Type `/` in `/plugin/ai` or the slide-over drawer for built-in (`/morning`, `/handover`, `/correlate`, `/audit`, `/trace`, `/rule`) and custom admin-defined runbooks.
+- **In-Chat Model Switcher & Multi-Profile LLMs:** Configure additional LLM model profiles in Settings (with encrypted API keys) and switch models directly from the chat bar.
+- **Searchable & Pinnable Chat History:** Search across your private chat titles and messages (`?q=`) and pin important investigations (`POST /plugin/ai/conversations/{id}/pin`).
+- **Additional External MCP Servers:** Register extra Streamable HTTP MCP servers in Settings (with encrypted Bearer tokens) alongside `librenms-mcp` and auto-discovered LibreNMS plugins.
+
 ## 0.4.0
 
 - **Copy Answer & PDF Export on Every Reply:** Added 1-click **Copy Answer** and **PDF** buttons on every AI response in both the slide-over drawer and `/plugin/ai`.
