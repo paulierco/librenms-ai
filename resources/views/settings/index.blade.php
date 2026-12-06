@@ -169,7 +169,7 @@
                         <div class="form-group">
                             <label for="llm_max_tokens">Max Output Tokens</label>
                             <input type="number" class="form-control" id="llm_max_tokens" name="llm_max_tokens"
-                                   min="512" max="16384" value="{{ old('llm_max_tokens', $settings['llm_max_tokens'] ?? 4096) }}">
+                                   min="512" max="32768" value="{{ old('llm_max_tokens', $settings['llm_max_tokens'] ?? 4096) }}">
                         </div>
                     </div>
                     <div class="col-md-3">

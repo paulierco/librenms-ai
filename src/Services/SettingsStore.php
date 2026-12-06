@@ -64,7 +64,7 @@ PROMPT;
             'llm_api_key' => trim((string) self::cfg($cfgKey.'.llm_api_key', '')),
             'llm_model' => trim((string) self::cfg($cfgKey.'.llm_model', 'gpt-4o-mini')),
             'llm_temperature' => self::clampFloat((float) self::cfg($cfgKey.'.llm_temperature', 0.2), 0.0, 1.0),
-            'llm_max_tokens' => self::clampInt((int) self::cfg($cfgKey.'.llm_max_tokens', 4096), 512, 16384),
+            'llm_max_tokens' => self::clampInt((int) self::cfg($cfgKey.'.llm_max_tokens', 8192), 512, 32768),
             'llm_verify_ssl' => (bool) self::cfg($cfgKey.'.llm_verify_ssl', true),
             'llm_timeout' => self::clampInt((int) self::cfg($cfgKey.'.llm_timeout', 90), 10, 300),
             'has_db_llm_key' => false,
@@ -142,7 +142,7 @@ PROMPT;
             $defaults['llm_temperature'] = self::clampFloat((float) $stored['llm_temperature'], 0.0, 1.0);
         }
         if (isset($stored['llm_max_tokens']) && is_numeric($stored['llm_max_tokens'])) {
-            $defaults['llm_max_tokens'] = self::clampInt((int) $stored['llm_max_tokens'], 512, 16384);
+            $defaults['llm_max_tokens'] = self::clampInt((int) $stored['llm_max_tokens'], 512, 32768);
         }
         if (array_key_exists('llm_verify_ssl', $stored)) {
             $defaults['llm_verify_ssl'] = (bool) $stored['llm_verify_ssl'];
@@ -257,7 +257,7 @@ PROMPT;
             $next['llm_base_url'] = rtrim(trim((string) ($input['llm_base_url'] ?? '')), '/');
             $next['llm_model'] = trim((string) ($input['llm_model'] ?? ''));
             $next['llm_temperature'] = self::clampFloat((float) ($input['llm_temperature'] ?? 0.2), 0.0, 1.0);
-            $next['llm_max_tokens'] = self::clampInt((int) ($input['llm_max_tokens'] ?? 4096), 512, 16384);
+            $next['llm_max_tokens'] = self::clampInt((int) ($input['llm_max_tokens'] ?? 8192), 512, 32768);
             $next['llm_verify_ssl'] = ! empty($input['llm_verify_ssl']);
             $next['llm_timeout'] = self::clampInt((int) ($input['llm_timeout'] ?? 90), 10, 300);
 

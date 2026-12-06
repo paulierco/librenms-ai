@@ -230,6 +230,7 @@ final class AiAgentService
         $totalCompletionTokens = 0;
         $steps = 0;
         $finalReply = '';
+        $wasTruncated = false;
 
         for ($step = 1; $step <= $this->maxSteps; $step++) {
             $steps = $step;
@@ -242,6 +243,7 @@ final class AiAgentService
             $toolCalls = $response['tool_calls'];
             if ($toolCalls === []) {
                 $finalReply = trim($response['content']);
+                $wasTruncated = ! empty($response['truncated']);
                 break;
             }
 
@@ -396,8 +398,10 @@ final class AiAgentService
                 $totalPromptTokens += (int) ($summary['usage']['prompt_tokens'] ?? 0);
                 $totalCompletionTokens += (int) ($summary['usage']['completion_tokens'] ?? 0);
                 $finalReply = trim($summary['content']);
+                $wasTruncated = ! empty($summary['truncated']);
             } catch (Throwable) {
                 $finalReply = '';
+                $wasTruncated = false;
             }
         }
 
@@ -411,8 +415,36 @@ final class AiAgentService
                 $totalPromptTokens += (int) ($fallback['usage']['prompt_tokens'] ?? 0);
                 $totalCompletionTokens += (int) ($fallback['usage']['completion_tokens'] ?? 0);
                 $finalReply = trim($fallback['content']);
+                $wasTruncated = ! empty($fallback['truncated']);
             } catch (Throwable) {
                 $finalReply = '';
+                $wasTruncated = false;
+            }
+        }
+
+        // Seamless auto-continuation when the LLM hits max_tokens mid-table or mid-sentence
+        $contAttempts = 0;
+        while ($finalReply !== '' && $wasTruncated && $contAttempts < 2) {
+            $contAttempts++;
+            $emit(['type' => 'status', 'text' => 'Continuing response…']);
+            $contMessages = self::compactMessagesForContext($messages, 55000);
+            $contMessages[] = ['role' => 'assistant', 'content' => $finalReply];
+            $contMessages[] = [
+                'role' => 'user',
+                'content' => 'Your previous message was cut off at the token limit. Continue seamlessly from the exact character where you stopped without repeating anything.',
+            ];
+            try {
+                $cont = $this->llm->chat($system, $contMessages, []);
+                $totalPromptTokens += (int) ($cont['usage']['prompt_tokens'] ?? 0);
+                $totalCompletionTokens += (int) ($cont['usage']['completion_tokens'] ?? 0);
+                $chunk = (string) ($cont['content'] ?? '');
+                if (trim($chunk) === '') {
+                    break;
+                }
+                $finalReply = self::stitchContinuation($finalReply, $chunk);
+                $wasTruncated = ! empty($cont['truncated']);
+            } catch (Throwable) {
+                break;
             }
         }
 
@@ -690,5 +722,25 @@ final class AiAgentService
         }
 
         return implode("\n", $parts);
+    }
+
+    /**
+     * Stitches an auto-continuation chunk onto a truncated reply cleanly
+     * (handles both mid-word breaks like `**Ak` + `vorado**` and line breaks).
+     */
+    public static function stitchContinuation(string $base, string $continuation): string
+    {
+        $cont = ltrim($continuation, "\r\n");
+        if ($cont === '') {
+            return $base;
+        }
+        // If base ends mid-word/mid-token (letter, digit, *, `, |, -), join directly
+        $lastChar = substr($base, -1);
+        $firstChar = $cont[0];
+        if (preg_match('/[A-Za-z0-9*`_-]/', $lastChar) === 1 && preg_match('/[A-Za-z0-9*`_.,;:)\]]/', $firstChar) === 1) {
+            return $base.$cont;
+        }
+
+        return rtrim($base)."\n".$cont;
     }
 }

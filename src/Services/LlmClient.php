@@ -38,7 +38,7 @@ final class LlmClient
             verifySsl: (bool) ($cfg['llm_verify_ssl'] ?? true),
             timeout: max(10, min(300, (int) ($cfg['llm_timeout'] ?? 90))),
             temperature: max(0.0, min(1.0, (float) ($cfg['llm_temperature'] ?? 0.2))),
-            maxTokens: max(512, min(16384, (int) ($cfg['llm_max_tokens'] ?? 4096))),
+            maxTokens: max(512, min(32768, (int) ($cfg['llm_max_tokens'] ?? 8192))),
         );
     }
 
@@ -330,10 +330,12 @@ final class LlmClient
         }
 
         $usage = is_array($data['usage'] ?? null) ? $data['usage'] : [];
+        $finishReason = strtolower((string) ($data['choices'][0]['finish_reason'] ?? ''));
 
         return [
             'content' => (string) ($choice['content'] ?? ''),
             'tool_calls' => $toolCalls,
+            'truncated' => in_array($finishReason, ['length', 'max_tokens'], true),
             'usage' => [
                 'prompt_tokens' => (int) ($usage['prompt_tokens'] ?? 0),
                 'completion_tokens' => (int) ($usage['completion_tokens'] ?? 0),
@@ -440,10 +442,12 @@ final class LlmClient
         }
 
         $usage = is_array($data['usage'] ?? null) ? $data['usage'] : [];
+        $stopReason = strtolower((string) ($data['stop_reason'] ?? ''));
 
         return [
             'content' => implode("\n", $textParts),
             'tool_calls' => $toolCalls,
+            'truncated' => $stopReason === 'max_tokens',
             'usage' => [
                 'prompt_tokens' => (int) ($usage['input_tokens'] ?? 0),
                 'completion_tokens' => (int) ($usage['output_tokens'] ?? 0),
@@ -548,10 +552,12 @@ final class LlmClient
         }
 
         $usage = is_array($data['usageMetadata'] ?? null) ? $data['usageMetadata'] : [];
+        $finishReason = strtoupper((string) ($data['candidates'][0]['finishReason'] ?? ''));
 
         return [
             'content' => implode("\n", $textParts),
             'tool_calls' => $toolCalls,
+            'truncated' => $finishReason === 'MAX_TOKENS',
             'usage' => [
                 'prompt_tokens' => (int) ($usage['promptTokenCount'] ?? 0),
                 'completion_tokens' => (int) ($usage['candidatesTokenCount'] ?? 0),

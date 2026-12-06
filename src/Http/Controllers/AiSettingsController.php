@@ -191,7 +191,7 @@ final class AiSettingsController extends Controller
             'clear_llm_key' => ['nullable', 'boolean'],
             'llm_model' => ['required', 'string', 'max:200'],
             'llm_temperature' => ['nullable', 'numeric', 'min:0', 'max:1'],
-            'llm_max_tokens' => ['nullable', 'integer', 'min:512', 'max:16384'],
+            'llm_max_tokens' => ['nullable', 'integer', 'min:512', 'max:32768'],
             'llm_verify_ssl' => ['nullable', 'boolean'],
             'llm_timeout' => ['nullable', 'integer', 'min:10', 'max:300'],
 

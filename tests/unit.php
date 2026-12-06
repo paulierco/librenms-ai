@@ -338,6 +338,8 @@ $compacted = AiAgentService::compactMessagesForContext($hugeMsgs, 4000);
 assert(strlen($compacted[1]['content']) < 2000 && str_contains($compacted[1]['content'], 'compacted for context budget'));
 $digest = AiAgentService::buildCompactToolDigest('Diagnose switch0-7', [['name' => 'device_ports'], ['name' => 'sensors_list']], $hugeMsgs, 5000);
 assert(str_contains($digest, 'Diagnose switch0-7') && str_contains($digest, '[1] device_ports') && strlen($digest) <= 5500);
-echo "PASS AiAgentService context compaction & compact digest fallback\n";
+assert(AiAgentService::stitchContinuation('| **Ak', 'vorado** | OK |') === '| **Akvorado** | OK |');
+assert(AiAgentService::stitchContinuation("Line 1.", "Line 2.") === "Line 1.\nLine 2.");
+echo "PASS AiAgentService context compaction, digest fallback & continuation stitching\n";
 
 echo "All unit tests passed.\n";
