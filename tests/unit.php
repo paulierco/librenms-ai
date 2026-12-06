@@ -596,4 +596,16 @@ assert($pStore->restoreDefaults() === 1 && count($pStore->listAll()) === 4);
 @unlink($pFile);
 echo "PASS PersonaStore (editable/deletable starter personas + restore)\n";
 
+// 29. Regression test: port_graph/device_graph/sensor_graph must never be evicted by plugin_*/self_* tools
+$manyTools = [];
+for ($i = 1; $i <= 30; $i++) {
+    $manyTools[] = ['name' => 'plugin_dummy_tool_'.$i];
+}
+foreach (['device_get', 'port_get', 'port_graph', 'device_graph', 'sensor_graph', 'memory_save', 'skills_list'] as $tn) {
+    $manyTools[] = ['name' => $tn];
+}
+$picked = array_column(AiAgentService::selectToolsForQuery($manyTools, 'Render the 24h port_bits and port_errors RRD graphs for port_id=36551', ['port_id' => 36551], 20), 'name');
+assert(in_array('port_graph', $picked, true) && in_array('device_graph', $picked, true) && in_array('sensor_graph', $picked, true));
+echo "PASS Smart tool selection prioritizes graph & keyword-matched tools over unmentioned plugin tools\n";
+
 echo "All unit tests passed.\n";

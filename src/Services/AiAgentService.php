@@ -36,6 +36,9 @@ final class AiAgentService
         'sensors_list',
         'bgp_list',
         'ospf_list',
+        'device_graph',
+        'port_graph',
+        'sensor_graph',
     ];
 
     /** Keyword -> tool prefix/substring boosts for smart tool selection. */
@@ -764,7 +767,7 @@ final class AiAgentService
      * @param array<string, mixed> $pageContext
      * @return array<int, array<string, mixed>>
      */
-    public static function selectToolsForQuery(array $allTools, string $question, array $pageContext = [], int $limit = 36): array
+    public static function selectToolsForQuery(array $allTools, string $question, array $pageContext = [], int $limit = 48): array
     {
         if (count($allTools) <= $limit) {
             return $allTools;
@@ -786,19 +789,19 @@ final class AiAgentService
             $name = strtolower((string) ($tool['name'] ?? ''));
             $score = 0;
             if (
-                str_starts_with($name, 'plugin_')
-                || str_starts_with($name, 'self_')
-                || str_starts_with($name, 'knowledge_')
+                str_starts_with($name, 'knowledge_')
                 || in_array($name, ['web_search', 'device_ssh_show', 'memory_save', 'memory_list', 'skills_list', 'skill_get'], true)
             ) {
-                $score += 120;
+                $score += 110;
+            } elseif (str_starts_with($name, 'plugin_') || str_starts_with($name, 'self_')) {
+                $score += 40;
             }
             if (in_array($name, self::CORE_TOOLS, true)) {
                 $score += 100;
             }
             foreach (array_keys($boostTokens) as $tok) {
                 if (str_contains($name, $tok)) {
-                    $score += 50;
+                    $score += 150;
                 }
             }
             $scored[] = ['score' => $score, 'idx' => $idx, 'tool' => $tool];
