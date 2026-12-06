@@ -43,7 +43,7 @@ final class AiSettingsController extends Controller
             'indexedManuals' => (new ManualLibraryStore())->listManuals(),
             'skills' => (new SkillLibraryStore())->listAll(),
             'personas' => (new PersonaStore())->listAll(),
-            'modelChoices' => SettingsStore::modelChoices(),
+            'modelChoices' => SettingsStore::availableModelChoices(),
             'feedbackStats' => (new FeedbackStore())->summary(),
             'sharedSnapshots' => (new SharedInvestigationStore())->listRecent(15),
         ]);

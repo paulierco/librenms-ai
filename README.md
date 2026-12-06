@@ -84,7 +84,7 @@ Run as the `librenms` user from `/opt/librenms`:
 
 ```bash
 composer config --global repositories.librenms-ai '{"type":"vcs","url":"https://github.com/paulierco/librenms-ai.git","no-api":true}'
-./lnms plugin:add community/librenms-ai 2.3.4
+./lnms plugin:add community/librenms-ai 2.3.5
 php artisan config:clear && php artisan view:clear && php artisan route:clear
 ```
 
