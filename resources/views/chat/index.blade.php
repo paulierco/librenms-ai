@@ -675,12 +675,21 @@
         if (images && images.length) {
             const imgWrap = document.createElement('div');
             imgWrap.className = 'ai-msg-images';
-            imgWrap.style.cssText = 'display:flex;flex-direction:column;gap:8px;margin-bottom:10px;';
+            imgWrap.style.cssText = 'display:flex;flex-wrap:wrap;gap:8px;margin-bottom:10px;align-items:flex-start;';
             images.forEach(function (img) {
                 const im = document.createElement('img');
                 im.src = img.data ? ('data:' + (img.mimeType || 'image/png') + ';base64,' + img.data) : (img.url || '');
                 im.alt = img.tool || 'LibreNMS Graph';
-                im.style.cssText = 'max-width:100%;height:auto;border-radius:6px;border:1px solid rgba(128,128,128,0.25);background:#fff;display:block;';
+                im.title = 'Click to toggle full size';
+                im.style.cssText = 'max-width:min(100%, 460px);max-height:220px;width:auto;height:auto;border-radius:6px;border:1px solid rgba(128,128,128,0.25);background:#fff;display:block;cursor:zoom-in;';
+                im.addEventListener('click', function (e) {
+                    e.stopPropagation();
+                    const expanded = im.dataset.expanded === '1';
+                    im.dataset.expanded = expanded ? '0' : '1';
+                    im.style.maxWidth = expanded ? 'min(100%, 460px)' : '100%';
+                    im.style.maxHeight = expanded ? '220px' : 'none';
+                    im.style.cursor = expanded ? 'zoom-in' : 'zoom-out';
+                });
                 imgWrap.appendChild(im);
             });
             card.appendChild(imgWrap);

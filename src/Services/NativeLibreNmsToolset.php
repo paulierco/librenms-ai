@@ -1324,8 +1324,8 @@ final class NativeLibreNmsToolset
             'device' => $deviceId,
             'from' => self::parseRelativeTime($args['from'] ?? '-24h'),
             'to' => time(),
-            'width' => max(320, min(1200, (int) ($args['width'] ?? 720))),
-            'height' => max(140, min(600, (int) ($args['height'] ?? 260))),
+            'width' => max(280, min(1200, (int) ($args['width'] ?? 520))),
+            'height' => max(120, min(600, (int) ($args['height'] ?? 170))),
             'graph_type' => 'png',
         ], "Device #{$deviceId} ({$type})");
     }
@@ -1378,8 +1378,8 @@ final class NativeLibreNmsToolset
             'device' => (int) $row->device_id,
             'from' => self::parseRelativeTime($args['from'] ?? '-24h'),
             'to' => time(),
-            'width' => max(320, min(1200, (int) ($args['width'] ?? 720))),
-            'height' => max(140, min(600, (int) ($args['height'] ?? 260))),
+            'width' => max(280, min(1200, (int) ($args['width'] ?? 520))),
+            'height' => max(120, min(600, (int) ($args['height'] ?? 170))),
             'graph_type' => 'png',
         ], "Port {$label} (#{$portId}, {$type})");
     }
@@ -1410,8 +1410,8 @@ final class NativeLibreNmsToolset
             'device' => (int) $row->device_id,
             'from' => self::parseRelativeTime($args['from'] ?? '-24h'),
             'to' => time(),
-            'width' => max(320, min(1200, (int) ($args['width'] ?? 720))),
-            'height' => max(140, min(600, (int) ($args['height'] ?? 260))),
+            'width' => max(280, min(1200, (int) ($args['width'] ?? 520))),
+            'height' => max(120, min(600, (int) ($args['height'] ?? 170))),
             'graph_type' => 'png',
         ], "Sensor {$descr} (#{$sensorId}, {$type})");
     }
