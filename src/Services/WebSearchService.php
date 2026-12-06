@@ -183,28 +183,88 @@ final class WebSearchService
         if ($this->searxngUrl === '') {
             throw new RuntimeException('SearXNG URL is not configured in AI Settings.');
         }
-        $url = $this->searxngUrl.'/search?q='.rawurlencode($query).'&format=json';
-        $raw = $this->httpRequest('GET', $url, ['Accept: application/json']);
-        $data = json_decode($raw, true);
-        if (! is_array($data)) {
-            throw new RuntimeException('SearXNG did not return valid JSON.');
-        }
-        $out = [];
-        foreach ((array) ($data['results'] ?? []) as $r) {
-            if (! is_array($r)) {
-                continue;
+
+        // 1. Prefer SearXNG JSON API when enabled in settings.yml (search.formats: [html, json])
+        $jsonUrl = $this->searxngUrl.'/search?q='.rawurlencode($query).'&format=json';
+        try {
+            $raw = $this->httpRequest('GET', $jsonUrl, [
+                'Accept: application/json',
+                'User-Agent: Mozilla/5.0 (X11; Linux x86_64) LibreNMS-AI/1.6',
+            ]);
+            $data = json_decode($raw, true);
+            if (is_array($data) && isset($data['results']) && is_array($data['results'])) {
+                $out = [];
+                foreach ($data['results'] as $r) {
+                    if (! is_array($r)) {
+                        continue;
+                    }
+                    $out[] = [
+                        'title' => (string) ($r['title'] ?? ''),
+                        'url' => (string) ($r['url'] ?? ''),
+                        'snippet' => (string) ($r['content'] ?? ''),
+                    ];
+                    if (count($out) >= $limit) {
+                        break;
+                    }
+                }
+
+                return $out;
             }
-            $out[] = [
-                'title' => (string) ($r['title'] ?? ''),
-                'url' => (string) ($r['url'] ?? ''),
-                'snippet' => (string) ($r['content'] ?? ''),
-            ];
-            if (count($out) >= $limit) {
-                break;
+        } catch (RuntimeException $e) {
+            // SearXNG disables format=json by default (returns HTTP 403) — fall back to HTML search
+            if (! str_contains($e->getMessage(), 'HTTP 403')) {
+                throw $e;
             }
         }
 
-        return $out;
+        // 2. Automatic fallback to standard SearXNG HTML search (works with default SearXNG config)
+        $htmlUrl = $this->searxngUrl.'/search?q='.rawurlencode($query);
+        $html = $this->httpRequest('GET', $htmlUrl, [
+            'Accept: text/html',
+            'User-Agent: Mozilla/5.0 (X11; Linux x86_64) LibreNMS-AI/1.6',
+        ]);
+
+        return self::parseSearxngHtml($html, $limit);
+    }
+
+    /**
+     * Parses standard SearXNG HTML search results (<article class="result">).
+     *
+     * @return array<int, array{title: string, url: string, snippet: string}>
+     */
+    public static function parseSearxngHtml(string $html, int $limit = 5): array
+    {
+        $results = [];
+        if (preg_match_all('/<article[^>]*class="[^"]*result[^"]*"[^>]*>([\s\S]*?)<\/article>/i', $html, $articles)) {
+            foreach ($articles[1] as $block) {
+                $href = '';
+                $title = '';
+                if (preg_match('/<h[34][^>]*>[\s\S]*?<a[^>]+href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/i', $block, $hm) === 1) {
+                    $href = html_entity_decode($hm[1], ENT_QUOTES | ENT_HTML5, 'UTF-8');
+                    $title = trim(preg_replace('/\s+/', ' ', html_entity_decode(strip_tags($hm[2]), ENT_QUOTES | ENT_HTML5, 'UTF-8')) ?: '');
+                } elseif (preg_match('/<a[^>]+href="(https?:\/\/[^"]+)"[^>]*>([\s\S]*?)<\/a>/i', $block, $am) === 1) {
+                    $href = html_entity_decode($am[1], ENT_QUOTES | ENT_HTML5, 'UTF-8');
+                    $title = trim(preg_replace('/\s+/', ' ', html_entity_decode(strip_tags($am[2]), ENT_QUOTES | ENT_HTML5, 'UTF-8')) ?: '');
+                }
+                if ($href === '' || $title === '') {
+                    continue;
+                }
+                $snippet = '';
+                if (preg_match('/<p[^>]*class="[^"]*content[^"]*"[^>]*>([\s\S]*?)<\/p>/i', $block, $sm) === 1) {
+                    $snippet = trim(preg_replace('/\s+/', ' ', html_entity_decode(strip_tags($sm[1]), ENT_QUOTES | ENT_HTML5, 'UTF-8')) ?: '');
+                }
+                $results[] = [
+                    'title' => $title,
+                    'url' => $href,
+                    'snippet' => $snippet,
+                ];
+                if (count($results) >= $limit) {
+                    break;
+                }
+            }
+        }
+
+        return $results;
     }
 
     /**

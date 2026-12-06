@@ -380,7 +380,10 @@ assert(WebSearchService::normalizeProvider('unknown') === WebSearchService::PROV
 $ddgSample = '<a class="result__a" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fexample.com%2Fcve">CVE-2026-0001 Advisory</a><a class="result__snippet">Affects OmniSwitch AOS8</a>';
 $ddgParsed = WebSearchService::parseDuckDuckGoHtml($ddgSample, 5);
 assert(count($ddgParsed) === 1 && $ddgParsed[0]['url'] === 'https://example.com/cve' && str_contains($ddgParsed[0]['snippet'], 'OmniSwitch'));
-echo "PASS WebSearchService provider normalization & DuckDuckGo parser\n";
+$sxSample = '<article class="result result-default"><h3><a href="https://docs.librenms.org/">LibreNMS Docs</a></h3><p class="content">Official LibreNMS documentation</p></article>';
+$sxParsed = WebSearchService::parseSearxngHtml($sxSample, 5);
+assert(count($sxParsed) === 1 && $sxParsed[0]['url'] === 'https://docs.librenms.org/' && $sxParsed[0]['title'] === 'LibreNMS Docs');
+echo "PASS WebSearchService provider normalization, DuckDuckGo & SearXNG HTML parsers\n";
 
 // 21. DeviceSshService strict read-only command allowlist & guardrails
 assert(DeviceSshService::validateReadOnlyCommand('show unp user details')['ok'] === true);
