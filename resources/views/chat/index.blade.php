@@ -671,7 +671,10 @@
             card.className = 'well well-sm';
             card.style.cssText = 'margin:0;padding:12px 14px;border-radius:12px 12px 12px 2px;max-width:94%;width:auto;word-break:break-word;';
         }
-        card.innerHTML = html;
+        const bodyEl = document.createElement('div');
+        bodyEl.className = 'ai-msg-body';
+        bodyEl.innerHTML = html;
+        card.appendChild(bodyEl);
         wireCopyButtons(card);
 
         if (tools && tools.length && (USER_PREFS.tools_display || 'collapsed') !== 'hidden') {
@@ -809,7 +812,65 @@
         wrap.appendChild(card);
         msgsEl.appendChild(wrap);
         renderMermaidIn(card);
-        msgsEl.scrollTop = msgsEl.scrollHeight;
+        if (role === 'user') {
+            msgsEl.scrollTop = msgsEl.scrollHeight;
+        }
+        return wrap;
+    }
+
+    function streamBubble(rawMd, tools, images, metaText) {
+        const wrap = appendBubble('assistant', '', tools, images, metaText, rawMd);
+        const card = wrap.firstElementChild;
+        const bodyDiv = card ? card.firstElementChild : null;
+        if (!card || !bodyDiv) return wrap;
+
+        // Hide footer elements (tools/meta/action bar) until reveal completes
+        const extras = Array.from(card.children).slice(1);
+        extras.forEach(function (el) { el.style.display = 'none'; });
+
+        // Anchor viewport to the TOP of the new answer so you read from the Verdict down
+        msgsEl.scrollTo({ top: Math.max(0, wrap.offsetTop - 12), behavior: 'smooth' });
+
+        const text = String(rawMd || '');
+        const total = text.length;
+        if (total === 0) {
+            extras.forEach(function (el) { el.style.display = ''; });
+            return wrap;
+        }
+
+        const step = Math.max(18, Math.min(75, Math.ceil(total / 85)));
+        let pos = 0;
+        let done = false;
+
+        function finish() {
+            if (done) return;
+            done = true;
+            bodyDiv.innerHTML = renderMd(text);
+            wireCopyButtons(card);
+            renderMermaidIn(card);
+            extras.forEach(function (el) { el.style.display = ''; });
+        }
+
+        card.addEventListener('click', function onSkip() {
+            if (!done) { finish(); }
+        }, { once: true });
+
+        function tick() {
+            if (done) return;
+            pos = Math.min(total, pos + step);
+            // Snap to next whitespace so words don't flicker mid-letter
+            if (pos < total) {
+                const nextSp = text.indexOf(' ', pos);
+                if (nextSp !== -1 && nextSp - pos < 16) pos = nextSp + 1;
+            }
+            if (pos >= total) {
+                finish();
+                return;
+            }
+            bodyDiv.innerHTML = renderMd(text.slice(0, pos) + ' ▍');
+            requestAnimationFrame(tick);
+        }
+        requestAnimationFrame(tick);
         return wrap;
     }
 
@@ -1039,7 +1100,7 @@
                     ? ((data.usage.prompt_tokens || 0) + (data.usage.completion_tokens || 0)) + ' tokens'
                     : '';
                 currentMessages.push({ role: 'assistant', content: data.reply, tools: data.tools_used || [], images: data.images || [], meta: tokens });
-                const ansWrap = appendBubble('assistant', renderMd(data.reply), data.tools_used || [], data.images || [], tokens, data.reply);
+                const ansWrap = streamBubble(data.reply, data.tools_used || [], data.images || [], tokens);
                 if (data.pending_actions && data.pending_actions.length) {
                     data.pending_actions.forEach(function (act) {
                         const card = document.createElement('div');

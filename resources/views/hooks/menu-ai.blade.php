@@ -342,7 +342,10 @@
             box.style.cssText = (role === 'user'
                 ? 'flex-shrink:0;align-self:flex-end;background:#4f46e5;color:#fff;padding:8px 11px;border-radius:10px 10px 2px 10px;max-width:88%;word-break:break-word;'
                 : 'flex-shrink:0;align-self:flex-start;background:' + (isDark ? '#272f3e' : '#f1f5f9') + ';padding:9px 11px;border-radius:10px 10px 10px 2px;max-width:96%;word-break:break-word;');
-            box.innerHTML = html;
+            const bodyEl = document.createElement('div');
+            bodyEl.className = 'ai-msg-body';
+            bodyEl.innerHTML = html;
+            box.appendChild(bodyEl);
 
             box.querySelectorAll('[data-drawer-copy]').forEach(function (btn) {
                 btn.addEventListener('click', function () {
@@ -399,7 +402,53 @@
             }
             msgsEl.appendChild(box);
             renderDrawerMermaid(box);
-            msgsEl.scrollTop = msgsEl.scrollHeight;
+            if (role === 'user') {
+                msgsEl.scrollTop = msgsEl.scrollHeight;
+            }
+            return box;
+        }
+
+        function streamDrawerMsg(rawMd, tools, images) {
+            const box = appendMsg('assistant', '', tools, images, rawMd);
+            const bodyDiv = box.firstElementChild;
+            if (!bodyDiv) return box;
+            const extras = Array.from(box.children).slice(1);
+            extras.forEach(function (el) { el.style.display = 'none'; });
+
+            msgsEl.scrollTo({ top: Math.max(0, box.offsetTop - 10), behavior: 'smooth' });
+
+            const text = String(rawMd || '');
+            const total = text.length;
+            if (total === 0) {
+                extras.forEach(function (el) { el.style.display = ''; });
+                return box;
+            }
+            const step = Math.max(18, Math.min(75, Math.ceil(total / 85)));
+            let pos = 0;
+            let done = false;
+
+            function finish() {
+                if (done) return;
+                done = true;
+                bodyDiv.innerHTML = renderMarkdown(text);
+                renderDrawerMermaid(box);
+                extras.forEach(function (el) { el.style.display = ''; });
+            }
+
+            box.addEventListener('click', function () { if (!done) finish(); }, { once: true });
+
+            function tick() {
+                if (done) return;
+                pos = Math.min(total, pos + step);
+                if (pos < total) {
+                    const nextSp = text.indexOf(' ', pos);
+                    if (nextSp !== -1 && nextSp - pos < 16) pos = nextSp + 1;
+                }
+                if (pos >= total) { finish(); return; }
+                bodyDiv.innerHTML = renderMarkdown(text.slice(0, pos) + ' ▍');
+                requestAnimationFrame(tick);
+            }
+            requestAnimationFrame(tick);
             return box;
         }
 
@@ -641,7 +690,7 @@
                         activeConvId = data.conversation_id;
                         setActiveConvId(activeConvId);
                     }
-                    appendMsg('assistant', renderMarkdown(data.reply), data.tools_used || [], data.images || [], data.reply);
+                    streamDrawerMsg(data.reply, data.tools_used || [], data.images || []);
                     if (data.pending_actions && data.pending_actions.length) {
                         data.pending_actions.forEach(function (act) {
                             const card = document.createElement('div');

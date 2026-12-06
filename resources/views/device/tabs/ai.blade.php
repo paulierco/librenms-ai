@@ -179,7 +179,9 @@
         c.style.cssText = role === 'user'
             ? 'background:#4f46e5;color:#fff;padding:8px 12px;border-radius:10px 10px 2px 10px;max-width:82%;word-break:break-word;'
             : 'background:rgba(128,128,128,0.08);padding:10px 12px;border-radius:10px 10px 10px 2px;max-width:96%;word-break:break-word;';
-        c.innerHTML = html;
+        const body = document.createElement('div');
+        body.innerHTML = html;
+        c.appendChild(body);
         if (tools && tools.length) {
             const d = document.createElement('details');
             d.style.cssText = 'margin-top:8px;font-size:11px;opacity:0.85;';
@@ -204,7 +206,56 @@
         w.appendChild(c);
         msgsEl.appendChild(w);
         renderMermaidIn(c);
-        msgsEl.scrollTop = msgsEl.scrollHeight;
+        if (role === 'user') {
+            msgsEl.scrollTop = msgsEl.scrollHeight;
+        }
+        return w;
+    }
+
+    function streamDeviceBubble(rawMd, tools) {
+        const w = addBubble('assistant', '', tools, rawMd);
+        const c = w.firstElementChild;
+        const body = c ? c.firstElementChild : null;
+        if (!c || !body) return w;
+
+        const extras = Array.from(c.children).slice(1);
+        extras.forEach(function (el) { el.style.display = 'none'; });
+
+        // Anchor to TOP of the new answer so you immediately see the Verdict
+        msgsEl.scrollTo({ top: Math.max(0, w.offsetTop - 10), behavior: 'smooth' });
+
+        const text = String(rawMd || '');
+        const total = text.length;
+        if (total === 0) {
+            extras.forEach(function (el) { el.style.display = ''; });
+            return w;
+        }
+        const step = Math.max(18, Math.min(75, Math.ceil(total / 85)));
+        let pos = 0;
+        let done = false;
+
+        function finish() {
+            if (done) return;
+            done = true;
+            body.innerHTML = renderMd(text);
+            renderMermaidIn(c);
+            extras.forEach(function (el) { el.style.display = ''; });
+        }
+
+        c.addEventListener('click', function () { if (!done) finish(); }, { once: true });
+
+        function tick() {
+            if (done) return;
+            pos = Math.min(total, pos + step);
+            if (pos < total) {
+                const nextSp = text.indexOf(' ', pos);
+                if (nextSp !== -1 && nextSp - pos < 16) pos = nextSp + 1;
+            }
+            if (pos >= total) { finish(); return; }
+            body.innerHTML = renderMd(text.slice(0, pos) + ' ▍');
+            requestAnimationFrame(tick);
+        }
+        requestAnimationFrame(tick);
         return w;
     }
 
@@ -295,7 +346,7 @@
                 addBubble('assistant', '<span class="text-danger">Error: ' + esc((finalData && finalData.error) || 'Failed') + '</span>');
             } else {
                 if (finalData.conversation_id) convId = finalData.conversation_id;
-                addBubble('assistant', renderMd(finalData.reply), finalData.tools_used || [], finalData.reply);
+                streamDeviceBubble(finalData.reply, finalData.tools_used || []);
             }
         } catch (err) {
             loading.remove();
