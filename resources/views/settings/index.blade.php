@@ -31,9 +31,27 @@
         </div>
     @endif
 
+    <ul class="nav nav-tabs" id="ai-settings-tabs" style="margin-bottom: 16px;">
+        <li class="active"><a href="#connections" data-ai-tab="connections"><i class="fa fa-plug"></i> Connections &amp; LLM</a></li>
+        <li><a href="#behavior" data-ai-tab="behavior"><i class="fa fa-sliders"></i> Agent &amp; Security</a></li>
+        <li><a href="#models" data-ai-tab="models"><i class="fa fa-cubes"></i> Models &amp; Runbooks</a></li>
+        <li><a href="#digest" data-ai-tab="digest"><i class="fa fa-bell-o"></i> Proactive Digest</a></li>
+        <li><a href="#usage" data-ai-tab="usage"><i class="fa fa-bar-chart"></i> Usage &amp; Knowledge
+            @if(count($globalLearnedRules ?? []) > 0)
+                <span class="badge">{{ count($globalLearnedRules) }}</span>
+            @endif
+        </a></li>
+        <li><a href="#manuals" data-ai-tab="manuals"><i class="fa fa-book"></i> Vendor Manuals
+            @if(count($indexedManuals ?? []) > 0)
+                <span class="badge">{{ count($indexedManuals) }}</span>
+            @endif
+        </a></li>
+    </ul>
+
     <form method="POST" action="{{ route('ai_plugin.settings.save') }}" id="ai-settings-form">
         @csrf
 
+        <div class="ai-tab-pane" data-tab="connections">
         {{-- 1. MCP Server Settings --}}
         <div class="panel panel-default">
             <div class="panel-heading">
@@ -196,7 +214,9 @@
                 </div>
             </div>
         </div>
+        </div>
 
+        <div class="ai-tab-pane" data-tab="behavior" style="display:none;">
         {{-- 3. Agent & UI Behavior --}}
         <div class="panel panel-default">
             <div class="panel-heading">
@@ -373,7 +393,9 @@
                 </div>
             </div>
         </div>
+        </div>
 
+        <div class="ai-tab-pane" data-tab="models" style="display:none;">
         {{-- 4. Additional Model Profiles (In-Chat Model Switcher) --}}
         <div class="panel panel-default">
             <div class="panel-heading" style="display:flex;justify-content:space-between;align-items:center;">
@@ -407,14 +429,16 @@
                 <button type="button" id="btn-add-runbook" class="btn btn-default btn-xs"><i class="fa fa-plus"></i> Add Runbook</button>
             </div>
             <div class="panel-body">
-                <p class="help-block" style="margin-top:0;">Built-in commands: <code>/morning</code>, <code>/handover</code>, <code>/correlate</code>, <code>/audit</code>, <code>/trace</code>, <code>/rule</code>. Add your own custom <code>/commands</code> below.</p>
+                <p class="help-block" style="margin-top:0;">Built-in commands: <code>/health</code>, <code>/morning</code>, <code>/handover</code>, <code>/correlate</code>, <code>/audit</code>, <code>/trace</code>, <code>/upgrade-check</code>, <code>/migrate</code>, <code>/topology</code>, <code>/rule</code>. Add your own custom <code>/commands</code> below.</p>
                 <div id="runbooks-container" style="display:flex;flex-direction:column;gap:8px;"></div>
                 <input type="hidden" name="custom_runbooks_json" id="custom_runbooks_json" value="[]">
             </div>
         </div>
+        </div>
 
+        <div class="ai-tab-pane" data-tab="digest" style="display:none;">
         {{-- Proactive NOC Digest & Alert Auto-Triage Webhook --}}
-        <div class="panel panel-default" style="margin-top: 16px;">
+        <div class="panel panel-default">
             <div class="panel-heading">
                 <strong><i class="fa fa-bell-o"></i> Proactive NOC Digest &amp; Alert Auto-Triage Webhook</strong>
             </div>
@@ -465,12 +489,16 @@
                 </p>
             </div>
         </div>
+        </div>
 
-        <button type="submit" class="btn btn-primary">
-            <i class="fa fa-save"></i> Save Settings
-        </button>
+        <div id="ai-save-bar" style="margin-top: 12px;">
+            <button type="submit" class="btn btn-primary">
+                <i class="fa fa-save"></i> Save Settings
+            </button>
+        </div>
     </form>
 
+    <div class="ai-tab-pane" data-tab="usage" style="display:none;">
     {{-- 7. Token Usage Statistics (Global & Per-User) --}}
     @php
         $uTotals = $usageStats['totals'] ?? [];
@@ -627,9 +655,11 @@
             @endif
         </div>
     </div>
+    </div>
 
+    <div class="ai-tab-pane" data-tab="manuals" style="display:none;">
     {{-- 9. Global Vendor Manual & Release Notes Library (SQLite FTS5) --}}
-    <div class="panel panel-default" style="margin-top: 20px;">
+    <div class="panel panel-default">
         <div class="panel-heading">
             <strong><i class="fa fa-book"></i> Global Vendor Manual &amp; Release Notes Library (SQLite FTS5)</strong>
         </div>
@@ -716,11 +746,53 @@
             @endif
         </div>
     </div>
+    </div>
 </div>
 
 <script>
 (function () {
     const CSRF = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || @json(csrf_token());
+
+    // Tab navigation with hash & localStorage persistence
+    const FORM_TABS = { connections: true, behavior: true, models: true, digest: true };
+    const saveBar = document.getElementById('ai-save-bar');
+    function activateSettingsTab(tabId) {
+        const panes = document.querySelectorAll('.ai-tab-pane');
+        let matched = false;
+        panes.forEach(function (p) {
+            const show = p.getAttribute('data-tab') === tabId;
+            p.style.display = show ? 'block' : 'none';
+            if (show) matched = true;
+        });
+        if (!matched) {
+            tabId = 'connections';
+            panes.forEach(function (p) {
+                p.style.display = p.getAttribute('data-tab') === tabId ? 'block' : 'none';
+            });
+        }
+        document.querySelectorAll('#ai-settings-tabs li').forEach(function (li) {
+            const a = li.querySelector('a[data-ai-tab]');
+            li.classList.toggle('active', Boolean(a && a.getAttribute('data-ai-tab') === tabId));
+        });
+        if (saveBar) saveBar.style.display = FORM_TABS[tabId] ? 'block' : 'none';
+        try { localStorage.setItem('lnms_ai_settings_tab', tabId); } catch (e) {}
+    }
+
+    document.querySelectorAll('#ai-settings-tabs a[data-ai-tab]').forEach(function (a) {
+        a.addEventListener('click', function (e) {
+            e.preventDefault();
+            const t = a.getAttribute('data-ai-tab');
+            if (t) {
+                activateSettingsTab(t);
+                try { history.replaceState(null, '', '#' + t); } catch (err) {}
+            }
+        });
+    });
+
+    const hashTab = (window.location.hash || '').replace(/^#/, '');
+    let savedTab = '';
+    try { savedTab = localStorage.getItem('lnms_ai_settings_tab') || ''; } catch (e) {}
+    activateSettingsTab(hashTab || savedTab || 'connections');
 
     document.querySelectorAll('.llm-preset').forEach(function (btn) {
         btn.addEventListener('click', function () {
