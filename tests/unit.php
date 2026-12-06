@@ -283,4 +283,23 @@ assert(count($manStore->listManuals()) === 1);
 @unlink($manDb.'-shm');
 echo "PASS ManualLibraryStore SQLite FTS5 indexing, vendor auto-detect, and BM25 search\n";
 
+// 15. ManualLibraryStore pure-PHP JSON fallback (when php-sqlite3 is not installed)
+$fbBase = sys_get_temp_dir().'/lnms-ai-fb-'.bin2hex(random_bytes(4));
+mkdir($fbBase, 0750, true);
+$fbStore = new ManualLibraryStore($fbBase.'/manuals.sqlite', false);
+assert($fbStore->backendName() === 'json_fallback');
+$fbFile = tempnam(sys_get_temp_dir(), 'aos811-');
+file_put_contents($fbFile, "OmniSwitch AOS Release 8.11R01 CLI Reference\nUse show interfaces ddm to inspect transceiver temperature and optical Rx power.\n");
+$fbMeta = $fbStore->indexFile($fbFile, 'Omniswitch AOS Release 8.11R01 CLI Reference User Guide.txt');
+@unlink($fbFile);
+assert($fbMeta['vendor'] === 'aos8');
+$fbHits = $fbStore->search('transceiver optical Rx', 'aos8', 5);
+assert(count($fbHits) === 1 && str_contains($fbHits[0]['excerpt'], 'show interfaces ddm'));
+assert($fbStore->deleteManual($fbMeta['id']) === true);
+assert($fbStore->listManuals() === []);
+@array_map('unlink', glob($fbBase.'/manuals_json/*') ?: []);
+@rmdir($fbBase.'/manuals_json');
+@rmdir($fbBase);
+echo "PASS ManualLibraryStore pure-PHP JSON fallback\n";
+
 echo "All unit tests passed.\n";

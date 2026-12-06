@@ -17,17 +17,34 @@ use Throwable;
 final class ManualLibraryStore
 {
     private readonly string $dbPath;
+    private readonly string $jsonDir;
+    private readonly bool $useSqlite;
     private ?PDO $pdo = null;
 
-    public function __construct(?string $dbPath = null)
+    public function __construct(?string $dbPath = null, ?bool $forceSqlite = null)
     {
         if ($dbPath !== null && $dbPath !== '') {
             $this->dbPath = $dbPath;
+            $this->jsonDir = dirname($dbPath).'/manuals_json';
         } elseif (function_exists('storage_path')) {
             $this->dbPath = storage_path('app/librenms-ai/manuals.sqlite');
+            $this->jsonDir = storage_path('app/librenms-ai/manuals_json');
         } else {
             $this->dbPath = rtrim(sys_get_temp_dir(), '/').'/librenms-ai-manuals.sqlite';
+            $this->jsonDir = rtrim(sys_get_temp_dir(), '/').'/librenms-ai-manuals-json';
         }
+
+        if ($forceSqlite !== null) {
+            $this->useSqlite = $forceSqlite;
+        } else {
+            $drivers = class_exists(PDO::class) ? PDO::getAvailableDrivers() : [];
+            $this->useSqlite = in_array('sqlite', $drivers, true);
+        }
+    }
+
+    public function backendName(): string
+    {
+        return $this->useSqlite ? 'sqlite_fts5' : 'json_fallback';
     }
 
     /**
@@ -37,6 +54,9 @@ final class ManualLibraryStore
      */
     public function listManuals(): array
     {
+        if (! $this->useSqlite) {
+            return $this->readJsonIndex();
+        }
         try {
             $pdo = $this->pdo();
             $rows = $pdo->query('SELECT id, filename, title, vendor, doc_type, file_size, page_count, chunk_count, indexed_at FROM manuals ORDER BY vendor ASC, filename ASC')->fetchAll(PDO::FETCH_ASSOC);
@@ -54,6 +74,21 @@ final class ManualLibraryStore
      */
     public function vendorSummary(): array
     {
+        if (! $this->useSqlite) {
+            $byVendor = [];
+            foreach ($this->readJsonIndex() as $m) {
+                $v = (string) ($m['vendor'] ?? 'general');
+                if (! isset($byVendor[$v])) {
+                    $byVendor[$v] = ['vendor' => $v, 'manuals' => 0, 'pages' => 0];
+                }
+                $byVendor[$v]['manuals']++;
+                $byVendor[$v]['pages'] += (int) ($m['page_count'] ?? 0);
+            }
+            $out = array_values($byVendor);
+            usort($out, static fn (array $a, array $b): int => $b['manuals'] <=> $a['manuals']);
+
+            return $out;
+        }
         try {
             $pdo = $this->pdo();
             $rows = $pdo->query('SELECT vendor, COUNT(*) as manuals, SUM(page_count) as pages FROM manuals GROUP BY vendor ORDER BY manuals DESC')->fetchAll(PDO::FETCH_ASSOC);
@@ -106,6 +141,40 @@ final class ManualLibraryStore
         $id = 'man_'.substr(sha1($filename.'|'.$size), 0, 14);
         $title = pathinfo($filename, PATHINFO_FILENAME);
         $now = gmdate('c');
+
+        if (! $this->useSqlite) {
+            $chunks = [];
+            foreach ($pages as $pageNum => $pageText) {
+                $trimmed = trim($pageText);
+                if ($trimmed === '') {
+                    continue;
+                }
+                foreach (AttachmentStore::chunkText($trimmed, 1500, 180) as $chunkText) {
+                    $chunks[] = ['page' => (int) $pageNum, 'content' => $chunkText];
+                }
+            }
+            $meta = [
+                'id' => $id,
+                'filename' => $filename,
+                'title' => $title,
+                'vendor' => $detectedVendor,
+                'doc_type' => $detectedType,
+                'file_size' => $size,
+                'page_count' => count($pages),
+                'chunk_count' => count($chunks),
+                'indexed_at' => $now,
+            ];
+            if (! is_dir($this->jsonDir)) {
+                @mkdir($this->jsonDir, 0750, true);
+            }
+            $this->writeJsonFile($this->jsonDir.'/'.$id.'.chunks.json', $chunks);
+            $index = array_values(array_filter($this->readJsonIndex(), static fn (array $m): bool => ($m['id'] ?? '') !== $id));
+            $index[] = $meta;
+            usort($index, static fn (array $a, array $b): int => strcmp((string) ($a['vendor'] ?? ''), (string) ($b['vendor'] ?? '')) ?: strcmp((string) ($a['filename'] ?? ''), (string) ($b['filename'] ?? '')));
+            $this->writeJsonFile($this->jsonDir.'/index.json', $index);
+
+            return $meta;
+        }
 
         $pdo = $this->pdo();
         $pdo->beginTransaction();
@@ -215,6 +284,18 @@ final class ManualLibraryStore
         if (! preg_match('/^man_[a-f0-9]{14}$/', $manualId)) {
             return false;
         }
+        if (! $this->useSqlite) {
+            $index = $this->readJsonIndex();
+            $before = count($index);
+            $next = array_values(array_filter($index, static fn (array $m): bool => ($m['id'] ?? '') !== $manualId));
+            if (count($next) === $before) {
+                return false;
+            }
+            @unlink($this->jsonDir.'/'.$manualId.'.chunks.json');
+            $this->writeJsonFile($this->jsonDir.'/index.json', $next);
+
+            return true;
+        }
         $pdo = $this->pdo();
         $pdo->beginTransaction();
         try {
@@ -236,13 +317,17 @@ final class ManualLibraryStore
      */
     public function search(string $query, ?string $vendor = null, int $limit = 6): array
     {
+        $limit = max(1, min(12, $limit));
+        $vendorNorm = ($vendor !== null && trim($vendor) !== '') ? self::normalizeVendor($vendor) : null;
+
+        if (! $this->useSqlite) {
+            return $this->searchJsonFallback($query, $vendorNorm, $limit);
+        }
+
         $ftsQuery = self::buildFtsQuery($query);
         if ($ftsQuery === '') {
             return [];
         }
-
-        $limit = max(1, min(12, $limit));
-        $vendorNorm = ($vendor !== null && trim($vendor) !== '') ? self::normalizeVendor($vendor) : null;
 
         $pdo = $this->pdo();
         $sql = 'SELECT c.content, c.page_num, m.filename, m.vendor, m.doc_type, bm25(manual_chunks_fts) AS rank
@@ -437,5 +522,105 @@ final class ManualLibraryStore
         );
 
         return $this->pdo = $pdo;
+    }
+
+    /**
+     * Pure-PHP full-text search fallback when pdo_sqlite is not installed.
+     *
+     * @return array<int, array<string, mixed>>
+     */
+    private function searchJsonFallback(string $query, ?string $vendorNorm, int $limit): array
+    {
+        $tokens = preg_split('/[^a-zA-Z0-9._-]+/', strtolower($query)) ?: [];
+        $stop = ['the', 'and', 'for', 'with', 'from', 'that', 'this', 'are', 'was', 'have', 'has', 'can', 'you', 'what', 'how', 'show', 'check', 'does', 'manual'];
+        $terms = array_values(array_unique(array_filter(
+            $tokens,
+            static fn (string $t): bool => strlen($t) >= 2 && ! in_array($t, $stop, true)
+        )));
+        if ($terms === []) {
+            return [];
+        }
+
+        $scored = [];
+        foreach ($this->readJsonIndex() as $man) {
+            if ($vendorNorm !== null && $vendorNorm !== 'all' && ($man['vendor'] ?? '') !== $vendorNorm) {
+                continue;
+            }
+            $id = (string) ($man['id'] ?? '');
+            $chunksPath = $this->jsonDir.'/'.$id.'.chunks.json';
+            if (! is_file($chunksPath)) {
+                continue;
+            }
+            $raw = @file_get_contents($chunksPath);
+            $chunks = is_string($raw) ? json_decode($raw, true) : null;
+            if (! is_array($chunks)) {
+                continue;
+            }
+
+            foreach ($chunks as $ch) {
+                if (! is_array($ch) || empty($ch['content'])) {
+                    continue;
+                }
+                $lower = strtolower((string) $ch['content']);
+                $score = 0;
+                foreach ($terms as $term) {
+                    $hits = substr_count($lower, $term);
+                    if ($hits > 0) {
+                        $score += 10 + min(5, $hits);
+                    }
+                }
+                if ($score > 0) {
+                    $scored[] = [
+                        'score' => $score,
+                        'manual' => (string) ($man['filename'] ?? ''),
+                        'vendor' => (string) ($man['vendor'] ?? ''),
+                        'doc_type' => (string) ($man['doc_type'] ?? 'manual'),
+                        'page' => (int) ($ch['page'] ?? 1),
+                        'excerpt' => substr((string) $ch['content'], 0, 1500),
+                    ];
+                }
+            }
+        }
+
+        usort($scored, static fn (array $a, array $b): int => $b['score'] <=> $a['score']);
+
+        return array_map(static fn (array $r): array => [
+            'manual' => $r['manual'],
+            'vendor' => $r['vendor'],
+            'doc_type' => $r['doc_type'],
+            'page' => $r['page'],
+            'excerpt' => $r['excerpt'],
+        ], array_slice($scored, 0, $limit));
+    }
+
+    /**
+     * @return array<int, array<string, mixed>>
+     */
+    private function readJsonIndex(): array
+    {
+        $path = $this->jsonDir.'/index.json';
+        if (! is_file($path)) {
+            return [];
+        }
+        $raw = @file_get_contents($path);
+        $dec = is_string($raw) ? json_decode($raw, true) : null;
+
+        return is_array($dec) ? array_values(array_filter($dec, 'is_array')) : [];
+    }
+
+    /**
+     * @param array<mixed> $data
+     */
+    private function writeJsonFile(string $path, array $data): void
+    {
+        $dir = dirname($path);
+        if (! is_dir($dir)) {
+            @mkdir($dir, 0750, true);
+        }
+        $json = json_encode($data, JSON_UNESCAPED_SLASHES);
+        if ($json !== false) {
+            @file_put_contents($path, $json, LOCK_EX);
+            @chmod($path, 0640);
+        }
     }
 }

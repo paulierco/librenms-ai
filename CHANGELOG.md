@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.2.2
+
+- Add automatic pure-PHP JSON full-text search fallback in `ManualLibraryStore` when `php-sqlite3` (`pdo_sqlite`) is not installed, fixing `could not find driver` during `php artisan ai:index-manuals`.
+
 ## 1.2.1
 
 - Fix `Route [device.ai] not defined` on newer LibreNMS 26.x (`components/device/page-tabs.blade.php`) by registering the named route `device.ai` (`GET /device/{device}/ai`) and wrapping `device/tabs/ai.blade.php` in `<x-device.page :device="$device">`.
