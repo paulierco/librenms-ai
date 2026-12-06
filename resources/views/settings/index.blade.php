@@ -535,6 +535,10 @@
             <strong><i class="fa fa-lightbulb-o"></i> Learned Knowledge Base &amp; Query Patterns (Global)</strong>
         </div>
         <div class="panel-body">
+            <div style="display:flex;gap:6px;margin-bottom:12px;">
+                <input type="text" id="settings-kb-new-rule" class="form-control input-sm" placeholder="Add a new global rule (e.g. Alcatel switches at Bocsig log to Graylog only)...">
+                <button type="button" id="settings-kb-add-btn" class="btn btn-primary btn-sm"><i class="fa fa-plus"></i> Add Global Rule</button>
+            </div>
             <h5 style="font-weight:700;margin-top:0;">Approved Global Rules ({{ count($globalLearnedRules ?? []) }})</h5>
             @if(count($globalLearnedRules ?? []) === 0)
                 <p class="text-muted" style="font-size:12px;">No global learned rules yet. Use the <strong>Remember</strong> button or approve a <strong>Suggested Hint</strong> in chat to add rules here.</p>
@@ -893,6 +897,21 @@
         });
         document.getElementById('custom_runbooks_json').value = JSON.stringify(rbs);
     });
+
+    const settingsKbAddBtn = document.getElementById('settings-kb-add-btn');
+    if (settingsKbAddBtn) {
+        settingsKbAddBtn.addEventListener('click', async function () {
+            const inp = document.getElementById('settings-kb-new-rule');
+            const txt = (inp.value || '').trim();
+            if (!txt) return;
+            const res = await fetch(@json(route('ai_plugin.knowledge.rule.save')), {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-CSRF-TOKEN': CSRF },
+                body: JSON.stringify({ text: txt, scope: 'global', source: 'manual' })
+            });
+            if (res.ok) window.location.reload();
+        });
+    }
 
     document.querySelectorAll('.kb-del-rule').forEach(function (btn) {
         btn.addEventListener('click', async function () {

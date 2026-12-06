@@ -116,6 +116,25 @@ final class AiChatController extends Controller
         ]);
     }
 
+    public function listKnowledge(Request $request): JsonResponse
+    {
+        abort_unless(AiServiceProvider::isEnabled(), 404);
+        abort_unless(SettingsStore::canUserUseAi($request->user()), 403);
+
+        $user = $request->user();
+        $userId = $this->resolveUserId($user);
+        $kb = new KnowledgeStore();
+
+        return response()->json([
+            'ok' => true,
+            'is_admin' => SettingsStore::isAdminUser($user),
+            'personal_rules' => $kb->listUserRules($userId),
+            'global_rules' => $kb->listGlobalRules(),
+            'personal_patterns' => $kb->listUserPatterns($userId),
+            'global_patterns' => $kb->listGlobalPatterns(),
+        ]);
+    }
+
     public function saveKnowledgeRule(Request $request): JsonResponse
     {
         abort_unless(AiServiceProvider::isEnabled(), 404);

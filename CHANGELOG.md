@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.2.3
+
+- Add **💡 Knowledge** manager modal directly in `/plugin/ai` (`GET /plugin/ai/knowledge`) so every user can view, add, and remove their personal remembered rules & saved query patterns (and admins can also manage global rules/patterns).
+- Add inline **Add Global Rule** input in `/plugin/ai/settings` → Section 8.
+
 ## 1.2.2
 
 - Add automatic pure-PHP JSON full-text search fallback in `ManualLibraryStore` when `php-sqlite3` (`pdo_sqlite`) is not installed, fixing `could not find driver` during `php artisan ai:index-manuals`.

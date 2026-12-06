@@ -53,6 +53,9 @@ Route::middleware(['web', 'auth'])->prefix('plugin/ai')->name('ai_plugin.')->gro
         ->name('preferences.save');
 
     // Knowledge & Learning Engine endpoints (rules + saved query patterns)
+    Route::get('/knowledge', [AiChatController::class, 'listKnowledge'])
+        ->name('knowledge.index');
+
     Route::post('/knowledge/rule', [AiChatController::class, 'saveKnowledgeRule'])
         ->name('knowledge.rule.save');
 

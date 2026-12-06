@@ -41,6 +41,9 @@
                     </ul>
                 </div>
             @endif
+            <button type="button" id="ai-kb-btn" class="btn btn-default btn-sm" data-toggle="modal" data-target="#ai-kb-modal" title="View, add, or remove Remembered Rules &amp; Saved Patterns">
+                <i class="fa fa-lightbulb-o"></i> Knowledge
+            </button>
             <button type="button" id="ai-prefs-btn" class="btn btn-default btn-sm" data-toggle="modal" data-target="#ai-prefs-modal" title="My Personal AI Preferences">
                 <i class="fa fa-sliders"></i> My Prefs
             </button>
@@ -244,6 +247,48 @@
     </div>
 </div>
 
+{{-- Knowledge & Remembered Rules Manager Modal --}}
+<div class="modal fade" id="ai-kb-modal" tabindex="-1" role="dialog" aria-labelledby="aiKbTitle">
+    <div class="modal-dialog modal-lg" role="document">
+        <div class="modal-content">
+            <div class="modal-header">
+                <button type="button" class="close" data-dismiss="modal" aria-label="Close"><span aria-hidden="true">&times;</span></button>
+                <h4 class="modal-title" id="aiKbTitle"><i class="fa fa-lightbulb-o"></i> Remembered Rules &amp; Saved Query Patterns</h4>
+            </div>
+            <div class="modal-body">
+                <div style="display:flex;gap:6px;margin-bottom:14px;flex-wrap:wrap;">
+                    <input type="text" id="kb-new-rule-text" class="form-control input-sm" style="flex:1;min-width:240px;" placeholder="Add a new rule or fact (e.g. Bocsig switches log to Graylog only)...">
+                    <select id="kb-new-rule-scope" class="form-control input-sm" style="width:auto;">
+                        <option value="personal">Personal (only me)</option>
+                        @if($isAdmin)
+                            <option value="global">Global (all users)</option>
+                        @endif
+                    </select>
+                    <button type="button" id="kb-add-rule-btn" class="btn btn-primary btn-sm"><i class="fa fa-plus"></i> Add Rule</button>
+                </div>
+
+                <div class="row">
+                    <div class="col-md-6">
+                        <h5 style="font-weight:700;margin-top:0;">My Personal Rules</h5>
+                        <div id="kb-personal-rules" style="max-height:220px;overflow-y:auto;font-size:12px;"></div>
+                    </div>
+                    <div class="col-md-6">
+                        <h5 style="font-weight:700;margin-top:0;">Global Rules (All Users)</h5>
+                        <div id="kb-global-rules" style="max-height:220px;overflow-y:auto;font-size:12px;"></div>
+                    </div>
+                </div>
+
+                <hr style="margin:12px 0;">
+                <h5 style="font-weight:700;margin-top:0;">Saved Query Patterns (Few-Shot)</h5>
+                <div id="kb-patterns-list" style="max-height:180px;overflow-y:auto;font-size:12px;"></div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-default" data-dismiss="modal">Close</button>
+            </div>
+        </div>
+    </div>
+</div>
+
 {{-- Remember Rule Modal --}}
 <div class="modal fade" id="ai-remember-modal" tabindex="-1" role="dialog" aria-labelledby="aiRememberTitle">
     <div class="modal-dialog" role="document">
@@ -346,6 +391,7 @@
     const CHAT_URL = @json(route('ai_plugin.chat'));
     const CONVS_URL = @json(route('ai_plugin.conversations.index'));
     const PREFS_URL = @json(route('ai_plugin.preferences.save'));
+    const KB_INDEX_URL = @json(route('ai_plugin.knowledge.index'));
     const KB_RULE_URL = @json(route('ai_plugin.knowledge.rule.save'));
     const KB_PATTERN_URL = @json(route('ai_plugin.knowledge.pattern.save'));
     const ACTIONS_BASE_URL = @json(url('/plugin/ai/actions'));
@@ -1193,6 +1239,102 @@
                 }
             } catch (e) {
                 st.innerHTML = '<span class="text-danger">Error: ' + esc(e.message) + '</span>';
+            }
+        });
+    }
+
+    async function loadKnowledgeModal() {
+        const pRulesEl = document.getElementById('kb-personal-rules');
+        const gRulesEl = document.getElementById('kb-global-rules');
+        const patsEl = document.getElementById('kb-patterns-list');
+        if (!pRulesEl) return;
+        pRulesEl.innerHTML = '<span class="text-muted">Loading…</span>';
+        gRulesEl.innerHTML = '<span class="text-muted">Loading…</span>';
+        patsEl.innerHTML = '<span class="text-muted">Loading…</span>';
+        try {
+            const res = await fetch(KB_INDEX_URL, { headers: { 'Accept': 'application/json' } });
+            const d = await res.json();
+            const renderRuleList = function (el, list, scope, canDelete) {
+                if (!list || !list.length) {
+                    el.innerHTML = '<p class="text-muted" style="margin:4px 0;">None yet.</p>';
+                    return;
+                }
+                el.innerHTML = '';
+                list.forEach(function (r) {
+                    const row = document.createElement('div');
+                    row.style.cssText = 'display:flex;justify-content:space-between;align-items:flex-start;gap:6px;padding:6px 8px;border:1px solid rgba(128,128,128,0.22);border-radius:5px;margin-bottom:5px;';
+                    row.innerHTML = '<div style="flex:1;">' + esc(r.text || '') + '</div>';
+                    if (canDelete) {
+                        const del = document.createElement('button');
+                        del.type = 'button';
+                        del.className = 'btn btn-danger btn-xs';
+                        del.innerHTML = '&times;';
+                        del.addEventListener('click', async function () {
+                            const dr = await fetch(KB_RULE_URL + '/' + encodeURIComponent(r.id) + '?scope=' + encodeURIComponent(scope), {
+                                method: 'DELETE',
+                                headers: { 'Accept': 'application/json', 'X-CSRF-TOKEN': CSRF }
+                            });
+                            if (dr.ok) loadKnowledgeModal();
+                        });
+                        row.appendChild(del);
+                    }
+                    el.appendChild(row);
+                });
+            };
+            renderRuleList(pRulesEl, d.personal_rules || [], 'personal', true);
+            renderRuleList(gRulesEl, d.global_rules || [], 'global', Boolean(d.is_admin));
+
+            const allPats = (d.personal_patterns || []).map(function (x) { return Object.assign({ _scope: 'personal', _canDel: true }, x); })
+                .concat((d.global_patterns || []).map(function (x) { return Object.assign({ _scope: 'global', _canDel: Boolean(d.is_admin) }, x); }));
+            if (!allPats.length) {
+                patsEl.innerHTML = '<p class="text-muted" style="margin:4px 0;">No saved query patterns yet. Click <strong>Save Pattern</strong> under any AI answer.</p>';
+            } else {
+                patsEl.innerHTML = '';
+                allPats.forEach(function (p) {
+                    const row = document.createElement('div');
+                    row.style.cssText = 'display:flex;justify-content:space-between;align-items:center;gap:6px;padding:6px 8px;border:1px solid rgba(128,128,128,0.22);border-radius:5px;margin-bottom:5px;';
+                    row.innerHTML = '<div style="flex:1;"><strong>"' + esc(p.question || '') + '"</strong> <span class="label label-default">' + esc(p._scope) + '</span>' +
+                        '<div><code>' + esc((p.tools || []).join(' -> ')) + '</code></div></div>';
+                    if (p._canDel) {
+                        const del = document.createElement('button');
+                        del.type = 'button';
+                        del.className = 'btn btn-danger btn-xs';
+                        del.innerHTML = '&times;';
+                        del.addEventListener('click', async function () {
+                            const dr = await fetch(KB_PATTERN_URL + '/' + encodeURIComponent(p.id) + '?scope=' + encodeURIComponent(p._scope), {
+                                method: 'DELETE',
+                                headers: { 'Accept': 'application/json', 'X-CSRF-TOKEN': CSRF }
+                            });
+                            if (dr.ok) loadKnowledgeModal();
+                        });
+                        row.appendChild(del);
+                    }
+                    patsEl.appendChild(row);
+                });
+            }
+        } catch (e) {
+            pRulesEl.innerHTML = '<span class="text-danger">Failed to load knowledge.</span>';
+        }
+    }
+
+    const kbBtn = document.getElementById('ai-kb-btn');
+    if (kbBtn) kbBtn.addEventListener('click', loadKnowledgeModal);
+
+    const kbAddRuleBtn = document.getElementById('kb-add-rule-btn');
+    if (kbAddRuleBtn) {
+        kbAddRuleBtn.addEventListener('click', async function () {
+            const inp = document.getElementById('kb-new-rule-text');
+            const sc = document.getElementById('kb-new-rule-scope').value || 'personal';
+            const txt = (inp.value || '').trim();
+            if (!txt) return;
+            const r = await fetch(KB_RULE_URL, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-CSRF-TOKEN': CSRF },
+                body: JSON.stringify({ text: txt, scope: sc, source: 'manual' })
+            });
+            if (r.ok) {
+                inp.value = '';
+                loadKnowledgeModal();
             }
         });
     }
