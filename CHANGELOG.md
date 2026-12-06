@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.1
+
+- Fix `No hint path defined for [ai]` when rendering `MenuEntryHook` views in `layouts/menu.blade.php` by registering the `ai` Blade view namespace alongside `ai_plugin` in `AiServiceProvider`.
+
 ## 0.1.0
 
 - Initial release of `community/librenms-ai`.

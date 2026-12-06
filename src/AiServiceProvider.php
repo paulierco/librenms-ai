@@ -22,6 +22,9 @@ final class AiServiceProvider extends ServiceProvider
 
     public function boot(PluginManagerInterface $plugins): void
     {
+        // Register both the plugin name ('ai', required by LibreNMS MenuEntryHook)
+        // and the config key ('ai_plugin', used by controllers).
+        $this->loadViewsFrom(__DIR__.'/../resources/views', self::NAME);
         $this->loadViewsFrom(__DIR__.'/../resources/views', self::CONFIG_KEY);
         $this->app['view']->addLocation(__DIR__.'/../resources/views');
         $this->loadRoutesFrom(__DIR__.'/../routes/web.php');
