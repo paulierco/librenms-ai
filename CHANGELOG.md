@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.0
+
+- **Copy Answer & PDF Export on Every Reply:** Added 1-click **Copy Answer** and **PDF** buttons on every AI response in both the slide-over drawer and `/plugin/ai`.
+- **Full Chat Export (PDF & Markdown):** Added an **Export ▾** menu on `/plugin/ai` to export the entire conversation as a print-ready **PDF report** (with rendered tables, code blocks, inline graphs, and tools checked) or **Markdown (`.md`)**.
+- **1-Click Findings Report:** Added a **Findings Report** button on `/plugin/ai` that synthesizes the current investigation (or overall network health) into a structured NOC report (Executive Summary, Affected Devices table, Root Cause & Key Findings, Evidence Collected, and Recommended Next Steps) ready to copy or save as PDF.
+
 ## 0.3.0
 
 - **Live SSE Step-by-Step Progress (`/plugin/ai/chat/stream`):** Streams real-time investigation status (*"Searching Graylog logs…"*, *"Reading Oxidized device configuration…"*, *"Querying Nautobot Source of Truth…"*, etc.) directly into both the slide-over drawer and full-page workspace, with automatic fallback to `/plugin/ai/chat`.

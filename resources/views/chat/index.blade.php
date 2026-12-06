@@ -20,9 +20,18 @@
             </h3>
         </div>
         <div class="col-md-6 text-right">
-            <button type="button" id="ai-export-btn" class="btn btn-default btn-sm" title="Export current chat as Markdown">
-                <i class="fa fa-download"></i> Export .md
+            <button type="button" id="ai-report-btn" class="btn btn-success btn-sm" title="Generate a structured NOC Findings Report from this chat" @if(!$isConfigured) disabled @endif>
+                <i class="fa fa-file-text-o"></i> Findings Report
             </button>
+            <div class="btn-group">
+                <button type="button" class="btn btn-default btn-sm dropdown-toggle" data-toggle="dropdown" aria-haspopup="true" aria-expanded="false">
+                    <i class="fa fa-download"></i> Export <span class="caret"></span>
+                </button>
+                <ul class="dropdown-menu dropdown-menu-right">
+                    <li><a href="#" id="ai-export-pdf-btn"><i class="fa fa-file-pdf-o fa-fw"></i> Export Chat as PDF / Print</a></li>
+                    <li><a href="#" id="ai-export-btn"><i class="fa fa-file-code-o fa-fw"></i> Export Chat as Markdown (.md)</a></li>
+                </ul>
+            </div>
             <button type="button" id="ai-minimize-btn" class="btn btn-default btn-sm" title="Switch back to slide-over drawer">
                 <i class="fa fa-compress"></i> Drawer ↙
             </button>
@@ -231,6 +240,8 @@
     const newBtn = document.getElementById('ai-new-btn');
     const minimizeBtn = document.getElementById('ai-minimize-btn');
     const exportBtn = document.getElementById('ai-export-btn');
+    const exportPdfBtn = document.getElementById('ai-export-pdf-btn');
+    const reportBtn = document.getElementById('ai-report-btn');
 
     let activeConvId = null;
     try { activeConvId = localStorage.getItem(ACTIVE_CONV_KEY) || null; } catch (e) {}
@@ -375,7 +386,62 @@
         } catch (e) {}
     }
 
-    function appendBubble(role, html, tools, images, metaText) {
+    function openPrintReport(title, items) {
+        const win = window.open('', '_blank', 'width=960,height=780');
+        if (!win) {
+            alert('Please allow pop-ups in your browser to export as PDF.');
+            return;
+        }
+        const nowStr = new Date().toLocaleString();
+        const bodyHtml = items.map(function (m) {
+            const roleLabel = m.role === 'user' ? 'Question' : 'LibreNMS AI Findings';
+            const contentHtml = m.role === 'user' ? '<div style="font-weight:600;">' + esc(m.content) + '</div>' : renderMd(m.content || '');
+            let imgsHtml = '';
+            if (m.images && m.images.length) {
+                imgsHtml = m.images.map(function (img) {
+                    return '<div style="margin-top:10px;"><img src="data:' + img.mimeType + ';base64,' + img.data + '" style="max-width:100%;border:1px solid #d1d5db;border-radius:6px;"></div>';
+                }).join('');
+            }
+            let toolsHtml = '';
+            if (m.tools && m.tools.length) {
+                toolsHtml = '<div style="margin-top:8px;font-size:11px;color:#4b5563;"><strong>Sources checked:</strong> ' +
+                    m.tools.map(function (t) { return '<code>' + esc(t.name) + '</code>'; }).join(', ') + '</div>';
+            }
+            return '<div class="section ' + (m.role === 'user' ? 'sec-user' : 'sec-ai') + '">' +
+                '<div class="sec-label">' + roleLabel + '</div>' +
+                contentHtml + imgsHtml + toolsHtml +
+                '</div>';
+        }).join('');
+
+        win.document.write(
+            '<!doctype html><html><head><meta charset="utf-8"><title>' + esc(title) + '</title>' +
+            '<style>' +
+            'body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;color:#111827;margin:28px 34px;line-height:1.5;font-size:13px;}' +
+            '.hdr{border-bottom:2px solid #4f46e5;padding-bottom:10px;margin-bottom:18px;display:flex;justify-content:space-between;align-items:flex-end;}' +
+            '.hdr h1{margin:0;font-size:20px;color:#1e1b4b;}' +
+            '.hdr .meta{font-size:11px;color:#6b7280;text-align:right;}' +
+            '.section{margin-bottom:16px;padding:12px 14px;border-radius:8px;page-break-inside:avoid;}' +
+            '.sec-user{background:#eef2ff;border-left:4px solid #4f46e5;}' +
+            '.sec-ai{background:#f9fafb;border:1px solid #e5e7eb;}' +
+            '.sec-label{font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.04em;color:#4f46e5;margin-bottom:6px;}' +
+            'table{width:100%;border-collapse:collapse;margin:8px 0;font-size:12px;}' +
+            'th,td{border:1px solid #d1d5db;padding:6px 8px;text-align:left;}' +
+            'th{background:#f3f4f6;font-weight:700;}' +
+            'pre{background:#f3f4f6;padding:10px;border-radius:6px;overflow-x:auto;font-size:11.5px;white-space:pre-wrap;word-break:break-word;}' +
+            'code{background:#f3f4f6;padding:1px 4px;border-radius:3px;font-size:12px;}' +
+            '.lnms-ai-copy-btn{display:none !important;}' +
+            '@media print{body{margin:12mm;} .no-print{display:none;}}' +
+            '</style></head><body>' +
+            '<div class="hdr"><div><h1>' + esc(title) + '</h1><div style="font-size:12px;color:#4b5563;">Generated by LibreNMS AI (Read-Only MCP &amp; Plugin Bridges)</div></div>' +
+            '<div class="meta">Generated: ' + esc(nowStr) + '<br><button class="no-print" onclick="window.print()" style="margin-top:6px;padding:4px 10px;background:#4f46e5;color:#fff;border:none;border-radius:4px;cursor:pointer;">Save as PDF / Print</button></div></div>' +
+            bodyHtml +
+            '<script>setTimeout(function(){window.print();},250);<\/script>' +
+            '</body></html>'
+        );
+        win.document.close();
+    }
+
+    function appendBubble(role, html, tools, images, metaText, rawContent) {
         const wrap = document.createElement('div');
         wrap.style.cssText = 'display:flex;flex-direction:column;flex-shrink:0;width:100%;align-items:' + (role === 'user' ? 'flex-end' : 'flex-start') + ';';
 
@@ -415,6 +481,34 @@
                 im.style.cssText = 'max-width:100%;border-radius:6px;margin-top:10px;border:1px solid rgba(128,128,128,0.3);';
                 card.appendChild(im);
             });
+        }
+
+        if (role === 'assistant' && rawContent) {
+            const bar = document.createElement('div');
+            bar.style.cssText = 'margin-top:10px;padding-top:6px;border-top:1px solid rgba(128,128,128,0.2);display:flex;gap:6px;align-items:center;';
+
+            const copyAns = document.createElement('button');
+            copyAns.type = 'button';
+            copyAns.className = 'btn btn-default btn-xs';
+            copyAns.innerHTML = '<i class="fa fa-copy"></i> Copy Answer';
+            copyAns.addEventListener('click', function () {
+                navigator.clipboard.writeText(rawContent).then(function () {
+                    copyAns.innerHTML = '<i class="fa fa-check"></i> Copied!';
+                    setTimeout(function () { copyAns.innerHTML = '<i class="fa fa-copy"></i> Copy Answer'; }, 1500);
+                });
+            });
+
+            const pdfAns = document.createElement('button');
+            pdfAns.type = 'button';
+            pdfAns.className = 'btn btn-default btn-xs';
+            pdfAns.innerHTML = '<i class="fa fa-file-pdf-o"></i> PDF';
+            pdfAns.addEventListener('click', function () {
+                openPrintReport('LibreNMS AI — Answer Report', [{ role: 'assistant', content: rawContent, tools: tools || [], images: images || [] }]);
+            });
+
+            bar.appendChild(copyAns);
+            bar.appendChild(pdfAns);
+            card.appendChild(bar);
         }
 
         wrap.appendChild(card);
@@ -511,7 +605,7 @@
             } else {
                 msgs.forEach(function (m) {
                     if (m.role === 'user') appendBubble('user', esc(m.content));
-                    else appendBubble('assistant', renderMd(m.content), m.tools || [], m.images || [], m.meta || '');
+                    else appendBubble('assistant', renderMd(m.content), m.tools || [], m.images || [], m.meta || '', m.content);
                 });
             }
             refreshHistory();
@@ -600,8 +694,8 @@
                 const tokens = (data.usage && (data.usage.prompt_tokens || data.usage.completion_tokens))
                     ? ((data.usage.prompt_tokens || 0) + (data.usage.completion_tokens || 0)) + ' tokens'
                     : '';
-                currentMessages.push({ role: 'assistant', content: data.reply, tools: data.tools_used || [], meta: tokens });
-                appendBubble('assistant', renderMd(data.reply), data.tools_used || [], data.images || [], tokens);
+                currentMessages.push({ role: 'assistant', content: data.reply, tools: data.tools_used || [], images: data.images || [], meta: tokens });
+                appendBubble('assistant', renderMd(data.reply), data.tools_used || [], data.images || [], tokens, data.reply);
                 refreshHistory();
             }
         } catch (err) {
@@ -626,13 +720,18 @@
         inputEl.focus();
     });
 
-    exportBtn.addEventListener('click', function () {
+    exportBtn.addEventListener('click', function (e) {
+        e.preventDefault();
         if (!currentMessages.length) return;
-        const lines = ['# LibreNMS AI Investigation', ''];
+        const lines = ['# LibreNMS AI Investigation', 'Generated: ' + new Date().toISOString(), ''];
         currentMessages.forEach(function (m) {
-            lines.push(m.role === 'user' ? '## User' : '## LibreNMS AI');
+            lines.push(m.role === 'user' ? '## Question' : '## LibreNMS AI');
             lines.push('');
             lines.push(m.content || '');
+            if (m.tools && m.tools.length) {
+                lines.push('');
+                lines.push('_Tools checked: ' + m.tools.map(function (t) { return '`' + t.name + '`'; }).join(', ') + '_');
+            }
             lines.push('');
         });
         const blob = new Blob([lines.join('\n')], { type: 'text/markdown;charset=utf-8' });
@@ -644,6 +743,19 @@
         a.click();
         a.remove();
         URL.revokeObjectURL(url);
+    });
+
+    exportPdfBtn.addEventListener('click', function (e) {
+        e.preventDefault();
+        if (!currentMessages.length) return;
+        openPrintReport('LibreNMS AI — Investigation Report', currentMessages);
+    });
+
+    reportBtn.addEventListener('click', function () {
+        const prompt = currentMessages.length > 0
+            ? 'Generate a concise, structured NOC Findings Report summarizing our investigation so far. Use these exact sections: ## Executive Summary, ## Affected Devices & Status (Markdown table), ## Root Cause & Key Findings, ## Evidence Collected (LibreNMS / Graylog / Nautobot / Akvorado / Oxidized), and ## Recommended Next Steps.'
+            : 'Generate a current NOC Network Health & Findings Report. Check active alerts, recent outages, Graylog error leaders (if available), and Oxidized backup status. Use these exact sections: ## Executive Summary, ## Active Alerts & Affected Devices (Markdown table), ## Key Findings, and ## Recommended Actions.';
+        send(prompt);
     });
 
     minimizeBtn.addEventListener('click', function () {
