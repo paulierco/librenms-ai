@@ -758,6 +758,7 @@ final class AiChatController extends Controller
         $message = (string) $validated['message'];
         $conversationId = isset($validated['conversation_id']) ? (string) $validated['conversation_id'] : null;
         $modelProfile = isset($validated['model_profile']) ? (string) $validated['model_profile'] : null;
+        $personaId = trim((string) $request->input('persona_id', '')) ?: null;
         $attIds = is_array($validated['attachment_ids'] ?? null) ? $validated['attachment_ids'] : [];
         $pageContext = is_array($validated['context'] ?? null) ? $validated['context'] : [];
         if ($attIds !== [] && $userId > 0) {
@@ -767,7 +768,7 @@ final class AiChatController extends Controller
             }
         }
 
-        return new StreamedResponse(function () use ($user, $userId, $message, $conversationId, $modelProfile, $pageContext): void {
+        return new StreamedResponse(function () use ($user, $userId, $message, $conversationId, $modelProfile, $personaId, $pageContext): void {
             $sendSse = static function (string $event, array $payload): void {
                 echo "event: {$event}\n";
                 echo 'data: '.json_encode($payload, JSON_UNESCAPED_SLASHES)."\n\n";
@@ -827,7 +828,6 @@ final class AiChatController extends Controller
                     }
                 }
 
-                $personaId = trim((string) $request->input('persona_id', '')) ?: null;
                 $userPrefs = (new UserPreferencesStore())->getForUser($userId);
                 $agent = AiAgentService::fromSettings($user, $modelProfile, $userPrefs, $personaId);
                 $result = $agent->ask(
