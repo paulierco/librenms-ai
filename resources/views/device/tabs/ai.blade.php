@@ -206,9 +206,7 @@
         w.appendChild(c);
         msgsEl.appendChild(w);
         renderMermaidIn(c);
-        if (role === 'user') {
-            msgsEl.scrollTop = msgsEl.scrollHeight;
-        }
+        msgsEl.scrollTop = msgsEl.scrollHeight;
         return w;
     }
 

@@ -402,9 +402,7 @@
             }
             msgsEl.appendChild(box);
             renderDrawerMermaid(box);
-            if (role === 'user') {
-                msgsEl.scrollTop = msgsEl.scrollHeight;
-            }
+            msgsEl.scrollTop = msgsEl.scrollHeight;
             return box;
         }
 

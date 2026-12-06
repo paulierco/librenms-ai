@@ -812,9 +812,7 @@
         wrap.appendChild(card);
         msgsEl.appendChild(wrap);
         renderMermaidIn(card);
-        if (role === 'user') {
-            msgsEl.scrollTop = msgsEl.scrollHeight;
-        }
+        msgsEl.scrollTop = msgsEl.scrollHeight;
         return wrap;
     }
 
