@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.2.1
+
+- Fix `Route [device.ai] not defined` on newer LibreNMS 26.x (`components/device/page-tabs.blade.php`) by registering the named route `device.ai` (`GET /device/{device}/ai`) and wrapping `device/tabs/ai.blade.php` in `<x-device.page :device="$device">`.
+
 ## 1.2.0
 
 - **Global Vendor Manual & Release Notes Library (`ManualLibraryStore`, SQLite FTS5 + BM25):**

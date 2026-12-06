@@ -1,8 +1,16 @@
+@extends('layouts.librenmsv1')
+
+@section('content')
+<x-device.page :device="$device">
 @php
     $devId = (int) ($device->device_id ?? 0);
     $devHost = (string) ($device->hostname ?? $device->sysName ?? ('Device #'.$devId));
     $devIp = (string) ($device->ip ?? '');
     $devOs = (string) ($device->os ?? '');
+    $isConfigured = $isConfigured ?? ($data['isConfigured'] ?? false);
+    $isAdmin = $isAdmin ?? ($data['isAdmin'] ?? false);
+    $modelChoices = $modelChoices ?? ($data['modelChoices'] ?? []);
+    $enabledBridges = $enabledBridges ?? ($data['enabledBridges'] ?? []);
 @endphp
 <div style="padding: 12px 4px 24px;">
     <div class="panel panel-default">
@@ -266,3 +274,5 @@
 })();
 </script>
 @endif
+</x-device.page>
+@endsection

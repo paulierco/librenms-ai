@@ -6,6 +6,13 @@ use Illuminate\Support\Facades\Route;
 use LibreNMS\Plugins\Ai\Http\Controllers\AiChatController;
 use LibreNMS\Plugins\Ai\Http\Controllers\AiSettingsController;
 
+Route::middleware(['web', 'auth'])->group(function (): void {
+    // Native LibreNMS 26.x Device AI Tab route (required by components/device/page-tabs.blade.php)
+    Route::get('/device/{device}/ai', [AiChatController::class, 'deviceTab'])
+        ->whereNumber('device')
+        ->name('device.ai');
+});
+
 Route::middleware(['web', 'auth'])->prefix('plugin/ai')->name('ai_plugin.')->group(function (): void {
     // Full-page AI workspace
     Route::get('/', [AiChatController::class, 'index'])

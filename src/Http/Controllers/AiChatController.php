@@ -9,6 +9,7 @@ use App\Models\Device;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Controller;
+use Illuminate\Support\Facades\Gate;
 use Illuminate\View\View;
 use LibreNMS\Plugins\Ai\AiServiceProvider;
 use LibreNMS\Plugins\Ai\Services\AiAgentService;
@@ -20,11 +21,23 @@ use LibreNMS\Plugins\Ai\Services\SettingsStore;
 use LibreNMS\Plugins\Ai\Services\TokenUsageStore;
 use LibreNMS\Plugins\Ai\Services\UserPreferencesStore;
 use LibreNMS\Plugins\Ai\Services\WriteActionManager;
+use LibreNMS\Plugins\Ai\Tabs\AiTab;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 use Throwable;
 
 final class AiChatController extends Controller
 {
+    public function deviceTab(Device $device, Request $request, AiTab $tab): View
+    {
+        Gate::authorize('view', $device);
+        abort_unless($tab->visible($device), 403);
+
+        return view('device.tabs.ai', array_merge(
+            ['device' => $device],
+            $tab->data($device, $request)
+        ));
+    }
+
     public function index(Request $request): View
     {
         abort_unless(AiServiceProvider::isEnabled(), 404);
