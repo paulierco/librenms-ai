@@ -45,6 +45,21 @@ Route::middleware(['web', 'auth'])->prefix('plugin/ai')->name('ai_plugin.')->gro
     Route::post('/preferences', [AiChatController::class, 'savePreferences'])
         ->name('preferences.save');
 
+    // Knowledge & Learning Engine endpoints (rules + saved query patterns)
+    Route::post('/knowledge/rule', [AiChatController::class, 'saveKnowledgeRule'])
+        ->name('knowledge.rule.save');
+
+    Route::delete('/knowledge/rule/{ruleId}', [AiChatController::class, 'deleteKnowledgeRule'])
+        ->where('ruleId', 'r_[a-f0-9]{8,24}')
+        ->name('knowledge.rule.delete');
+
+    Route::post('/knowledge/pattern', [AiChatController::class, 'saveKnowledgePattern'])
+        ->name('knowledge.pattern.save');
+
+    Route::delete('/knowledge/pattern/{patternId}', [AiChatController::class, 'deleteKnowledgePattern'])
+        ->where('patternId', 'p_[a-f0-9]{8,24}')
+        ->name('knowledge.pattern.delete');
+
     // Admin Settings UI
     Route::get('/settings', [AiSettingsController::class, 'show'])
         ->name('settings');

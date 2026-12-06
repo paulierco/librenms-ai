@@ -10,6 +10,7 @@ use Illuminate\Http\Request;
 use Illuminate\Routing\Controller;
 use Illuminate\View\View;
 use LibreNMS\Plugins\Ai\AiServiceProvider;
+use LibreNMS\Plugins\Ai\Services\KnowledgeStore;
 use LibreNMS\Plugins\Ai\Services\LlmClient;
 use LibreNMS\Plugins\Ai\Services\McpClient;
 use LibreNMS\Plugins\Ai\Services\PluginBridgeManager;
@@ -23,11 +24,15 @@ final class AiSettingsController extends Controller
     {
         $this->authorizeAdmin($request);
 
+        $kb = new KnowledgeStore();
+
         return view('ai_plugin::settings.index', [
             'settings' => SettingsStore::all(true),
             'defaultPrompt' => SettingsStore::DEFAULT_SYSTEM_PROMPT,
             'pluginDiscovery' => (new PluginBridgeManager($request->user()))->discover(),
             'usageStats' => (new TokenUsageStore())->summary(),
+            'globalLearnedRules' => $kb->listGlobalRules(),
+            'globalQueryPatterns' => $kb->listGlobalPatterns(),
         ]);
     }
 

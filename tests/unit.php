@@ -10,9 +10,11 @@ require_once __DIR__.'/../src/Services/ChatHistoryStore.php';
 require_once __DIR__.'/../src/Services/PluginBridgeManager.php';
 require_once __DIR__.'/../src/Services/UserPreferencesStore.php';
 require_once __DIR__.'/../src/Services/TokenUsageStore.php';
+require_once __DIR__.'/../src/Services/KnowledgeStore.php';
 
 use LibreNMS\Plugins\Ai\Services\AiAgentService;
 use LibreNMS\Plugins\Ai\Services\ChatHistoryStore;
+use LibreNMS\Plugins\Ai\Services\KnowledgeStore;
 use LibreNMS\Plugins\Ai\Services\LlmClient;
 use LibreNMS\Plugins\Ai\Services\McpClient;
 use LibreNMS\Plugins\Ai\Services\PluginBridgeManager;
@@ -156,5 +158,31 @@ $usageStore->reset();
 assert((int) $usageStore->summary()['totals']['total_tokens'] === 0);
 @unlink($usageFile);
 echo "PASS TokenUsageStore global, per-user, and per-model stats\n";
+
+// 10. KnowledgeStore rules, few-shot pattern matching, isolation & hint extraction
+$kbDir = sys_get_temp_dir().'/lnms-ai-kb-'.bin2hex(random_bytes(4));
+$kb = new KnowledgeStore($kbDir);
+$rGlobal = $kb->addRule('Alcatel switches at Bocsig log to Graylog only', 'global', 1, 'admin', 'manual');
+$rPriv1 = $kb->addRule('Private hint for user 1 only', 'personal', 1, 'alice', 'remember');
+$kb->addPattern('Check logs of switch0-7.bocsig', ['devices_list', 'plugin_graylog_device_logs'], 'Use Graylog', 'global', 1, 'admin');
+
+$mUser1 = $kb->matchForQuery(1, 'Show logs for switch0-7.bocsig');
+$mUser2 = $kb->matchForQuery(2, 'Show logs for switch0-7.bocsig');
+assert(count($mUser1['rules']) === 2);
+assert(count($mUser2['rules']) === 1); // User 2 does not see User 1's personal rule
+assert(count($mUser2['patterns']) === 1);
+assert($mUser2['patterns'][0]['tools'] === ['devices_list', 'plugin_graylog_device_logs']);
+
+$hints = KnowledgeStore::suggestHintsFromTrace([
+    ['name' => 'logs_syslog', 'arguments' => ['device_id' => 42], 'preview' => '{"count":0,"logs":[]}', 'is_error' => false],
+    ['name' => 'plugin_graylog_device_logs', 'arguments' => ['device_id' => 42, 'hostname' => 'switch0-7.bocsig'], 'preview' => '{"total":12}', 'is_error' => false],
+]);
+assert(count($hints) === 1 && str_contains($hints[0]['text'], 'switch0-7.bocsig'));
+assert($kb->deleteRule($rPriv1['id'], 'personal', 2) === false);
+assert($kb->deleteRule($rPriv1['id'], 'personal', 1) === true);
+assert($kb->deleteRule($rGlobal['id'], 'global', 1) === true);
+@array_map('unlink', glob($kbDir.'/*') ?: []);
+@rmdir($kbDir);
+echo "PASS KnowledgeStore rules, few-shot patterns, isolation, and hint detection\n";
 
 echo "All unit tests passed.\n";

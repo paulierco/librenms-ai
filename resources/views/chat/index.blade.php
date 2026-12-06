@@ -223,6 +223,38 @@
     </div>
 </div>
 
+{{-- Remember Rule Modal --}}
+<div class="modal fade" id="ai-remember-modal" tabindex="-1" role="dialog" aria-labelledby="aiRememberTitle">
+    <div class="modal-dialog" role="document">
+        <div class="modal-content">
+            <div class="modal-header">
+                <button type="button" class="close" data-dismiss="modal" aria-label="Close"><span aria-hidden="true">&times;</span></button>
+                <h4 class="modal-title" id="aiRememberTitle"><i class="fa fa-lightbulb-o"></i> Remember Operational Rule / Fact</h4>
+            </div>
+            <div class="modal-body">
+                <div class="form-group">
+                    <label for="remember-text">What should LibreNMS AI remember for future queries?</label>
+                    <textarea class="form-control" id="remember-text" rows="3" placeholder="e.g. For switch0-7.bocsig (192.168.4.247), logs are in Graylog, not LibreNMS syslog."></textarea>
+                </div>
+                <div class="form-group">
+                    <label for="remember-scope">Scope</label>
+                    <select class="form-control" id="remember-scope">
+                        <option value="personal">Personal (only my chats)</option>
+                        @if($isAdmin)
+                            <option value="global">Global (all LibreNMS users)</option>
+                        @endif
+                    </select>
+                </div>
+                <div id="remember-status" style="font-size:12px;"></div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-default" data-dismiss="modal">Close</button>
+                <button type="button" id="remember-save-btn" class="btn btn-primary"><i class="fa fa-check"></i> Save to Knowledge</button>
+            </div>
+        </div>
+    </div>
+</div>
+
 <style>
 @keyframes lnmsAiPulse {
     0%, 80%, 100% { opacity: 0.25; transform: scale(0.85); }
@@ -293,6 +325,9 @@
     const CHAT_URL = @json(route('ai_plugin.chat'));
     const CONVS_URL = @json(route('ai_plugin.conversations.index'));
     const PREFS_URL = @json(route('ai_plugin.preferences.save'));
+    const KB_RULE_URL = @json(route('ai_plugin.knowledge.rule.save'));
+    const KB_PATTERN_URL = @json(route('ai_plugin.knowledge.pattern.save'));
+    const IS_ADMIN = @json((bool) ($isAdmin ?? false));
     const HOME_URL = @json(url('/'));
     const USER_ID = @json((int) ($userId ?? 0));
     const CSRF = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || @json(csrf_token());
@@ -583,31 +618,74 @@
             });
         }
 
-        if (role === 'assistant' && rawContent && FEATURES.export !== false) {
+        if (role === 'assistant' && rawContent) {
             const bar = document.createElement('div');
-            bar.style.cssText = 'margin-top:10px;padding-top:6px;border-top:1px solid rgba(128,128,128,0.2);display:flex;gap:6px;align-items:center;';
+            bar.style.cssText = 'margin-top:10px;padding-top:6px;border-top:1px solid rgba(128,128,128,0.2);display:flex;flex-wrap:wrap;gap:6px;align-items:center;';
 
-            const copyAns = document.createElement('button');
-            copyAns.type = 'button';
-            copyAns.className = 'btn btn-default btn-xs';
-            copyAns.innerHTML = '<i class="fa fa-copy"></i> Copy Answer';
-            copyAns.addEventListener('click', function () {
-                navigator.clipboard.writeText(rawContent).then(function () {
-                    copyAns.innerHTML = '<i class="fa fa-check"></i> Copied!';
-                    setTimeout(function () { copyAns.innerHTML = '<i class="fa fa-copy"></i> Copy Answer'; }, 1500);
+            if (FEATURES.export !== false) {
+                const copyAns = document.createElement('button');
+                copyAns.type = 'button';
+                copyAns.className = 'btn btn-default btn-xs';
+                copyAns.innerHTML = '<i class="fa fa-copy"></i> Copy Answer';
+                copyAns.addEventListener('click', function () {
+                    navigator.clipboard.writeText(rawContent).then(function () {
+                        copyAns.innerHTML = '<i class="fa fa-check"></i> Copied!';
+                        setTimeout(function () { copyAns.innerHTML = '<i class="fa fa-copy"></i> Copy Answer'; }, 1500);
+                    });
                 });
-            });
 
-            const pdfAns = document.createElement('button');
-            pdfAns.type = 'button';
-            pdfAns.className = 'btn btn-default btn-xs';
-            pdfAns.innerHTML = '<i class="fa fa-file-pdf-o"></i> PDF';
-            pdfAns.addEventListener('click', function () {
-                openPrintReport('LibreNMS AI — Answer Report', [{ role: 'assistant', content: rawContent, tools: tools || [], images: images || [] }]);
-            });
+                const pdfAns = document.createElement('button');
+                pdfAns.type = 'button';
+                pdfAns.className = 'btn btn-default btn-xs';
+                pdfAns.innerHTML = '<i class="fa fa-file-pdf-o"></i> PDF';
+                pdfAns.addEventListener('click', function () {
+                    openPrintReport(FEATURES.report_header_title || 'LibreNMS AI — Answer Report', [{ role: 'assistant', content: rawContent, tools: tools || [], images: images || [] }]);
+                });
 
-            bar.appendChild(copyAns);
-            bar.appendChild(pdfAns);
+                bar.appendChild(copyAns);
+                bar.appendChild(pdfAns);
+            }
+
+            if (tools && tools.length) {
+                const patBtn = document.createElement('button');
+                patBtn.type = 'button';
+                patBtn.className = 'btn btn-default btn-xs';
+                patBtn.title = 'Save this question + tool sequence so AI reproduces it faster next time';
+                patBtn.innerHTML = '<i class="fa fa-thumbs-o-up"></i> Save Pattern';
+                patBtn.addEventListener('click', async function () {
+                    const lastUser = currentMessages.slice().reverse().find(function (m) { return m.role === 'user'; });
+                    const qText = lastUser ? lastUser.content : 'Network investigation';
+                    const toolNames = tools.map(function (t) { return t.name; });
+                    try {
+                        const r = await fetch(KB_PATTERN_URL, {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-CSRF-TOKEN': CSRF },
+                            body: JSON.stringify({ question: qText, tools: toolNames, scope: IS_ADMIN ? 'global' : 'personal' })
+                        });
+                        if (r.ok) {
+                            patBtn.className = 'btn btn-success btn-xs';
+                            patBtn.innerHTML = '<i class="fa fa-check"></i> Pattern Saved';
+                            patBtn.disabled = true;
+                        }
+                    } catch (e) {}
+                });
+                bar.appendChild(patBtn);
+            }
+
+            const remBtn = document.createElement('button');
+            remBtn.type = 'button';
+            remBtn.className = 'btn btn-default btn-xs';
+            remBtn.title = 'Teach LibreNMS AI a rule or fact from this answer';
+            remBtn.innerHTML = '<i class="fa fa-lightbulb-o"></i> Remember';
+            remBtn.addEventListener('click', function () {
+                const txt = document.getElementById('remember-text');
+                const st = document.getElementById('remember-status');
+                if (txt) txt.value = rawContent.split('\n').filter(Boolean)[0].slice(0, 260);
+                if (st) st.innerHTML = '';
+                if (window.jQuery) window.jQuery('#ai-remember-modal').modal('show');
+            });
+            bar.appendChild(remBtn);
+
             card.appendChild(bar);
         }
 
@@ -817,7 +895,34 @@
                     ? ((data.usage.prompt_tokens || 0) + (data.usage.completion_tokens || 0)) + ' tokens'
                     : '';
                 currentMessages.push({ role: 'assistant', content: data.reply, tools: data.tools_used || [], images: data.images || [], meta: tokens });
-                appendBubble('assistant', renderMd(data.reply), data.tools_used || [], data.images || [], tokens, data.reply);
+                const ansWrap = appendBubble('assistant', renderMd(data.reply), data.tools_used || [], data.images || [], tokens, data.reply);
+                if (data.suggested_hints && data.suggested_hints.length) {
+                    data.suggested_hints.forEach(function (h) {
+                        const banner = document.createElement('div');
+                        banner.className = 'alert alert-info';
+                        banner.style.cssText = 'margin:8px 0 0;padding:8px 10px;font-size:12px;max-width:94%;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;';
+                        banner.innerHTML = '<div><strong><i class="fa fa-lightbulb-o"></i> Suggested Learned Hint:</strong> ' + esc(h.text) + '</div>' +
+                            '<div style="display:flex;gap:5px;flex-shrink:0;">' +
+                            '<button type="button" class="btn btn-xs btn-primary hint-approve" data-scope="personal">Save (Personal)</button>' +
+                            (IS_ADMIN ? '<button type="button" class="btn btn-xs btn-success hint-approve" data-scope="global">Save (Global)</button>' : '') +
+                            '<button type="button" class="btn btn-xs btn-default hint-dismiss">Dismiss</button>' +
+                            '</div>';
+                        banner.querySelectorAll('.hint-approve').forEach(function (btn) {
+                            btn.addEventListener('click', async function () {
+                                const sc = btn.getAttribute('data-scope') || 'personal';
+                                const r = await fetch(KB_RULE_URL, {
+                                    method: 'POST',
+                                    headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-CSRF-TOKEN': CSRF },
+                                    body: JSON.stringify({ text: h.text, scope: sc, source: 'auto_approved' })
+                                });
+                                if (r.ok) banner.innerHTML = '<span class="text-success"><i class="fa fa-check"></i> Saved to ' + esc(sc) + ' Knowledge Base.</span>';
+                            });
+                        });
+                        banner.querySelector('.hint-dismiss').addEventListener('click', function () { banner.remove(); });
+                        ansWrap.appendChild(banner);
+                        msgsEl.scrollTop = msgsEl.scrollHeight;
+                    });
+                }
                 refreshHistory();
             }
         } catch (err) {
@@ -982,6 +1087,33 @@
 
     if (modelSelectEl && USER_PREFS.default_model_profile) {
         modelSelectEl.value = USER_PREFS.default_model_profile;
+    }
+
+    const rememberSaveBtn = document.getElementById('remember-save-btn');
+    if (rememberSaveBtn) {
+        rememberSaveBtn.addEventListener('click', async function () {
+            const txt = (document.getElementById('remember-text').value || '').trim();
+            const sc = document.getElementById('remember-scope').value || 'personal';
+            const st = document.getElementById('remember-status');
+            if (!txt) return;
+            st.innerHTML = '<i class="fa fa-spinner fa-spin"></i> Saving…';
+            try {
+                const res = await fetch(KB_RULE_URL, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-CSRF-TOKEN': CSRF },
+                    body: JSON.stringify({ text: txt, scope: sc, source: 'remember' })
+                });
+                const data = await res.json();
+                if (res.ok && data.ok) {
+                    st.innerHTML = '<span class="text-success"><strong>Saved!</strong> LibreNMS AI will apply this in future chats.</span>';
+                    setTimeout(function () { if (window.jQuery) window.jQuery('#ai-remember-modal').modal('hide'); }, 900);
+                } else {
+                    st.innerHTML = '<span class="text-danger">Failed to save rule.</span>';
+                }
+            } catch (e) {
+                st.innerHTML = '<span class="text-danger">Error: ' + esc(e.message) + '</span>';
+            }
+        });
     }
 
     minimizeBtn.addEventListener('click', function () {

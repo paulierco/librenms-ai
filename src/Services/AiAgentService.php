@@ -72,6 +72,7 @@ final class AiAgentService
         private readonly array $extraMcpClients = [],
         private readonly string $knowledgeRules = '',
         private readonly array $userPrefs = [],
+        private readonly int $userId = 0,
     ) {
     }
 
@@ -82,6 +83,11 @@ final class AiAgentService
             : (string) ($userPrefs['default_model_profile'] ?? 'default');
         $cfg = SettingsStore::resolveLlmConfig($effectiveProfile);
         $bridge = ! empty($cfg['enable_plugin_bridges']) ? new PluginBridgeManager($user) : null;
+
+        $userId = 0;
+        if ($user !== null) {
+            $userId = isset($user->user_id) ? (int) $user->user_id : (int) ($user->getAuthIdentifier() ?? 0);
+        }
 
         $extraClients = [];
         foreach ((array) ($cfg['extra_mcp_servers'] ?? []) as $srv) {
@@ -107,6 +113,7 @@ final class AiAgentService
             extraMcpClients: $extraClients,
             knowledgeRules: trim((string) ($cfg['knowledge_rules'] ?? '')),
             userPrefs: $userPrefs,
+            userId: $userId,
         );
     }
 
@@ -162,7 +169,8 @@ final class AiAgentService
             ? $allTools
             : self::selectToolsForQuery($allTools, $question, $pageContext);
 
-        $system = $this->buildSystemPrompt($pageContext);
+        $learned = (new KnowledgeStore())->matchForQuery($this->userId, $question);
+        $system = $this->buildSystemPrompt($pageContext, $learned);
 
         // Sanitize prior history (keep last 10 turns max)
         $messages = [];
@@ -301,6 +309,7 @@ final class AiAgentService
             'reply' => $finalReply !== '' ? $finalReply : 'I could not generate a response from the configured LLM.',
             'tools_used' => $toolsUsed,
             'images' => $images,
+            'suggested_hints' => KnowledgeStore::suggestHintsFromTrace($toolsUsed),
             'usage' => [
                 'prompt_tokens' => $totalPromptTokens,
                 'completion_tokens' => $totalCompletionTokens,
@@ -388,8 +397,9 @@ final class AiAgentService
 
     /**
      * @param array<string, mixed> $pageContext
+     * @param array{rules: array<int, string>, patterns: array<int, array<string, mixed>>} $learned
      */
-    private function buildSystemPrompt(array $pageContext): string
+    private function buildSystemPrompt(array $pageContext, array $learned = ['rules' => [], 'patterns' => []]): string
     {
         $prompt = trim($this->systemPrompt) !== '' ? $this->systemPrompt : SettingsStore::DEFAULT_SYSTEM_PROMPT;
 
@@ -441,6 +451,21 @@ final class AiAgentService
         $personalRules = trim((string) ($this->userPrefs['personal_rules'] ?? ''));
         if ($personalRules !== '') {
             $prompt .= "\n\nUser Personal Notes & Filtering Preferences:\n".$personalRules;
+        }
+
+        if (! empty($learned['rules'])) {
+            $prompt .= "\n\nLearned Operational Rules & Facts (approved by NOC engineers — follow these closely):\n- ".implode("\n- ", $learned['rules']);
+        }
+
+        if (! empty($learned['patterns'])) {
+            $lines = [];
+            foreach ($learned['patterns'] as $pat) {
+                $tList = implode(' -> ', (array) ($pat['tools'] ?? []));
+                $lines[] = 'Similar query: "'.(string) ($pat['question'] ?? '').'" => Proven tool sequence: ['.$tList.']'.(! empty($pat['note']) ? ' (Note: '.$pat['note'].')' : '');
+            }
+            if ($lines !== []) {
+                $prompt .= "\n\nPreviously Successful Query Patterns (use these tool sequences as guidance when relevant):\n- ".implode("\n- ", $lines);
+            }
         }
 
         return $prompt;

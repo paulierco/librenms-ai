@@ -501,6 +501,48 @@
             @endif
         </div>
     </div>
+
+    {{-- 8. Global Learned Knowledge Base & Saved Query Patterns --}}
+    <div class="panel panel-default" style="margin-top: 20px;">
+        <div class="panel-heading">
+            <strong><i class="fa fa-lightbulb-o"></i> Learned Knowledge Base &amp; Query Patterns (Global)</strong>
+        </div>
+        <div class="panel-body">
+            <h5 style="font-weight:700;margin-top:0;">Approved Global Rules ({{ count($globalLearnedRules ?? []) }})</h5>
+            @if(count($globalLearnedRules ?? []) === 0)
+                <p class="text-muted" style="font-size:12px;">No global learned rules yet. Use the <strong>Remember</strong> button or approve a <strong>Suggested Hint</strong> in chat to add rules here.</p>
+            @else
+                <ul class="list-group" style="font-size:12px;">
+                    @foreach($globalLearnedRules as $r)
+                        <li class="list-group-item" style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+                            <div>
+                                {{ $r['text'] ?? '' }}
+                                <span class="text-muted" style="font-size:11px;"> — by {{ $r['created_by'] ?? 'admin' }}</span>
+                            </div>
+                            <button type="button" class="btn btn-danger btn-xs kb-del-rule" data-id="{{ $r['id'] ?? '' }}">&times;</button>
+                        </li>
+                    @endforeach
+                </ul>
+            @endif
+
+            <h5 style="font-weight:700;margin-top:14px;">Saved Few-Shot Query Patterns ({{ count($globalQueryPatterns ?? []) }})</h5>
+            @if(count($globalQueryPatterns ?? []) === 0)
+                <p class="text-muted" style="font-size:12px;margin-bottom:0;">No saved query patterns yet. Click <strong>Save Pattern</strong> on any great AI answer in chat to teach the AI which tools to run for similar questions.</p>
+            @else
+                <ul class="list-group" style="font-size:12px;margin-bottom:0;">
+                    @foreach($globalQueryPatterns as $pat)
+                        <li class="list-group-item" style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+                            <div>
+                                <strong>"{{ $pat['question'] ?? '' }}"</strong>
+                                <div style="margin-top:2px;">Tools: <code>{{ implode(' -> ', (array) ($pat['tools'] ?? [])) }}</code></div>
+                            </div>
+                            <button type="button" class="btn btn-danger btn-xs kb-del-pattern" data-id="{{ $pat['id'] ?? '' }}">&times;</button>
+                        </li>
+                    @endforeach
+                </ul>
+            @endif
+        </div>
+    </div>
 </div>
 
 <script>
@@ -744,6 +786,30 @@
             });
         });
         document.getElementById('custom_runbooks_json').value = JSON.stringify(rbs);
+    });
+
+    document.querySelectorAll('.kb-del-rule').forEach(function (btn) {
+        btn.addEventListener('click', async function () {
+            const id = btn.getAttribute('data-id');
+            if (!id) return;
+            const res = await fetch(@json(url('/plugin/ai/knowledge/rule')) + '/' + encodeURIComponent(id) + '?scope=global', {
+                method: 'DELETE',
+                headers: { 'Accept': 'application/json', 'X-CSRF-TOKEN': CSRF }
+            });
+            if (res.ok) btn.closest('li').remove();
+        });
+    });
+
+    document.querySelectorAll('.kb-del-pattern').forEach(function (btn) {
+        btn.addEventListener('click', async function () {
+            const id = btn.getAttribute('data-id');
+            if (!id) return;
+            const res = await fetch(@json(url('/plugin/ai/knowledge/pattern')) + '/' + encodeURIComponent(id) + '?scope=global', {
+                method: 'DELETE',
+                headers: { 'Accept': 'application/json', 'X-CSRF-TOKEN': CSRF }
+            });
+            if (res.ok) btn.closest('li').remove();
+        });
     });
 })();
 </script>

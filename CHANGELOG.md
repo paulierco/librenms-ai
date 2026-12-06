@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.8.0
+
+- **Knowledge & Learning Engine (`KnowledgeStore`):**
+  - **Learned Rules (Global & Private Per-User):** Click **💡 Remember** under any AI answer to save an operational rule or data filter (privately for your account, or globally for all users if admin). Automatically injected into future queries.
+  - **Few-Shot Query Pattern Learning (`👍 Save Pattern`):** Save winning `(question → MCP/plugin tool sequence)` pairs with one click so the AI reproduces the exact right tool flow on similar future questions.
+  - **Auto-Suggested Learned Hints:** Deterministically detects operational patterns from tool traces (such as a device logging to Graylog instead of LibreNMS syslog) and displays an inline **Save (Personal) / Save (Global) / Dismiss** banner for human approval.
+  - **Knowledge Base Manager in `/plugin/ai/settings`:** Review and delete global learned rules and saved few-shot query patterns.
+
 ## 0.7.0
 
 - **Token Usage Statistics (`TokenUsageStore`):** Tracks global, per-user, and per-model token usage (requests, prompt tokens, completion tokens, total tokens, tool calls, last used) in `storage/app/librenms-ai/usage.json` with zero DB migrations.

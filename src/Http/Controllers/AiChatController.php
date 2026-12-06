@@ -13,6 +13,7 @@ use Illuminate\View\View;
 use LibreNMS\Plugins\Ai\AiServiceProvider;
 use LibreNMS\Plugins\Ai\Services\AiAgentService;
 use LibreNMS\Plugins\Ai\Services\ChatHistoryStore;
+use LibreNMS\Plugins\Ai\Services\KnowledgeStore;
 use LibreNMS\Plugins\Ai\Services\SettingsStore;
 use LibreNMS\Plugins\Ai\Services\TokenUsageStore;
 use LibreNMS\Plugins\Ai\Services\UserPreferencesStore;
@@ -95,6 +96,99 @@ final class AiChatController extends Controller
             'ok' => true,
             'preferences' => $saved,
         ]);
+    }
+
+    public function saveKnowledgeRule(Request $request): JsonResponse
+    {
+        abort_unless(AiServiceProvider::isEnabled(), 404);
+        abort_unless(SettingsStore::canUserUseAi($request->user()), 403);
+
+        $validated = $request->validate([
+            'text' => ['required', 'string', 'min:3', 'max:800'],
+            'scope' => ['nullable', 'string', 'in:personal,global'],
+            'source' => ['nullable', 'string', 'in:remember,auto_approved,manual'],
+        ]);
+
+        $user = $request->user();
+        $scope = ($validated['scope'] ?? 'personal') === 'global' && SettingsStore::isAdminUser($user)
+            ? 'global'
+            : 'personal';
+        $userId = $this->resolveUserId($user);
+        $username = (string) ($user?->username ?? ('user_'.$userId));
+
+        $rule = (new KnowledgeStore())->addRule(
+            text: (string) $validated['text'],
+            scope: $scope,
+            userId: $userId,
+            username: $username,
+            source: (string) ($validated['source'] ?? 'remember'),
+        );
+
+        return response()->json(['ok' => true, 'rule' => $rule]);
+    }
+
+    public function deleteKnowledgeRule(Request $request, string $ruleId): JsonResponse
+    {
+        abort_unless(AiServiceProvider::isEnabled(), 404);
+        abort_unless(SettingsStore::canUserUseAi($request->user()), 403);
+
+        $user = $request->user();
+        $scope = $request->input('scope', 'personal') === 'global' ? 'global' : 'personal';
+        if ($scope === 'global') {
+            abort_unless(SettingsStore::isAdminUser($user), 403);
+        }
+
+        $ok = (new KnowledgeStore())->deleteRule($ruleId, $scope, $this->resolveUserId($user));
+
+        return response()->json(['ok' => $ok]);
+    }
+
+    public function saveKnowledgePattern(Request $request): JsonResponse
+    {
+        abort_unless(AiServiceProvider::isEnabled(), 404);
+        abort_unless(SettingsStore::canUserUseAi($request->user()), 403);
+
+        $validated = $request->validate([
+            'question' => ['required', 'string', 'min:3', 'max:400'],
+            'tools' => ['required', 'array', 'min:1', 'max:15'],
+            'tools.*' => ['string', 'max:120'],
+            'note' => ['nullable', 'string', 'max:300'],
+            'scope' => ['nullable', 'string', 'in:personal,global'],
+        ]);
+
+        $user = $request->user();
+        $scope = ($validated['scope'] ?? 'personal') === 'global' && SettingsStore::isAdminUser($user)
+            ? 'global'
+            : 'personal';
+        $userId = $this->resolveUserId($user);
+        $username = (string) ($user?->username ?? ('user_'.$userId));
+
+        $pattern = (new KnowledgeStore())->addPattern(
+            question: (string) $validated['question'],
+            tools: (array) $validated['tools'],
+            note: (string) ($validated['note'] ?? ''),
+            scope: $scope,
+            userId: $userId,
+            username: $username,
+        );
+
+        return response()->json(['ok' => true, 'pattern' => $pattern]);
+    }
+
+    public function deleteKnowledgePattern(Request $request, string $patternId): JsonResponse
+    {
+        abort_unless(AiServiceProvider::isEnabled(), 404);
+        abort_unless(SettingsStore::canUserUseAi($request->user()), 403);
+
+        $user = $request->user();
+        $scope = $request->input('scope', 'personal') === 'global' ? 'global' : 'personal';
+        if ($scope === 'global') {
+            abort_unless(SettingsStore::isAdminUser($user), 403);
+        }
+
+        $ok = (new KnowledgeStore())->deletePattern($patternId, $scope, $this->resolveUserId($user));
+
+        return response()->json(['ok' => $ok]);
     }
 
     public function context(Request $request): JsonResponse
@@ -275,6 +369,7 @@ final class AiChatController extends Controller
                 'reply' => $result['reply'],
                 'tools_used' => $result['tools_used'],
                 'images' => $result['images'],
+                'suggested_hints' => $result['suggested_hints'] ?? [],
                 'usage' => $result['usage'],
                 'my_total_tokens' => $usageStore->forUser($userId)['total_tokens'],
                 'steps' => $result['steps'],
