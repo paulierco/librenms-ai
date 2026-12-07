@@ -18,6 +18,12 @@
     const AI_RUNBOOKS = @json($runbooks ?? []);
     const AI_DEVICE_BASE = @json(url('/device/device='));
     const AI_ACTIONS_BASE = @json(url('/plugin/ai/actions'));
+    const AI_CSRF_FALLBACK = @json(csrf_token());
+    let drawerLastPrompt = '';
+
+    function getDrawerCsrf() {
+        return document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || AI_CSRF_FALLBACK || '';
+    }
 
     const ACTIVE_CONV_KEY = 'lnms_ai_active_conv_u' + AI_USER_ID;
     const WIDTH_KEY = 'lnms_ai_drawer_width_u' + AI_USER_ID;
@@ -441,19 +447,30 @@
                     patBtn.innerHTML = '<i class="fa fa-thumbs-o-up"></i> Save Pattern';
                     patBtn.addEventListener('click', async function () {
                         patBtn.disabled = true;
+                        patBtn.innerHTML = '<i class="fa fa-spinner fa-spin"></i> Saving…';
                         try {
                             const r = await fetch(@json(route('ai_plugin.knowledge.pattern.save')), {
                                 method: 'POST',
-                                headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-CSRF-TOKEN': csrf },
+                                headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-CSRF-TOKEN': getDrawerCsrf() },
                                 body: JSON.stringify({
                                     question: (drawerLastPrompt || 'LibreNMS AI query').slice(0, 400),
                                     tools: tools.map(function (t) { return t.name; }),
                                     scope: 'personal'
                                 })
                             });
-                            patBtn.innerHTML = r.ok ? '<i class="fa fa-check"></i> Saved!' : '<i class="fa fa-thumbs-o-up"></i> Save Pattern';
-                            if (!r.ok) patBtn.disabled = false;
-                        } catch (e) { patBtn.disabled = false; }
+                            if (r.ok) {
+                                patBtn.innerHTML = '<i class="fa fa-check"></i> Saved!';
+                                patBtn.style.background = '#16a34a';
+                                patBtn.style.borderColor = '#16a34a';
+                                patBtn.style.color = '#fff';
+                            } else {
+                                patBtn.innerHTML = '<i class="fa fa-exclamation-triangle"></i> Error';
+                                patBtn.disabled = false;
+                            }
+                        } catch (e) {
+                            patBtn.innerHTML = '<i class="fa fa-exclamation-triangle"></i> Error';
+                            patBtn.disabled = false;
+                        }
                     });
                     bar.appendChild(patBtn);
                 }
@@ -467,14 +484,26 @@
                     const ruleText = window.prompt('Save to AI Memories (applied in future chats):', '');
                     if (!ruleText || ruleText.trim().length < 3) return;
                     remBtn.disabled = true;
+                    remBtn.innerHTML = '<i class="fa fa-spinner fa-spin"></i> Saving…';
                     try {
                         const r = await fetch(@json(route('ai_plugin.knowledge.rule.save')), {
                             method: 'POST',
-                            headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-CSRF-TOKEN': csrf },
+                            headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-CSRF-TOKEN': getDrawerCsrf() },
                             body: JSON.stringify({ text: ruleText.trim(), scope: 'personal', source: 'remember' })
                         });
-                        remBtn.innerHTML = r.ok ? '<i class="fa fa-check"></i> Remembered!' : '<i class="fa fa-lightbulb-o"></i> Remember';
-                        setTimeout(function () { remBtn.innerHTML = '<i class="fa fa-lightbulb-o"></i> Remember'; remBtn.disabled = false; }, 1600);
+                        if (r.ok) {
+                            remBtn.innerHTML = '<i class="fa fa-check"></i> Remembered!';
+                            remBtn.style.background = '#16a34a';
+                            remBtn.style.borderColor = '#16a34a';
+                            remBtn.style.color = '#fff';
+                        } else {
+                            remBtn.innerHTML = '<i class="fa fa-exclamation-triangle"></i> Error';
+                        }
+                        setTimeout(function () {
+                            remBtn.innerHTML = '<i class="fa fa-lightbulb-o"></i> Remember';
+                            remBtn.style.cssText = btnStyle;
+                            remBtn.disabled = false;
+                        }, 1800);
                     } catch (e) { remBtn.disabled = false; }
                 });
                 bar.appendChild(remBtn);
@@ -490,7 +519,7 @@
                     try {
                         const r = await fetch(@json(route('ai_plugin.share.create')), {
                             method: 'POST',
-                            headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-CSRF-TOKEN': csrf },
+                            headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-CSRF-TOKEN': getDrawerCsrf() },
                             body: JSON.stringify({
                                 title: (drawerLastPrompt || 'LibreNMS AI Investigation').slice(0, 120),
                                 question: drawerLastPrompt || '',
@@ -535,7 +564,7 @@
                     try {
                         const res = await fetch(@json(route('ai_plugin.feedback.submit')), {
                             method: 'POST',
-                            headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-CSRF-TOKEN': csrf },
+                            headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-CSRF-TOKEN': getDrawerCsrf() },
                             body: JSON.stringify({
                                 rating: rating,
                                 reason: reason,
@@ -544,10 +573,19 @@
                             })
                         });
                         if (res.ok) {
-                            btnEl.style.background = rating === 'up' ? '#16a34a' : '#d97706';
+                            const col = rating === 'up' ? '#16a34a' : '#d97706';
+                            btnEl.style.background = col;
+                            btnEl.style.borderColor = col;
                             btnEl.style.color = '#fff';
+                            otherBtn.style.opacity = '0.4';
+                        } else {
+                            btnEl.disabled = false;
+                            otherBtn.disabled = false;
                         }
-                    } catch (e) {}
+                    } catch (e) {
+                        btnEl.disabled = false;
+                        otherBtn.disabled = false;
+                    }
                 };
                 const fbUp = document.createElement('button');
                 fbUp.type = 'button';
@@ -835,7 +873,6 @@
             return finalData || { ok: false, error: 'Empty response from server.' };
         }
 
-        let drawerLastPrompt = '';
         async function sendQuestion(text) {
             if (busy || !text.trim()) return;
             drawerLastPrompt = text.trim();
