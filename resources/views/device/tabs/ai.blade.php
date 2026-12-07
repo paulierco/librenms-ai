@@ -116,6 +116,7 @@
     const modelEl = document.getElementById('ai-dev-model');
     let convId = null;
     let busy = false;
+    let lastAskedPrompt = '';
 
     function esc(s) {
         return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -269,6 +270,52 @@
                 setTimeout(function () { URL.revokeObjectURL(a.href); }, 1000);
             });
             bar.appendChild(mdBtn);
+
+            if (tools && tools.length) {
+                const patBtn = document.createElement('button');
+                patBtn.type = 'button';
+                patBtn.className = 'btn btn-default btn-xs';
+                patBtn.title = 'Save this winning question -> tool sequence for future chats';
+                patBtn.innerHTML = '<i class="fa fa-thumbs-o-up"></i> Save Pattern';
+                patBtn.addEventListener('click', async function () {
+                    patBtn.disabled = true;
+                    try {
+                        const r = await fetch(@json(route('ai_plugin.knowledge.pattern.save')), {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-CSRF-TOKEN': CSRF },
+                            body: JSON.stringify({
+                                question: (lastAskedPrompt || ('Investigate ' + DEV_HOST)).slice(0, 400),
+                                tools: tools.map(function (t) { return t.name; }),
+                                scope: 'personal'
+                            })
+                        });
+                        patBtn.innerHTML = r.ok ? '<i class="fa fa-check text-success"></i> Saved!' : '<i class="fa fa-thumbs-o-up"></i> Save Pattern';
+                        if (!r.ok) patBtn.disabled = false;
+                    } catch (e) { patBtn.disabled = false; }
+                });
+                bar.appendChild(patBtn);
+            }
+
+            const remBtn = document.createElement('button');
+            remBtn.type = 'button';
+            remBtn.className = 'btn btn-default btn-xs';
+            remBtn.title = 'Save a persistent memory/rule for future chats';
+            remBtn.innerHTML = '<i class="fa fa-lightbulb-o"></i> Remember';
+            remBtn.addEventListener('click', async function () {
+                const ruleText = window.prompt('Save to AI Memories (applied in future chats):', '');
+                if (!ruleText || ruleText.trim().length < 3) return;
+                remBtn.disabled = true;
+                try {
+                    const r = await fetch(@json(route('ai_plugin.knowledge.rule.save')), {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-CSRF-TOKEN': CSRF },
+                        body: JSON.stringify({ text: ruleText.trim(), scope: 'personal', source: 'remember' })
+                    });
+                    remBtn.innerHTML = r.ok ? '<i class="fa fa-check text-success"></i> Remembered!' : '<i class="fa fa-lightbulb-o"></i> Remember';
+                    setTimeout(function () { remBtn.innerHTML = '<i class="fa fa-lightbulb-o"></i> Remember'; remBtn.disabled = false; }, 1600);
+                } catch (e) { remBtn.disabled = false; }
+            });
+            bar.appendChild(remBtn);
 
             const shBtn = document.createElement('button');
             shBtn.type = 'button';
@@ -449,6 +496,7 @@
 
     async function askDevice(text) {
         if (busy || !text.trim()) return;
+        lastAskedPrompt = text.trim();
         busy = true;
         submitEl.disabled = true;
         inputEl.value = '';

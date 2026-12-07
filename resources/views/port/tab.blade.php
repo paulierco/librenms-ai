@@ -81,6 +81,7 @@
     const modelEl = document.getElementById('ai-port-model');
     let convId = null;
     let busy = false;
+    let lastAskedPrompt = '';
 
     function esc(s) {
         return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -245,6 +246,97 @@
             });
             bar.appendChild(mdBtn);
 
+            if (tools && tools.length) {
+                const patBtn = document.createElement('button');
+                patBtn.type = 'button';
+                patBtn.className = 'btn btn-default btn-xs';
+                patBtn.title = 'Save this winning question -> tool sequence for future chats';
+                patBtn.innerHTML = '<i class="fa fa-thumbs-o-up"></i> Save Pattern';
+                patBtn.addEventListener('click', async function () {
+                    patBtn.disabled = true;
+                    try {
+                        const r = await fetch(@json(route('ai_plugin.knowledge.pattern.save')), {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-CSRF-TOKEN': CSRF },
+                            body: JSON.stringify({
+                                question: (lastAskedPrompt || 'Port investigation').slice(0, 400),
+                                tools: tools.map(function (t) { return t.name; }),
+                                scope: 'personal'
+                            })
+                        });
+                        patBtn.innerHTML = r.ok ? '<i class="fa fa-check text-success"></i> Saved!' : '<i class="fa fa-thumbs-o-up"></i> Save Pattern';
+                        if (!r.ok) patBtn.disabled = false;
+                    } catch (e) { patBtn.disabled = false; }
+                });
+                bar.appendChild(patBtn);
+            }
+
+            const remBtn = document.createElement('button');
+            remBtn.type = 'button';
+            remBtn.className = 'btn btn-default btn-xs';
+            remBtn.title = 'Save a persistent memory/rule for future chats';
+            remBtn.innerHTML = '<i class="fa fa-lightbulb-o"></i> Remember';
+            remBtn.addEventListener('click', async function () {
+                const ruleText = window.prompt('Save to AI Memories (applied in future chats):', '');
+                if (!ruleText || ruleText.trim().length < 3) return;
+                remBtn.disabled = true;
+                try {
+                    const r = await fetch(@json(route('ai_plugin.knowledge.rule.save')), {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-CSRF-TOKEN': CSRF },
+                        body: JSON.stringify({ text: ruleText.trim(), scope: 'personal', source: 'remember' })
+                    });
+                    remBtn.innerHTML = r.ok ? '<i class="fa fa-check text-success"></i> Remembered!' : '<i class="fa fa-lightbulb-o"></i> Remember';
+                    setTimeout(function () { remBtn.innerHTML = '<i class="fa fa-lightbulb-o"></i> Remember'; remBtn.disabled = false; }, 1600);
+                } catch (e) { remBtn.disabled = false; }
+            });
+            bar.appendChild(remBtn);
+
+            const shBtn = document.createElement('button');
+            shBtn.type = 'button';
+            shBtn.className = 'btn btn-default btn-xs';
+            shBtn.title = 'Create a read-only shareable team snapshot link';
+            shBtn.innerHTML = '<i class="fa fa-share-alt"></i> Share';
+            shBtn.addEventListener('click', async function () {
+                shBtn.disabled = true;
+                shBtn.innerHTML = '<i class="fa fa-spinner fa-spin"></i> Sharing…';
+                try {
+                    const res = await fetch(@json(route('ai_plugin.share.create')), {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-CSRF-TOKEN': CSRF },
+                        body: JSON.stringify({
+                            title: 'Port #' + String(PORT_CTX.port_id || '') + ' — AI Investigation',
+                            question: lastAskedPrompt,
+                            reply: raw,
+                            tools_used: tools || [],
+                            images: images || []
+                        })
+                    });
+                    const d = await res.json();
+                    if (res.ok && d.ok && d.url) {
+                        if (navigator.clipboard && navigator.clipboard.writeText) {
+                            navigator.clipboard.writeText(d.url).catch(function () {});
+                        }
+                        shBtn.innerHTML = '<i class="fa fa-check text-success"></i> Link Copied';
+                        const lk = document.createElement('a');
+                        lk.href = d.url;
+                        lk.target = '_blank';
+                        lk.rel = 'noopener';
+                        lk.className = 'btn btn-link btn-xs';
+                        lk.style.padding = '0 4px';
+                        lk.textContent = 'Open ↗';
+                        bar.appendChild(lk);
+                    } else {
+                        shBtn.innerHTML = '<i class="fa fa-share-alt"></i> Share';
+                        shBtn.disabled = false;
+                    }
+                } catch (e) {
+                    shBtn.innerHTML = '<i class="fa fa-share-alt"></i> Share';
+                    shBtn.disabled = false;
+                }
+            });
+            bar.appendChild(shBtn);
+
             const sendPortFb = async function (rating, btnEl, otherBtn) {
                 let reason = '';
                 if (rating === 'down') {
@@ -295,6 +387,7 @@
 
     async function askPort(text) {
         if (busy || !text.trim()) return;
+        lastAskedPrompt = text.trim();
         busy = true;
         submitEl.disabled = true;
         inputEl.value = '';

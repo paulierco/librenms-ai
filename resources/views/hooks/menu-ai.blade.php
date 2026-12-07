@@ -394,7 +394,7 @@
             }
             if (role === 'assistant' && rawContent) {
                 const bar = document.createElement('div');
-                bar.style.cssText = 'margin-top:8px;padding-top:5px;border-top:1px solid ' + borderCol + ';display:flex;gap:6px;';
+                bar.style.cssText = 'margin-top:8px;padding-top:5px;border-top:1px solid ' + borderCol + ';display:flex;gap:6px;flex-wrap:wrap;align-items:center;';
                 const cBtn = document.createElement('button');
                 cBtn.type = 'button';
                 cBtn.textContent = 'Copy';
@@ -414,6 +414,98 @@
                 });
                 bar.appendChild(cBtn);
                 bar.appendChild(pBtn);
+
+                const btnStyle = 'font-size:11px;padding:2px 7px;border-radius:4px;border:1px solid ' + borderCol + ';background:transparent;color:inherit;cursor:pointer;';
+
+                if (tools && tools.length) {
+                    const patBtn = document.createElement('button');
+                    patBtn.type = 'button';
+                    patBtn.style.cssText = btnStyle;
+                    patBtn.title = 'Save this winning question -> tool sequence for future chats';
+                    patBtn.innerHTML = '<i class="fa fa-thumbs-o-up"></i> Save Pattern';
+                    patBtn.addEventListener('click', async function () {
+                        patBtn.disabled = true;
+                        try {
+                            const r = await fetch(@json(route('ai_plugin.knowledge.pattern.save')), {
+                                method: 'POST',
+                                headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-CSRF-TOKEN': csrf },
+                                body: JSON.stringify({
+                                    question: (drawerLastPrompt || 'LibreNMS AI query').slice(0, 400),
+                                    tools: tools.map(function (t) { return t.name; }),
+                                    scope: 'personal'
+                                })
+                            });
+                            patBtn.innerHTML = r.ok ? '<i class="fa fa-check"></i> Saved!' : '<i class="fa fa-thumbs-o-up"></i> Save Pattern';
+                            if (!r.ok) patBtn.disabled = false;
+                        } catch (e) { patBtn.disabled = false; }
+                    });
+                    bar.appendChild(patBtn);
+                }
+
+                const remBtn = document.createElement('button');
+                remBtn.type = 'button';
+                remBtn.style.cssText = btnStyle;
+                remBtn.title = 'Save a persistent memory/rule for future chats';
+                remBtn.innerHTML = '<i class="fa fa-lightbulb-o"></i> Remember';
+                remBtn.addEventListener('click', async function () {
+                    const ruleText = window.prompt('Save to AI Memories (applied in future chats):', '');
+                    if (!ruleText || ruleText.trim().length < 3) return;
+                    remBtn.disabled = true;
+                    try {
+                        const r = await fetch(@json(route('ai_plugin.knowledge.rule.save')), {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-CSRF-TOKEN': csrf },
+                            body: JSON.stringify({ text: ruleText.trim(), scope: 'personal', source: 'remember' })
+                        });
+                        remBtn.innerHTML = r.ok ? '<i class="fa fa-check"></i> Remembered!' : '<i class="fa fa-lightbulb-o"></i> Remember';
+                        setTimeout(function () { remBtn.innerHTML = '<i class="fa fa-lightbulb-o"></i> Remember'; remBtn.disabled = false; }, 1600);
+                    } catch (e) { remBtn.disabled = false; }
+                });
+                bar.appendChild(remBtn);
+
+                const shBtn = document.createElement('button');
+                shBtn.type = 'button';
+                shBtn.style.cssText = btnStyle;
+                shBtn.title = 'Create a read-only shareable team snapshot link';
+                shBtn.innerHTML = '<i class="fa fa-share-alt"></i> Share';
+                shBtn.addEventListener('click', async function () {
+                    shBtn.disabled = true;
+                    shBtn.textContent = 'Sharing…';
+                    try {
+                        const r = await fetch(@json(route('ai_plugin.share.create')), {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-CSRF-TOKEN': csrf },
+                            body: JSON.stringify({
+                                title: (drawerLastPrompt || 'LibreNMS AI Investigation').slice(0, 120),
+                                question: drawerLastPrompt || '',
+                                reply: rawContent,
+                                tools_used: tools || [],
+                                images: images || []
+                            })
+                        });
+                        const d = await r.json();
+                        if (r.ok && d.ok && d.url) {
+                            if (navigator.clipboard && navigator.clipboard.writeText) {
+                                navigator.clipboard.writeText(d.url).catch(function () {});
+                            }
+                            shBtn.innerHTML = '<i class="fa fa-check"></i> Copied';
+                            const lk = document.createElement('a');
+                            lk.href = d.url;
+                            lk.target = '_blank';
+                            lk.rel = 'noopener';
+                            lk.style.cssText = 'font-size:11px;margin-left:2px;color:#38bdf8;';
+                            lk.textContent = 'Open ↗';
+                            bar.appendChild(lk);
+                        } else {
+                            shBtn.innerHTML = '<i class="fa fa-share-alt"></i> Share';
+                            shBtn.disabled = false;
+                        }
+                    } catch (e) {
+                        shBtn.innerHTML = '<i class="fa fa-share-alt"></i> Share';
+                        shBtn.disabled = false;
+                    }
+                });
+                bar.appendChild(shBtn);
 
                 const sendDrawerFb = async function (rating, btnEl, otherBtn) {
                     let reason = '';
@@ -727,8 +819,10 @@
             return finalData || { ok: false, error: 'Empty response from server.' };
         }
 
+        let drawerLastPrompt = '';
         async function sendQuestion(text) {
             if (busy || !text.trim()) return;
+            drawerLastPrompt = text.trim();
             if (!AI_IS_CONFIGURED) {
                 appendMsg('assistant', 'LibreNMS AI is not configured yet. ' + (AI_IS_ADMIN ? '<a href="' + AI_SETTINGS_URL + '">Open Settings</a> to configure MCP & LLM.' : 'Ask an administrator to configure it.'));
                 return;
