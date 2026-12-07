@@ -656,6 +656,8 @@ assert(isset($discMtr['bridges'][PluginBridgeManager::BRIDGE_WEBSSH]));
 assert(in_array('plugin_mtr_device_history', $discMtr['bridges'][PluginBridgeManager::BRIDGE_MTR]['tools'], true));
 assert(in_array('plugin_mtr_fleet_overview', $discMtr['bridges'][PluginBridgeManager::BRIDGE_MTR]['tools'], true));
 assert(in_array('plugin_mtr_run_trace', $discMtr['bridges'][PluginBridgeManager::BRIDGE_MTR]['tools'], true));
+assert(in_array('plugin_mtr_sla_report', $discMtr['bridges'][PluginBridgeManager::BRIDGE_MTR]['tools'], true));
+assert(in_array('plugin_mtr_mesh_matrix', $discMtr['bridges'][PluginBridgeManager::BRIDGE_MTR]['tools'], true));
 assert(in_array('plugin_webssh_audit_sessions', $discMtr['bridges'][PluginBridgeManager::BRIDGE_WEBSSH]['tools'], true));
 assert(in_array('plugin_nautobot_trace_cable', $discMtr['bridges'][PluginBridgeManager::BRIDGE_NAUTOBOT]['tools'], true));
 assert(in_array('plugin_nautobot_lldp_cable_audit', $discMtr['bridges'][PluginBridgeManager::BRIDGE_NAUTOBOT]['tools'], true));

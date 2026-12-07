@@ -57,7 +57,7 @@ final class AiAgentService
         'nautobot|sot|source of truth|circuit|cable|tenant|contact|contract|drift' => ['nautobot'],
         'akvorado|netflow|sflow|ipfix|flow|talker|top talker|as|asn' => ['akvorado'],
         'semaphore|ansible|playbook|template|automation|task|job' => ['semaphore'],
-        'mtr|path|hop|packet loss|rtt|jitter|vantage|traceroute' => ['mtr', 'net_traceroute'],
+        'mtr|path|hop|packet loss|rtt|jitter|vantage|traceroute|dscp|qos|sla|route flip|mesh|pmtud' => ['mtr', 'net_traceroute'],
         'webssh|ssh session|transcript|jump host|bastion|snippet' => ['webssh'],
         'plugin|installed' => ['plugin_'],
         'poller|slow|mysql|mariadb|database|db|innodb|lock|bloat|daily|update|git|disk|queue|failed_jobs|performance|librenms|health' => ['self_'],
