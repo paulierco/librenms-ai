@@ -272,7 +272,7 @@
                     <label>
                         <input type="checkbox" name="enable_plugin_bridges" value="1"
                                @checked(old('enable_plugin_bridges', $settings['enable_plugin_bridges'] ?? true))>
-                        <strong>Auto-discover &amp; query installed LibreNMS plugins (read-only)</strong> — lets AI read Graylog, Nautobot, Akvorado Flow, and Semaphore directly using each plugin's existing configuration.
+                        <strong>Auto-discover &amp; query installed LibreNMS plugins (read-only)</strong> — lets AI read Graylog, Nautobot, Akvorado Flow, Semaphore, and MTR directly using each plugin's existing configuration.
                     </label>
                 </div>
 

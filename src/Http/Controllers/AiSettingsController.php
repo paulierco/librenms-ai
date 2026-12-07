@@ -528,6 +528,7 @@ final class AiSettingsController extends Controller
                 'nautobot' => ! empty($rawBridges['nautobot']),
                 'akvorado-flow' => ! empty($rawBridges['akvorado-flow']),
                 'semaphore' => ! empty($rawBridges['semaphore']),
+                'mtr' => ! empty($rawBridges['mtr']),
             ],
             'enable_streaming' => $request->boolean('enable_streaming'),
             'enable_clickable_links' => $request->boolean('enable_clickable_links'),

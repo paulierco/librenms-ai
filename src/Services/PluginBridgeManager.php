@@ -21,6 +21,7 @@ final class PluginBridgeManager
     public const BRIDGE_NAUTOBOT = 'nautobot';
     public const BRIDGE_AKVORADO = 'akvorado-flow';
     public const BRIDGE_SEMAPHORE = 'semaphore';
+    public const BRIDGE_MTR = 'mtr';
 
     public function __construct(
         private readonly mixed $user = null,
@@ -64,6 +65,12 @@ final class PluginBridgeManager
                 'description' => 'Read Ansible projects, available templates & recent task execution statuses',
                 'tools' => ['plugin_semaphore_overview'],
             ],
+            self::BRIDGE_MTR => [
+                'enabled' => $this->isPluginAvailable(self::BRIDGE_MTR, 'LibreNMS\\Plugins\\Mtr\\Services\\MtrDataService', $activePlugins),
+                'label' => 'MTR Path & Latency',
+                'description' => 'Query enriched MTR hop-by-hop snapshots, fleet path health & run live MTR traces via configured vantages',
+                'tools' => ['plugin_mtr_device_history', 'plugin_mtr_fleet_overview', 'plugin_mtr_run_trace'],
+            ],
         ];
 
         return [
@@ -85,7 +92,7 @@ final class PluginBridgeManager
         $tools = [
             [
                 'name' => 'plugin_list_installed',
-                'description' => 'List all installed and enabled LibreNMS plugins and which live plugin data bridges (Graylog, Nautobot, Akvorado, Semaphore) are active.',
+                'description' => 'List all installed and enabled LibreNMS plugins and which live plugin data bridges (Graylog, Nautobot, Akvorado, Semaphore, MTR) are active.',
                 'inputSchema' => [
                     'type' => 'object',
                     'properties' => new \stdClass(),
@@ -185,6 +192,46 @@ final class PluginBridgeManager
             ];
         }
 
+        if ($bridges[self::BRIDGE_MTR]['enabled']) {
+            $tools[] = [
+                'name' => 'plugin_mtr_device_history',
+                'description' => 'Read recent MTR path snapshots and full hop-by-hop details (internal vs ISP hops, loss %, avg RTT, jitter) for a LibreNMS device from the installed librenms-mtr plugin.',
+                'inputSchema' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'device_id' => ['type' => 'integer', 'description' => 'LibreNMS device_id'],
+                        'hostname' => ['type' => 'string', 'description' => 'Device hostname (if device_id is not known)'],
+                        'limit' => ['type' => 'integer', 'description' => 'Max recent snapshots to list (default 10, max 30)'],
+                    ],
+                ],
+            ];
+            $tools[] = [
+                'name' => 'plugin_mtr_fleet_overview',
+                'description' => 'Get fleet-wide MTR path health overview from librenms-mtr: total snapshots, available probe vantages, and latest trace status/loss/RTT per device (optionally filtered to degraded/lossy paths).',
+                'inputSchema' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'status' => ['type' => 'string', 'description' => 'Optional status filter (e.g. degraded, critical, ok)'],
+                        'limit' => ['type' => 'integer', 'description' => 'Max devices to return (default 30, max 100)'],
+                    ],
+                ],
+            ];
+            $tools[] = [
+                'name' => 'plugin_mtr_run_trace',
+                'description' => 'Execute a live LibreNMS-enriched MTR trace to an authorized device using librenms-mtr (automatically selects the configured vantage/poller group and enriches every hop with LibreNMS device names & internal/ISP tags).',
+                'inputSchema' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'device_id' => ['type' => 'integer', 'description' => 'LibreNMS device_id'],
+                        'hostname' => ['type' => 'string', 'description' => 'Device hostname (if device_id is not known)'],
+                        'target' => ['type' => 'string', 'description' => 'Optional override IP/hostname target'],
+                        'protocol' => ['type' => 'string', 'description' => 'Optional protocol (icmp, tcp, udp)'],
+                        'count' => ['type' => 'integer', 'description' => 'Optional probe count (default from MTR settings)'],
+                    ],
+                ],
+            ];
+        }
+
         return $tools;
     }
 
@@ -211,6 +258,9 @@ final class PluginBridgeManager
                 'plugin_akvorado_top_talkers' => $this->callAkvoradoTopTalkers($arguments),
                 'plugin_akvorado_device_traffic' => $this->callAkvoradoDeviceTraffic($arguments),
                 'plugin_semaphore_overview' => $this->callSemaphoreOverview($arguments),
+                'plugin_mtr_device_history' => $this->callMtrDeviceHistory($arguments),
+                'plugin_mtr_fleet_overview' => $this->callMtrFleetOverview($arguments),
+                'plugin_mtr_run_trace' => $this->callMtrRunTrace($arguments),
                 default => ['error' => "Unknown plugin bridge tool: {$name}"],
             };
 
@@ -484,6 +534,100 @@ final class PluginBridgeManager
     /**
      * @return array<int, string>
      */
+    /**
+     * @param array<string, mixed> $args
+     * @return array<string, mixed>
+     */
+    private function callMtrDeviceHistory(array $args): array
+    {
+        $cls = 'LibreNMS\\Plugins\\Mtr\\Services\\MtrDataService';
+        if (! class_exists($cls)) {
+            return ['error' => 'MTR plugin is not installed.'];
+        }
+        $device = $this->resolveAuthorizedDevice($args);
+        if ($device === null) {
+            return ['error' => 'Authorized LibreNMS device not found. Provide a valid device_id or hostname.'];
+        }
+        $limit = max(1, min(30, (int) ($args['limit'] ?? 10)));
+        /** @var object $svc */
+        $svc = new $cls();
+        $store = $svc->snapshotStore();
+        $snapshots = $store->listForDevice((int) $device->device_id, $limit);
+        $latestDetail = null;
+        if ($snapshots !== [] && ! empty($snapshots[0]['id'])) {
+            $latestDetail = $store->find((int) $snapshots[0]['id']);
+        }
+
+        return [
+            'ok' => true,
+            'device_id' => (int) $device->device_id,
+            'hostname' => (string) $device->hostname,
+            'default_vantage' => $svc->resolveDefaultVantageForDevice($device),
+            'snapshot_count' => count($snapshots),
+            'recent_snapshots' => $snapshots,
+            'latest_snapshot_detail' => $latestDetail,
+        ];
+    }
+
+    /**
+     * @param array<string, mixed> $args
+     * @return array<string, mixed>
+     */
+    private function callMtrFleetOverview(array $args): array
+    {
+        $cls = 'LibreNMS\\Plugins\\Mtr\\Services\\MtrDataService';
+        if (! class_exists($cls)) {
+            return ['error' => 'MTR plugin is not installed.'];
+        }
+        $limit = max(5, min(100, (int) ($args['limit'] ?? 30)));
+        $status = trim((string) ($args['status'] ?? '')) ?: null;
+        /** @var object $svc */
+        $svc = new $cls();
+        $store = $svc->snapshotStore();
+
+        return [
+            'ok' => true,
+            'stats' => $store->stats(),
+            'vantages' => $svc->availableVantages(),
+            'latest_per_device' => $store->listLatestPerDevice($limit, $status),
+        ];
+    }
+
+    /**
+     * @param array<string, mixed> $args
+     * @return array<string, mixed>
+     */
+    private function callMtrRunTrace(array $args): array
+    {
+        $cls = 'LibreNMS\\Plugins\\Mtr\\Services\\MtrDataService';
+        if (! class_exists($cls)) {
+            return ['error' => 'MTR plugin is not installed.'];
+        }
+        $device = $this->resolveAuthorizedDevice($args);
+        if ($device === null) {
+            return ['error' => 'Authorized LibreNMS device not found. Provide a valid device_id or hostname.'];
+        }
+        $options = [];
+        if (! empty($args['protocol'])) {
+            $options['protocol'] = strtolower(trim((string) $args['protocol']));
+        }
+        if (! empty($args['count'])) {
+            $options['count'] = max(1, min(20, (int) $args['count']));
+        }
+        $target = trim((string) ($args['target'] ?? '')) ?: null;
+        $username = (string) ($this->user?->username ?? 'librenms-ai');
+        /** @var object $svc */
+        $svc = new $cls();
+        $res = $svc->runForDevice($device, $target, $options, $username, 'ai', null, true);
+
+        return [
+            'ok' => true,
+            'device_id' => (int) $device->device_id,
+            'hostname' => (string) $device->hostname,
+            'result' => $res,
+        ];
+    }
+
     private function getActivePluginNames(): array
     {
         if (! class_exists(Plugin::class)) {

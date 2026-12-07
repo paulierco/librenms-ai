@@ -78,7 +78,7 @@ PROMPT;
             'tool_filter_mode' => self::normalizeFilterMode((string) self::cfg($cfgKey.'.tool_filter_mode', self::FILTER_SMART)),
             'enable_plugin_bridges' => (bool) self::cfg($cfgKey.'.enable_plugin_bridges', true),
             'enable_self_diagnostics' => (bool) self::cfg($cfgKey.'.enable_self_diagnostics', true),
-            'enabled_bridges' => ['graylog' => true, 'nautobot' => true, 'akvorado-flow' => true, 'semaphore' => true],
+            'enabled_bridges' => ['graylog' => true, 'nautobot' => true, 'akvorado-flow' => true, 'semaphore' => true, 'mtr' => true],
             'enable_streaming' => (bool) self::cfg($cfgKey.'.enable_streaming', true),
             'enable_clickable_links' => (bool) self::cfg($cfgKey.'.enable_clickable_links', true),
             'enable_export' => (bool) self::cfg($cfgKey.'.enable_export', true),
@@ -207,7 +207,7 @@ PROMPT;
             $defaults['enable_plugin_bridges'] = (bool) $stored['enable_plugin_bridges'];
         }
         if (isset($stored['enabled_bridges']) && is_array($stored['enabled_bridges'])) {
-            foreach (['graylog', 'nautobot', 'akvorado-flow', 'semaphore'] as $bKey) {
+            foreach (['graylog', 'nautobot', 'akvorado-flow', 'semaphore', 'mtr'] as $bKey) {
                 if (array_key_exists($bKey, $stored['enabled_bridges'])) {
                     $defaults['enabled_bridges'][$bKey] = (bool) $stored['enabled_bridges'][$bKey];
                 }
@@ -425,6 +425,7 @@ PROMPT;
                     'nautobot' => ! empty($input['enabled_bridges']['nautobot']),
                     'akvorado-flow' => ! empty($input['enabled_bridges']['akvorado-flow']),
                     'semaphore' => ! empty($input['enabled_bridges']['semaphore']),
+                    'mtr' => ! empty($input['enabled_bridges']['mtr']),
                 ];
             }
             $next['enable_streaming'] = ! empty($input['enable_streaming']);

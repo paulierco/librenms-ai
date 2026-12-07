@@ -649,6 +649,12 @@ assert(NetworkDiagService::sanitizeTarget('-f 192.0.2.10') === null);
 assert(NetworkDiagService::handlesTool('net_ping') === true && NetworkDiagService::handlesTool('net_traceroute') === true && NetworkDiagService::handlesTool('net_dns_lookup') === true);
 assert(NativeLibreNmsToolset::handlesTool('client_locate') === true);
 assert(in_array('/locate', array_column(SettingsStore::allRunbooks(), 'command'), true));
-echo "PASS NetworkDiagService target sanitizer & client_locate / /locate\n";
+$pbm = new PluginBridgeManager();
+$discMtr = $pbm->discover();
+assert(isset($discMtr['bridges'][PluginBridgeManager::BRIDGE_MTR]));
+assert(in_array('plugin_mtr_device_history', $discMtr['bridges'][PluginBridgeManager::BRIDGE_MTR]['tools'], true));
+assert(in_array('plugin_mtr_fleet_overview', $discMtr['bridges'][PluginBridgeManager::BRIDGE_MTR]['tools'], true));
+assert(in_array('plugin_mtr_run_trace', $discMtr['bridges'][PluginBridgeManager::BRIDGE_MTR]['tools'], true));
+echo "PASS NetworkDiagService target sanitizer, client_locate / /locate & MTR Plugin Bridge\n";
 
 echo "All unit tests passed.\n";
