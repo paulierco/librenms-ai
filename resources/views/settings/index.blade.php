@@ -272,7 +272,7 @@
                     <label>
                         <input type="checkbox" name="enable_plugin_bridges" value="1"
                                @checked(old('enable_plugin_bridges', $settings['enable_plugin_bridges'] ?? true))>
-                        <strong>Auto-discover &amp; query installed LibreNMS plugins (read-only)</strong> — lets AI read Graylog, Nautobot, Akvorado Flow, Semaphore, and MTR directly using each plugin's existing configuration.
+                        <strong>Auto-discover &amp; query installed LibreNMS plugins (read-only)</strong> — lets AI read Graylog, Nautobot, Akvorado Flow, Semaphore, MTR, WebSSH, and any future plugin implementing <code>Services\AiToolBridge</code>.
                     </label>
                 </div>
 
@@ -294,6 +294,15 @@
                                 @endif
                             </div>
                         @endforeach
+                        @if(! empty($pluginDiscovery['other_active_plugins']))
+                            <div style="margin-top:8px;padding-top:6px;border-top:1px dashed rgba(128,128,128,0.25);font-size:11px;">
+                                <strong>Other Active LibreNMS Plugins Detected:</strong>
+                                @foreach($pluginDiscovery['other_active_plugins'] as $op)
+                                    <span class="label label-default" style="margin-left:4px;">{{ $op }}</span>
+                                @endforeach
+                                <span class="text-muted" style="margin-left:6px;">(Implement <code>Services\AiToolBridge</code> in a plugin to auto-expose custom AI tools.)</span>
+                            </div>
+                        @endif
                     </div>
                 @endif
 

@@ -78,7 +78,7 @@ PROMPT;
             'tool_filter_mode' => self::normalizeFilterMode((string) self::cfg($cfgKey.'.tool_filter_mode', self::FILTER_SMART)),
             'enable_plugin_bridges' => (bool) self::cfg($cfgKey.'.enable_plugin_bridges', true),
             'enable_self_diagnostics' => (bool) self::cfg($cfgKey.'.enable_self_diagnostics', true),
-            'enabled_bridges' => ['graylog' => true, 'nautobot' => true, 'akvorado-flow' => true, 'semaphore' => true, 'mtr' => true],
+            'enabled_bridges' => ['graylog' => true, 'nautobot' => true, 'akvorado-flow' => true, 'semaphore' => true, 'mtr' => true, 'webssh' => true],
             'enable_streaming' => (bool) self::cfg($cfgKey.'.enable_streaming', true),
             'enable_clickable_links' => (bool) self::cfg($cfgKey.'.enable_clickable_links', true),
             'enable_export' => (bool) self::cfg($cfgKey.'.enable_export', true),
@@ -207,9 +207,9 @@ PROMPT;
             $defaults['enable_plugin_bridges'] = (bool) $stored['enable_plugin_bridges'];
         }
         if (isset($stored['enabled_bridges']) && is_array($stored['enabled_bridges'])) {
-            foreach (['graylog', 'nautobot', 'akvorado-flow', 'semaphore', 'mtr'] as $bKey) {
-                if (array_key_exists($bKey, $stored['enabled_bridges'])) {
-                    $defaults['enabled_bridges'][$bKey] = (bool) $stored['enabled_bridges'][$bKey];
+            foreach ($stored['enabled_bridges'] as $bKey => $bVal) {
+                if (is_string($bKey) && preg_match('/^[a-z0-9_-]{2,48}$/i', $bKey)) {
+                    $defaults['enabled_bridges'][$bKey] = (bool) $bVal;
                 }
             }
         }
@@ -420,13 +420,20 @@ PROMPT;
             $next['enable_plugin_bridges'] = ! empty($input['enable_plugin_bridges']);
             $next['enable_self_diagnostics'] = ! empty($input['enable_self_diagnostics']);
             if (isset($input['enabled_bridges']) && is_array($input['enabled_bridges'])) {
-                $next['enabled_bridges'] = [
+                $cleanBridges = [
                     'graylog' => ! empty($input['enabled_bridges']['graylog']),
                     'nautobot' => ! empty($input['enabled_bridges']['nautobot']),
                     'akvorado-flow' => ! empty($input['enabled_bridges']['akvorado-flow']),
                     'semaphore' => ! empty($input['enabled_bridges']['semaphore']),
                     'mtr' => ! empty($input['enabled_bridges']['mtr']),
+                    'webssh' => ! empty($input['enabled_bridges']['webssh']),
                 ];
+                foreach ($input['enabled_bridges'] as $bKey => $bVal) {
+                    if (is_string($bKey) && ! array_key_exists($bKey, $cleanBridges) && preg_match('/^[a-z0-9_-]{2,48}$/i', $bKey)) {
+                        $cleanBridges[$bKey] = ! empty($bVal);
+                    }
+                }
+                $next['enabled_bridges'] = $cleanBridges;
             }
             $next['enable_streaming'] = ! empty($input['enable_streaming']);
             $next['enable_clickable_links'] = ! empty($input['enable_clickable_links']);

@@ -523,13 +523,14 @@ final class AiSettingsController extends Controller
             'tool_filter_mode' => $validated['tool_filter_mode'] ?? SettingsStore::FILTER_SMART,
             'enable_plugin_bridges' => $request->boolean('enable_plugin_bridges'),
             'enable_self_diagnostics' => $request->boolean('enable_self_diagnostics'),
-            'enabled_bridges' => [
+            'enabled_bridges' => array_merge([
                 'graylog' => ! empty($rawBridges['graylog']),
                 'nautobot' => ! empty($rawBridges['nautobot']),
                 'akvorado-flow' => ! empty($rawBridges['akvorado-flow']),
                 'semaphore' => ! empty($rawBridges['semaphore']),
                 'mtr' => ! empty($rawBridges['mtr']),
-            ],
+                'webssh' => ! empty($rawBridges['webssh']),
+            ], array_map(static fn ($v): bool => ! empty($v), $rawBridges)),
             'enable_streaming' => $request->boolean('enable_streaming'),
             'enable_clickable_links' => $request->boolean('enable_clickable_links'),
             'enable_export' => $request->boolean('enable_export'),

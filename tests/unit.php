@@ -652,9 +652,16 @@ assert(in_array('/locate', array_column(SettingsStore::allRunbooks(), 'command')
 $pbm = new PluginBridgeManager();
 $discMtr = $pbm->discover();
 assert(isset($discMtr['bridges'][PluginBridgeManager::BRIDGE_MTR]));
+assert(isset($discMtr['bridges'][PluginBridgeManager::BRIDGE_WEBSSH]));
 assert(in_array('plugin_mtr_device_history', $discMtr['bridges'][PluginBridgeManager::BRIDGE_MTR]['tools'], true));
 assert(in_array('plugin_mtr_fleet_overview', $discMtr['bridges'][PluginBridgeManager::BRIDGE_MTR]['tools'], true));
 assert(in_array('plugin_mtr_run_trace', $discMtr['bridges'][PluginBridgeManager::BRIDGE_MTR]['tools'], true));
-echo "PASS NetworkDiagService target sanitizer, client_locate / /locate & MTR Plugin Bridge\n";
+assert(in_array('plugin_webssh_audit_sessions', $discMtr['bridges'][PluginBridgeManager::BRIDGE_WEBSSH]['tools'], true));
+assert(in_array('plugin_nautobot_trace_cable', $discMtr['bridges'][PluginBridgeManager::BRIDGE_NAUTOBOT]['tools'], true));
+assert(in_array('plugin_nautobot_lldp_cable_audit', $discMtr['bridges'][PluginBridgeManager::BRIDGE_NAUTOBOT]['tools'], true));
+assert(in_array('plugin_semaphore_task_output', $discMtr['bridges'][PluginBridgeManager::BRIDGE_SEMAPHORE]['tools'], true));
+assert(in_array('plugin_akvorado_exporter_inventory', $discMtr['bridges'][PluginBridgeManager::BRIDGE_AKVORADO]['tools'], true));
+assert(array_key_exists('other_active_plugins', $discMtr));
+echo "PASS NetworkDiagService, client_locate, MTR/WebSSH/Nautobot/Semaphore/Akvorado bridges & dynamic auto-discovery\n";
 
 echo "All unit tests passed.\n";
