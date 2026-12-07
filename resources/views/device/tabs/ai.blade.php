@@ -314,6 +314,46 @@
             });
             bar.appendChild(shBtn);
 
+            const sendDevFb = async function (rating, btnEl, otherBtn) {
+                let reason = '';
+                if (rating === 'down') {
+                    const prompted = window.prompt('Optional: What could be improved in this answer? (Leave blank to skip)');
+                    if (prompted === null) return;
+                    reason = prompted.trim();
+                }
+                btnEl.disabled = true;
+                otherBtn.disabled = true;
+                try {
+                    const res = await fetch(@json(route('ai_plugin.feedback.submit')), {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-CSRF-TOKEN': CSRF },
+                        body: JSON.stringify({
+                            rating: rating,
+                            reason: reason,
+                            model: modelEl ? (modelEl.value || 'default') : 'default',
+                            steps: (tools || []).length
+                        })
+                    });
+                    if (res.ok) {
+                        btnEl.className = rating === 'up' ? 'btn btn-success btn-xs' : 'btn btn-warning btn-xs';
+                    }
+                } catch (e) {}
+            };
+            const fbUp = document.createElement('button');
+            fbUp.type = 'button';
+            fbUp.className = 'btn btn-default btn-xs';
+            fbUp.title = 'Helpful answer';
+            fbUp.innerHTML = '<i class="fa fa-thumbs-up"></i>';
+            const fbDown = document.createElement('button');
+            fbDown.type = 'button';
+            fbDown.className = 'btn btn-default btn-xs';
+            fbDown.title = 'Needs improvement';
+            fbDown.innerHTML = '<i class="fa fa-thumbs-down"></i>';
+            fbUp.addEventListener('click', function () { sendDevFb('up', fbUp, fbDown); });
+            fbDown.addEventListener('click', function () { sendDevFb('down', fbDown, fbUp); });
+            bar.appendChild(fbUp);
+            bar.appendChild(fbDown);
+
             c.appendChild(bar);
         }
         w.appendChild(c);

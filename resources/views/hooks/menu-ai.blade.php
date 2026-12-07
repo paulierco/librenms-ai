@@ -414,6 +414,48 @@
                 });
                 bar.appendChild(cBtn);
                 bar.appendChild(pBtn);
+
+                const sendDrawerFb = async function (rating, btnEl, otherBtn) {
+                    let reason = '';
+                    if (rating === 'down') {
+                        const prompted = window.prompt('Optional: What could be improved in this answer? (Leave blank to skip)');
+                        if (prompted === null) return;
+                        reason = prompted.trim();
+                    }
+                    btnEl.disabled = true;
+                    otherBtn.disabled = true;
+                    try {
+                        const res = await fetch(@json(route('ai_plugin.feedback.submit')), {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-CSRF-TOKEN': csrf },
+                            body: JSON.stringify({
+                                rating: rating,
+                                reason: reason,
+                                model: drawerModelEl ? (drawerModelEl.value || 'default') : 'default',
+                                steps: (tools || []).length
+                            })
+                        });
+                        if (res.ok) {
+                            btnEl.style.background = rating === 'up' ? '#16a34a' : '#d97706';
+                            btnEl.style.color = '#fff';
+                        }
+                    } catch (e) {}
+                };
+                const fbUp = document.createElement('button');
+                fbUp.type = 'button';
+                fbUp.title = 'Helpful answer';
+                fbUp.innerHTML = '<i class="fa fa-thumbs-up"></i>';
+                fbUp.style.cssText = 'font-size:11px;padding:2px 7px;border-radius:4px;border:1px solid ' + borderCol + ';background:transparent;color:inherit;cursor:pointer;';
+                const fbDown = document.createElement('button');
+                fbDown.type = 'button';
+                fbDown.title = 'Needs improvement';
+                fbDown.innerHTML = '<i class="fa fa-thumbs-down"></i>';
+                fbDown.style.cssText = 'font-size:11px;padding:2px 7px;border-radius:4px;border:1px solid ' + borderCol + ';background:transparent;color:inherit;cursor:pointer;';
+                fbUp.addEventListener('click', function () { sendDrawerFb('up', fbUp, fbDown); });
+                fbDown.addEventListener('click', function () { sendDrawerFb('down', fbDown, fbUp); });
+                bar.appendChild(fbUp);
+                bar.appendChild(fbDown);
+
                 box.appendChild(bar);
             }
             msgsEl.appendChild(box);
