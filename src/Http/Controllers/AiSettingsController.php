@@ -10,6 +10,8 @@ use Illuminate\Http\Request;
 use Illuminate\Routing\Controller;
 use Illuminate\View\View;
 use LibreNMS\Plugins\Ai\AiServiceProvider;
+use LibreNMS\Plugins\Ai\Services\AiAgentService;
+use LibreNMS\Plugins\Ai\Services\AutonomousFeedStore;
 use LibreNMS\Plugins\Ai\Services\DigestService;
 use LibreNMS\Plugins\Ai\Services\FeedbackStore;
 use LibreNMS\Plugins\Ai\Services\KnowledgeStore;
@@ -18,6 +20,7 @@ use LibreNMS\Plugins\Ai\Services\ManualLibraryStore;
 use LibreNMS\Plugins\Ai\Services\McpClient;
 use LibreNMS\Plugins\Ai\Services\PersonaStore;
 use LibreNMS\Plugins\Ai\Services\PluginBridgeManager;
+use LibreNMS\Plugins\Ai\Services\ScheduledJobStore;
 use LibreNMS\Plugins\Ai\Services\SettingsStore;
 use LibreNMS\Plugins\Ai\Services\SharedInvestigationStore;
 use LibreNMS\Plugins\Ai\Services\SkillLibraryStore;
@@ -46,6 +49,7 @@ final class AiSettingsController extends Controller
             'modelChoices' => SettingsStore::availableModelChoices(),
             'feedbackStats' => (new FeedbackStore())->summary(),
             'sharedSnapshots' => (new SharedInvestigationStore())->listRecent(15),
+            'scheduledJobs' => (new ScheduledJobStore())->listAll(),
         ]);
     }
 
@@ -204,6 +208,100 @@ final class AiSettingsController extends Controller
         $added = (new PersonaStore())->restoreDefaults();
 
         return response()->json(['ok' => true, 'added' => $added]);
+    }
+
+    public function saveSchedule(Request $request): JsonResponse
+    {
+        $this->authorizeAdmin($request);
+
+        $validated = $request->validate([
+            'id' => ['nullable', 'string', 'max:32'],
+            'name' => ['required', 'string', 'min:2', 'max:100'],
+            'cron' => ['required', 'string', 'max:64'],
+            'prompt' => ['required', 'string', 'min:5', 'max:4000'],
+            'persona_id' => ['nullable', 'string', 'max:64'],
+            'model_profile' => ['nullable', 'string', 'max:64'],
+            'send_webhook' => ['nullable', 'boolean'],
+            'enabled' => ['nullable', 'boolean'],
+        ]);
+
+        if (! ScheduledJobStore::isValidCron((string) $validated['cron'])) {
+            return response()->json(['ok' => false, 'error' => 'Invalid 5-field cron expression (e.g. "0 8 * * 1" or "*/30 * * * *").'], 422);
+        }
+
+        $saved = (new ScheduledJobStore())->save($validated);
+
+        return response()->json(['ok' => true, 'job' => $saved]);
+    }
+
+    public function toggleSchedule(Request $request, string $jobId): JsonResponse
+    {
+        $this->authorizeAdmin($request);
+
+        $enabled = $request->boolean('enabled', true);
+        $ok = (new ScheduledJobStore())->toggle($jobId, $enabled);
+
+        return response()->json(['ok' => $ok, 'id' => $jobId, 'enabled' => $enabled], $ok ? 200 : 404);
+    }
+
+    public function deleteSchedule(Request $request, string $jobId): JsonResponse
+    {
+        $this->authorizeAdmin($request);
+
+        $ok = (new ScheduledJobStore())->delete($jobId);
+
+        return response()->json(['ok' => $ok], $ok ? 200 : 404);
+    }
+
+    public function runScheduleNow(Request $request, string $jobId): JsonResponse
+    {
+        $this->authorizeAdmin($request);
+
+        $store = new ScheduledJobStore();
+        $job = $store->get($jobId);
+        if ($job === null) {
+            return response()->json(['ok' => false, 'error' => 'Scheduled job not found.'], 404);
+        }
+
+        try {
+            $personaId = trim((string) ($job['persona_id'] ?? '')) ?: null;
+            $modelProfile = trim((string) ($job['model_profile'] ?? 'default')) ?: 'default';
+            $agent = AiAgentService::fromSettings($request->user(), $modelProfile, [], $personaId);
+            $res = $agent->ask((string) $job['prompt']);
+            $reply = trim((string) ($res['reply'] ?? ''));
+
+            (new AutonomousFeedStore())->record(
+                kind: 'scheduled_job',
+                title: 'Scheduled: '.(string) ($job['name'] ?? $jobId),
+                markdown: $reply,
+                alertId: null,
+                deviceId: null,
+                hostname: '',
+                toolsUsed: (array) ($res['tools_used'] ?? []),
+            );
+
+            $cfg = SettingsStore::all(true);
+            $webhookUrl = trim((string) ($cfg['digest_webhook_url'] ?? ''));
+            $status = 'ok (manual)';
+            if (! empty($job['send_webhook']) && $webhookUrl !== '') {
+                $sent = (new DigestService())->sendWebhook(
+                    $webhookUrl,
+                    (string) ($cfg['digest_webhook_channel'] ?? DigestService::CHANNEL_SLACK),
+                    'LibreNMS AI — '.(string) ($job['name'] ?? $jobId),
+                    $reply,
+                    true,
+                    (string) ($cfg['digest_telegram_chat_id'] ?? '')
+                );
+                $status = ! empty($sent['ok']) ? 'ok (sent)' : ('webhook err: '.($sent['error'] ?? 'unknown'));
+            }
+            $store->markRun($jobId, $status);
+
+            return response()->json(['ok' => true, 'status' => $status, 'preview' => mb_substr($reply, 0, 400)]);
+        } catch (Throwable $e) {
+            $store->markRun($jobId, 'error: '.$e->getMessage());
+
+            return response()->json(['ok' => false, 'error' => $e->getMessage()], 422);
+        }
     }
 
     public function searchManuals(Request $request): JsonResponse

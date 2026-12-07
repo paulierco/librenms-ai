@@ -584,6 +584,7 @@
                 } else {
                     html.push(
                         '<div class="lnms-ai-code-wrap">' +
+                        '<button type="button" class="lnms-ai-copy-btn" data-dl-code="1" data-lang="' + esc((cb.lang || '').toLowerCase()) + '" style="right:56px;" title="Download snippet as file">Download</button>' +
                         '<button type="button" class="lnms-ai-copy-btn" data-copy-code="1">Copy</button>' +
                         '<pre style="padding:10px 12px;border-radius:6px;overflow-x:auto;font-size:12px;margin:0;"><code>' + esc(cb.code) + '</code></pre>' +
                         '</div>'
@@ -674,6 +675,21 @@
                     btn.textContent = 'Copied!';
                     setTimeout(function () { btn.textContent = prev; }, 1400);
                 });
+            });
+        });
+        container.querySelectorAll('[data-dl-code]').forEach(function (btn) {
+            btn.addEventListener('click', function () {
+                const codeEl = btn.parentElement.querySelector('code');
+                if (!codeEl) return;
+                const lang = (btn.getAttribute('data-lang') || '').toLowerCase();
+                const extMap = { yaml: 'yml', yml: 'yml', ansible: 'yml', bash: 'sh', sh: 'sh', shell: 'sh', json: 'json', sql: 'sql', python: 'py', py: 'py', ios: 'cfg', aos: 'cfg', aos8: 'cfg', config: 'cfg', conf: 'cfg' };
+                const ext = extMap[lang] || 'txt';
+                const blob = new Blob([codeEl.textContent || ''], { type: 'text/plain;charset=utf-8' });
+                const a = document.createElement('a');
+                a.href = URL.createObjectURL(blob);
+                a.download = 'librenms-ai-snippet.' + ext;
+                a.click();
+                setTimeout(function () { URL.revokeObjectURL(a.href); }, 1000);
             });
         });
     }
@@ -1439,6 +1455,33 @@
 
     function updateSlashMenu() {
         const val = inputEl.value;
+        // @device hostname autocomplete
+        const atMatch = val.match(/(^|\s)@([a-zA-Z0-9._-]{1,40})$/);
+        if (atMatch && DEVICE_LINK_MAP && Object.keys(DEVICE_LINK_MAP).length > 0) {
+            const needle = atMatch[2].toLowerCase();
+            const devHits = Object.keys(DEVICE_LINK_MAP).filter(function (h) {
+                return h.toLowerCase().includes(needle);
+            }).slice(0, 12);
+            if (!devHits.length) {
+                slashMenuEl.style.display = 'none';
+                return;
+            }
+            slashMenuEl.innerHTML = devHits.map(function (h) {
+                return '<div class="ai-at-item" data-host="' + esc(h) + '" style="padding:7px 10px;cursor:pointer;border-bottom:1px solid rgba(128,128,128,0.15);color:#1f2937;">' +
+                    '<i class="fa fa-server" style="opacity:0.65;margin-right:5px;"></i><strong>' + esc(h) + '</strong> <span style="opacity:0.65;font-size:11px;">(device_id=' + esc(String(DEVICE_LINK_MAP[h])) + ')</span></div>';
+            }).join('');
+            slashMenuEl.style.display = 'block';
+            slashMenuEl.querySelectorAll('.ai-at-item').forEach(function (item) {
+                item.addEventListener('click', function () {
+                    const host = item.getAttribute('data-host') || '';
+                    inputEl.value = val.replace(/@[a-zA-Z0-9._-]{1,40}$/, host + ' ');
+                    slashMenuEl.style.display = 'none';
+                    inputEl.focus();
+                });
+            });
+            return;
+        }
+
         if (!val.startsWith('/') || val.includes(' ')) {
             slashMenuEl.style.display = 'none';
             return;

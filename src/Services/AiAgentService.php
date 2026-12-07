@@ -68,6 +68,7 @@ final class AiAgentService
         'storm|correlat|cluster|root cause|symptom|incident' => ['correlate_active_alerts', 'blast_radius'],
         'recommend|coverage|gap|blind spot|monitor|missing alert' => ['alert_rule_coverage_gap', 'alert_noise_audit'],
         'regression|change|reboot|upgrade|after change' => ['change_impact_correlation', 'oxidized_diff', 'oxidized_versions'],
+        'drift|baseline|golden|inconsistent|standard' => ['oxidized_fleet_drift', 'oxidized_config_get'],
     ];
 
     /**
@@ -737,6 +738,7 @@ final class AiAgentService
             $n === 'correlate_active_alerts' => 'Correlating active alert storm & topology…',
             $n === 'alert_rule_coverage_gap' => 'Auditing alert rule coverage gaps…',
             $n === 'change_impact_correlation' => 'Correlating recent changes & regressions…',
+            $n === 'oxidized_fleet_drift' => 'Auditing fleet Oxidized config drift…',
             $n === 'web_search' => 'Searching the web…',
             $n === 'device_ssh_show' => 'Running read-only SSH command on device…',
             $n === 'knowledge_search_manuals' => 'Searching vendor manuals & release notes…',

@@ -1,6 +1,6 @@
 # LibreNMS AI
 
-A native LibreNMS v2 Composer plugin (`community/librenms-ai`) bringing **autonomous AIOps, NOC troubleshooting, security auditing, and knowledge management** directly inside LibreNMS — powered by **37 native PHP/DB tools** (incl. NAC, Oxidized diffs, blast radius, alert storm correlation, and inline RRD graphs), optional **`mhajder/librenms-mcp`** backup, **auto-discovered plugin bridges** (Graylog, Nautobot, Akvorado Flow, Semaphore), **Vendor PDF Manual Library (SQLite FTS5)**, **Autonomous AI Memories**, **Editable NOC Skills & Personas**, **Web Search (with Proxy)**, **Read-Only Live SSH CLI Runner**, and **multi-provider LLM support** (OpenAI, Ollama, vLLM, Anthropic Claude, Google Gemini, OpenRouter) — with **zero DB migrations**, **zero extra sidecar containers**, and **zero modifications to LibreNMS core**.
+A native LibreNMS v2 Composer plugin (`community/librenms-ai`) bringing **autonomous AIOps, NOC troubleshooting, security auditing, and knowledge management** directly inside LibreNMS — powered by **38 native PHP/DB tools** (incl. NAC, Oxidized diffs & fleet config-drift auditing, blast radius, alert storm correlation, and inline RRD graphs), optional **`mhajder/librenms-mcp`** backup, **auto-discovered plugin bridges** (Graylog, Nautobot, Akvorado Flow, Semaphore), **Vendor PDF Manual Library (SQLite FTS5)**, **Autonomous AI Memories**, **Editable NOC Skills & Personas**, **Scheduled Custom AI Automations**, **Web Search (with Proxy)**, **Read-Only Live SSH CLI Runner**, and **multi-provider LLM support** (OpenAI, Ollama, vLLM, Anthropic Claude, Google Gemini, OpenRouter) — with **zero DB migrations**, **zero extra sidecar containers**, and **zero modifications to LibreNMS core**.
 
 ![LibreNMS AI — Top-Bar AI Button & Slide-Over Drawer](docs/screenshots/01-navbar-drawer.jpg)
 
@@ -119,7 +119,7 @@ Run as the `librenms` user from `/opt/librenms`:
 
 ```bash
 composer config --global repositories.librenms-ai '{"type":"vcs","url":"https://github.com/paulierco/librenms-ai.git","no-api":true}'
-./lnms plugin:add community/librenms-ai 2.3.8
+./lnms plugin:add community/librenms-ai 2.4.0
 php artisan config:clear && php artisan view:clear && php artisan route:clear
 ```
 

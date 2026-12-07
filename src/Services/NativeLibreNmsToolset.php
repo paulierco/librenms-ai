@@ -89,6 +89,7 @@ final class NativeLibreNmsToolset
             'correlate_active_alerts',
             'alert_rule_coverage_gap',
             'change_impact_correlation',
+            'oxidized_fleet_drift',
         ];
     }
 
@@ -544,6 +545,20 @@ final class NativeLibreNmsToolset
                     ],
                 ],
             ],
+            [
+                'name' => 'oxidized_fleet_drift',
+                'description' => 'Fleet Config-Drift & Golden Baseline Auditor: fetches Oxidized running configs for multiple devices matching an OS or hostname filter and checks baseline compliance (remote syslog, NTP, SNMPv3 vs v1/v2c, SSH vs Telnet/HTTP, AAA/RADIUS, plus optional custom required/forbidden regex patterns) to highlight config drift across the fleet.',
+                'inputSchema' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'os' => ['type' => 'string', 'description' => 'Optional LibreNMS OS filter (e.g. aos8, aos7, edgeos, routeros, ios).'],
+                        'hostname_contains' => ['type' => 'string', 'description' => 'Optional hostname substring filter (e.g. switch, core, berlin).'],
+                        'required_pattern' => ['type' => 'string', 'description' => 'Optional regex/substring that EVERY matched device config should contain.'],
+                        'forbidden_pattern' => ['type' => 'string', 'description' => 'Optional regex/substring that NO matched device config should contain.'],
+                        'limit' => ['type' => 'integer', 'description' => 'Max devices to fetch from Oxidized (default 10, max 20).'],
+                    ],
+                ],
+            ],
         ];
     }
 
@@ -604,6 +619,7 @@ final class NativeLibreNmsToolset
             'correlate_active_alerts' => $this->correlateActiveAlerts($args),
             'alert_rule_coverage_gap' => $this->alertRuleCoverageGap($args),
             'change_impact_correlation' => $this->changeImpactCorrelation($args),
+            'oxidized_fleet_drift' => $this->oxidizedFleetDrift($args),
             default => throw new RuntimeException("Unsupported native tool: {$toolName}"),
         };
 
@@ -2470,6 +2486,109 @@ final class NativeLibreNmsToolset
             'devices_with_changes' => count($correlated),
             'total_change_events' => count($changes),
             'correlated_devices' => array_slice($correlated, 0, 15),
+        ];
+    }
+
+    /** @return array<string, mixed> */
+    private function oxidizedFleetDrift(array $args): array
+    {
+        $baseUrl = $this->resolveOxidizedUrl();
+        if ($baseUrl === '') {
+            throw new RuntimeException('Oxidized URL is not configured in LibreNMS.');
+        }
+
+        $limit = max(2, min(20, (int) ($args['limit'] ?? 10)));
+        $osFilter = trim((string) ($args['os'] ?? ''));
+        $hostFilter = trim((string) ($args['hostname_contains'] ?? ''));
+        $reqPat = trim((string) ($args['required_pattern'] ?? ''));
+        $forbPat = trim((string) ($args['forbidden_pattern'] ?? ''));
+
+        $qb = DB::table('devices')
+            ->select(['device_id', 'hostname', 'sysName', 'os', 'version'])
+            ->where('disabled', 0);
+        $this->scopeByDevice($qb, 'device_id');
+        if ($osFilter !== '') {
+            $qb->where('os', 'like', '%'.$osFilter.'%');
+        }
+        if ($hostFilter !== '') {
+            $qb->where('hostname', 'like', '%'.$hostFilter.'%');
+        }
+        $devices = $qb->orderBy('hostname')->limit($limit)->get();
+
+        $results = [];
+        $fetchErrors = [];
+        foreach ($devices as $dev) {
+            $host = (string) ($dev->hostname ?: $dev->sysName);
+            if ($host === '') {
+                continue;
+            }
+            try {
+                $cfg = $this->httpGet($baseUrl.'/node/fetch/'.rawurlencode($host));
+            } catch (Throwable $e) {
+                $fetchErrors[] = ['hostname' => $host, 'error' => $e->getMessage()];
+                continue;
+            }
+
+            $low = strtolower($cfg);
+            $checks = [
+                'has_syslog' => (bool) preg_match('/\b(syslog|swlog|logging\s+host|logging\s+\d|info-center\s+loghost)\b/i', $cfg),
+                'has_ntp' => (bool) preg_match('/\b(ntp\s+server|sntp|system\s+ntp|clock\s+ntp)\b/i', $cfg),
+                'has_snmpv3' => (bool) preg_match('/\b(snmp.*v3|snmp-server\s+user|user\s+.*snmp|snmp\s+security)\b/i', $cfg),
+                'has_telnet_or_http' => (bool) preg_match('/\b(ip\s+service\s+telnet|ip\s+http\s+server|service\s+telnet|telnet\s+server\s+enable)\b/i', $cfg) && ! str_contains($low, 'no ip http server'),
+                'has_aaa_radius' => (bool) preg_match('/\b(radius|tacacs|aaa\s+authentication)\b/i', $cfg),
+            ];
+            if ($reqPat !== '') {
+                $checks['matches_required_pattern'] = (@preg_match('/'.$reqPat.'/i', $cfg) === 1) || stripos($cfg, $reqPat) !== false;
+            }
+            if ($forbPat !== '') {
+                $checks['violates_forbidden_pattern'] = (@preg_match('/'.$forbPat.'/i', $cfg) === 1) || stripos($cfg, $forbPat) !== false;
+            }
+
+            $drifts = [];
+            if (! $checks['has_syslog']) {
+                $drifts[] = 'missing_remote_syslog';
+            }
+            if (! $checks['has_ntp']) {
+                $drifts[] = 'missing_ntp';
+            }
+            if (! $checks['has_snmpv3']) {
+                $drifts[] = 'no_snmpv3_stanza';
+            }
+            if ($checks['has_telnet_or_http']) {
+                $drifts[] = 'insecure_telnet_or_http';
+            }
+            if ($reqPat !== '' && empty($checks['matches_required_pattern'])) {
+                $drifts[] = 'missing_required_pattern';
+            }
+            if ($forbPat !== '' && ! empty($checks['violates_forbidden_pattern'])) {
+                $drifts[] = 'contains_forbidden_pattern';
+            }
+
+            $results[] = [
+                'device_id' => (int) $dev->device_id,
+                'hostname' => $host,
+                'os' => (string) ($dev->os ?? ''),
+                'version' => (string) ($dev->version ?? ''),
+                'config_lines' => substr_count($cfg, "\n") + 1,
+                'checks' => $checks,
+                'drift_flags' => $drifts,
+            ];
+        }
+
+        usort($results, static fn (array $a, array $b): int => count($b['drift_flags']) <=> count($a['drift_flags']));
+
+        return [
+            'source' => 'native_oxidized',
+            'filters' => [
+                'os' => $osFilter,
+                'hostname_contains' => $hostFilter,
+                'required_pattern' => $reqPat,
+                'forbidden_pattern' => $forbPat,
+            ],
+            'devices_audited' => count($results),
+            'devices_with_drift' => count(array_filter($results, static fn (array $r): bool => $r['drift_flags'] !== [])),
+            'fetch_errors' => $fetchErrors,
+            'audit_matrix' => $results,
         ];
     }
 }

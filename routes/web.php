@@ -192,6 +192,22 @@ Route::middleware(['web', 'auth'])->prefix('plugin/ai')->name('ai_plugin.')->gro
     Route::delete('/settings/personas/{personaId}', [AiSettingsController::class, 'deletePersona'])
         ->where('personaId', '[a-z0-9_-]{2,64}')
         ->name('settings.personas.delete');
+
+    // Scheduled Custom AI Automations (admin-only)
+    Route::post('/settings/schedules', [AiSettingsController::class, 'saveSchedule'])
+        ->name('settings.schedules.save');
+
+    Route::post('/settings/schedules/{jobId}/toggle', [AiSettingsController::class, 'toggleSchedule'])
+        ->where('jobId', 'sch_[a-f0-9]{8,24}')
+        ->name('settings.schedules.toggle');
+
+    Route::post('/settings/schedules/{jobId}/run', [AiSettingsController::class, 'runScheduleNow'])
+        ->where('jobId', 'sch_[a-f0-9]{8,24}')
+        ->name('settings.schedules.run');
+
+    Route::delete('/settings/schedules/{jobId}', [AiSettingsController::class, 'deleteSchedule'])
+        ->where('jobId', 'sch_[a-f0-9]{8,24}')
+        ->name('settings.schedules.delete');
 });
 
 // Two-Way ChatOps Webhook (Slack / Telegram / Generic — token-authenticated, strictly read-only)

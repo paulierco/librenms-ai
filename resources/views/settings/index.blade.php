@@ -953,6 +953,87 @@
                 </p>
             </div>
         </div>
+
+        {{-- Scheduled Custom AI Automations --}}
+        <div class="panel panel-default">
+            <div class="panel-heading" style="display:flex;justify-content:space-between;align-items:center;">
+                <strong><i class="fa fa-clock-o"></i> Scheduled Custom AI Automations</strong>
+                <span class="label label-info">{{ count($scheduledJobs ?? []) }} jobs</span>
+            </div>
+            <div class="panel-body">
+                <p class="help-block" style="margin-top:0;">
+                    Define recurring custom AI prompts evaluated by cron: <code>* * * * * librenms cd /opt/librenms &amp;&amp; php artisan ai:run-schedules</code>. Results are saved to the <strong>Auto Feed</strong> inbox and optionally sent to your Digest Webhook.
+                </p>
+
+                <div style="display:flex;flex-direction:column;gap:8px;margin-bottom:14px;">
+                    @forelse(($scheduledJobs ?? []) as $job)
+                        <div style="border:1px solid rgba(128,128,128,0.25);border-radius:6px;padding:8px 10px;display:flex;justify-content:space-between;align-items:flex-start;gap:10px;">
+                            <div style="flex:1;min-width:0;">
+                                <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                                    <label style="margin:0;cursor:pointer;font-weight:700;">
+                                        <input type="checkbox" class="sched-toggle-cb" data-id="{{ $job['id'] }}" @checked(! empty($job['enabled']))>
+                                        {{ $job['name'] }}
+                                    </label>
+                                    <code>{{ $job['cron'] }}</code>
+                                    @if(! empty($job['send_webhook']))
+                                        <span class="label label-info" style="font-size:10px;">Webhook</span>
+                                    @endif
+                                    <span class="text-muted" style="font-size:11px;">Last: {{ $job['last_status'] ?? 'never' }} {{ ! empty($job['last_run_at']) ? '('.$job['last_run_at'].')' : '' }}</span>
+                                </div>
+                                <div class="text-muted" style="font-size:12px;margin-top:2px;">{{ $job['prompt'] }}</div>
+                            </div>
+                            <div style="display:flex;gap:4px;flex-shrink:0;">
+                                <button type="button" class="btn btn-success btn-xs sched-run-btn" data-id="{{ $job['id'] }}" title="Run this automation now"><i class="fa fa-play"></i> Run</button>
+                                <button type="button" class="btn btn-default btn-xs sched-edit-btn"
+                                        data-id="{{ $job['id'] }}"
+                                        data-name="{{ $job['name'] }}"
+                                        data-cron="{{ $job['cron'] }}"
+                                        data-prompt="{{ $job['prompt'] }}"
+                                        data-webhook="{{ ! empty($job['send_webhook']) ? '1' : '0' }}">
+                                    <i class="fa fa-pencil"></i> Edit
+                                </button>
+                                <button type="button" class="btn btn-danger btn-xs sched-del-btn" data-id="{{ $job['id'] }}">&times;</button>
+                            </div>
+                        </div>
+                    @empty
+                        <p class="text-muted" style="font-size:12px;margin:0;">No custom scheduled AI automations yet. Add one below.</p>
+                    @endforelse
+                </div>
+
+                <div style="border:1px dashed rgba(128,128,128,0.35);border-radius:6px;padding:10px 12px;">
+                    <strong style="font-size:12px;display:block;margin-bottom:8px;"><i class="fa fa-plus-circle"></i> Add / Edit Scheduled Automation</strong>
+                    <input type="hidden" id="sched-form-id" value="">
+                    <div class="row">
+                        <div class="col-md-5">
+                            <div class="form-group" style="margin-bottom:8px;">
+                                <label style="font-size:11px;">Job Name</label>
+                                <input type="text" id="sched-form-name" class="form-control input-sm" placeholder="e.g. Friday Optics & Oxidized Drift Check">
+                            </div>
+                        </div>
+                        <div class="col-md-4">
+                            <div class="form-group" style="margin-bottom:8px;">
+                                <label style="font-size:11px;">5-Field Cron <small class="text-muted">(min hr dom mon dow)</small></label>
+                                <input type="text" id="sched-form-cron" class="form-control input-sm" value="0 8 * * 1" placeholder="0 8 * * 1">
+                            </div>
+                        </div>
+                        <div class="col-md-3" style="padding-top:22px;">
+                            <label style="font-weight:normal;font-size:12px;">
+                                <input type="checkbox" id="sched-form-webhook" checked> Send to Webhook
+                            </label>
+                        </div>
+                    </div>
+                    <div class="form-group" style="margin-bottom:8px;">
+                        <label style="font-size:11px;">AI Prompt / Instruction</label>
+                        <textarea id="sched-form-prompt" class="form-control input-sm" rows="3" placeholder="Run oxidized_fleet_drift across all aos8 switches and fleet_capacity_scan for optics below -10 dBm. Summarize findings in a table."></textarea>
+                    </div>
+                    <div style="display:flex;align-items:center;gap:8px;">
+                        <button type="button" id="btn-save-sched" class="btn btn-primary btn-sm"><i class="fa fa-save"></i> Save Schedule</button>
+                        <button type="button" id="btn-reset-sched" class="btn btn-default btn-sm">Clear</button>
+                        <span id="sched-form-status" style="font-size:12px;"></span>
+                    </div>
+                </div>
+            </div>
+        </div>
         </div>
 
         <div id="ai-save-bar" style="margin-top: 12px;">
@@ -1904,6 +1985,97 @@
                     window.location.reload();
                 } else {
                     st.innerHTML = '<span class="text-danger">' + escAttr(data.message || data.error || 'Failed to save persona') + '</span>';
+                }
+            } catch (e) {
+                st.innerHTML = '<span class="text-danger">' + escAttr(e.message) + '</span>';
+            }
+        });
+    }
+
+    const SCHED_BASE_URL = @json(route('ai_plugin.settings.schedules.save'));
+    document.querySelectorAll('.sched-toggle-cb').forEach(function (cb) {
+        cb.addEventListener('change', async function () {
+            const id = cb.getAttribute('data-id');
+            try {
+                await postJson(SCHED_BASE_URL + '/' + encodeURIComponent(id) + '/toggle', { enabled: cb.checked });
+            } catch (e) { cb.checked = !cb.checked; }
+        });
+    });
+    document.querySelectorAll('.sched-edit-btn').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+            document.getElementById('sched-form-id').value = btn.getAttribute('data-id') || '';
+            document.getElementById('sched-form-name').value = btn.getAttribute('data-name') || '';
+            document.getElementById('sched-form-cron').value = btn.getAttribute('data-cron') || '0 8 * * 1';
+            document.getElementById('sched-form-prompt').value = btn.getAttribute('data-prompt') || '';
+            document.getElementById('sched-form-webhook').checked = btn.getAttribute('data-webhook') === '1';
+            document.getElementById('sched-form-name').focus();
+        });
+    });
+    document.querySelectorAll('.sched-del-btn').forEach(function (btn) {
+        btn.addEventListener('click', async function () {
+            const id = btn.getAttribute('data-id');
+            if (!id || !confirm('Delete scheduled AI automation "' + id + '"?')) return;
+            const res = await fetch(SCHED_BASE_URL + '/' + encodeURIComponent(id), {
+                method: 'DELETE',
+                headers: { 'Accept': 'application/json', 'X-CSRF-TOKEN': csrf }
+            });
+            if (res.ok) window.location.reload();
+        });
+    });
+    document.querySelectorAll('.sched-run-btn').forEach(function (btn) {
+        btn.addEventListener('click', async function () {
+            const id = btn.getAttribute('data-id');
+            const orig = btn.innerHTML;
+            btn.disabled = true;
+            btn.innerHTML = '<i class="fa fa-spinner fa-spin"></i> Running…';
+            try {
+                const { ok, data } = await postJson(SCHED_BASE_URL + '/' + encodeURIComponent(id) + '/run', {});
+                alert(ok && data.ok ? ('Completed (' + (data.status || 'ok') + '):\n\n' + (data.preview || '')) : ('Failed: ' + (data.error || 'Unknown error')));
+                if (ok && data.ok) window.location.reload();
+            } catch (e) {
+                alert('Error: ' + e.message);
+            } finally {
+                btn.disabled = false;
+                btn.innerHTML = orig;
+            }
+        });
+    });
+    const resetSchedBtn = document.getElementById('btn-reset-sched');
+    if (resetSchedBtn) {
+        resetSchedBtn.addEventListener('click', function () {
+            document.getElementById('sched-form-id').value = '';
+            document.getElementById('sched-form-name').value = '';
+            document.getElementById('sched-form-cron').value = '0 8 * * 1';
+            document.getElementById('sched-form-prompt').value = '';
+            document.getElementById('sched-form-webhook').checked = true;
+            document.getElementById('sched-form-status').textContent = '';
+        });
+    }
+    const saveSchedBtn = document.getElementById('btn-save-sched');
+    if (saveSchedBtn) {
+        saveSchedBtn.addEventListener('click', async function () {
+            const st = document.getElementById('sched-form-status');
+            const name = (document.getElementById('sched-form-name').value || '').trim();
+            const cron = (document.getElementById('sched-form-cron').value || '').trim();
+            const prompt = (document.getElementById('sched-form-prompt').value || '').trim();
+            if (!name || !cron || prompt.length < 5) {
+                st.innerHTML = '<span class="text-danger">Job name, 5-field cron, and prompt are required.</span>';
+                return;
+            }
+            st.innerHTML = '<span class="text-muted"><i class="fa fa-spinner fa-spin"></i> Saving…</span>';
+            try {
+                const { ok, data } = await postJson(SCHED_BASE_URL, {
+                    id: (document.getElementById('sched-form-id').value || '').trim(),
+                    name: name,
+                    cron: cron,
+                    prompt: prompt,
+                    send_webhook: document.getElementById('sched-form-webhook').checked,
+                    enabled: true
+                });
+                if (ok && data.ok) {
+                    window.location.reload();
+                } else {
+                    st.innerHTML = '<span class="text-danger">' + escAttr(data.error || data.message || 'Failed to save schedule') + '</span>';
                 }
             } catch (e) {
                 st.innerHTML = '<span class="text-danger">' + escAttr(e.message) + '</span>';

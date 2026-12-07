@@ -25,6 +25,7 @@ require_once __DIR__.'/../src/Services/SkillLibraryStore.php';
 require_once __DIR__.'/../src/Services/SharedInvestigationStore.php';
 require_once __DIR__.'/../src/Services/FeedbackStore.php';
 require_once __DIR__.'/../src/Services/PersonaStore.php';
+require_once __DIR__.'/../src/Services/ScheduledJobStore.php';
 
 use LibreNMS\Plugins\Ai\Services\AiAgentService;
 use LibreNMS\Plugins\Ai\Services\AttachmentStore;
@@ -40,6 +41,7 @@ use LibreNMS\Plugins\Ai\Services\McpClient;
 use LibreNMS\Plugins\Ai\Services\NativeLibreNmsToolset;
 use LibreNMS\Plugins\Ai\Services\PersonaStore;
 use LibreNMS\Plugins\Ai\Services\PluginBridgeManager;
+use LibreNMS\Plugins\Ai\Services\ScheduledJobStore;
 use LibreNMS\Plugins\Ai\Services\SelfDiagnosticsService;
 use LibreNMS\Plugins\Ai\Services\SettingsStore;
 use LibreNMS\Plugins\Ai\Services\SharedInvestigationStore;
@@ -368,7 +370,7 @@ assert(SettingsStore::normalizeDataBackend('mcp_only') === SettingsStore::BACKEN
 assert(SettingsStore::normalizeDataBackend('invalid') === SettingsStore::BACKEND_NATIVE_FIRST);
 $native = new NativeLibreNmsToolset();
 $nativeSchemas = $native->getTools();
-assert(count($nativeSchemas) === 37);
+assert(count($nativeSchemas) === 38);
 assert(NativeLibreNmsToolset::handlesTool('device_get') === true);
 assert(NativeLibreNmsToolset::handlesTool('device_ports') === true);
 assert(NativeLibreNmsToolset::handlesTool('oxidized_config_get') === true);
@@ -607,5 +609,34 @@ foreach (['device_get', 'port_get', 'port_graph', 'device_graph', 'sensor_graph'
 $picked = array_column(AiAgentService::selectToolsForQuery($manyTools, 'Render the 24h port_bits and port_errors RRD graphs for port_id=36551', ['port_id' => 36551], 20), 'name');
 assert(in_array('port_graph', $picked, true) && in_array('device_graph', $picked, true) && in_array('sensor_graph', $picked, true));
 echo "PASS Smart tool selection prioritizes graph & keyword-matched tools over unmentioned plugin tools\n";
+
+// 30. ScheduledJobStore (CRUD + 5-field cron matcher) & oxidized_fleet_drift / /drift-audit
+assert(ScheduledJobStore::isValidCron('0 8 * * 1') === true);
+assert(ScheduledJobStore::isValidCron('*/15 9-17 * * 1-5') === true);
+assert(ScheduledJobStore::isValidCron('invalid cron') === false);
+$mon8am = strtotime('2026-12-07 08:00:00'); // Monday 08:00
+assert(ScheduledJobStore::isDue('0 8 * * 1', $mon8am) === true);
+assert(ScheduledJobStore::isDue('0 9 * * 1', $mon8am) === false);
+assert(ScheduledJobStore::isDue('*/15 * * * *', $mon8am) === true);
+
+$schFile = tempnam(sys_get_temp_dir(), 'ai-sched-');
+@unlink($schFile);
+$schStore = new ScheduledJobStore($schFile);
+$job = $schStore->save([
+    'name' => 'Weekly Drift Check',
+    'cron' => '0 8 * * 1',
+    'prompt' => 'Run oxidized_fleet_drift across all aos8 switches.',
+    'send_webhook' => true,
+]);
+assert(str_starts_with($job['id'], 'sch_') && count($schStore->listAll()) === 1);
+assert($schStore->toggle($job['id'], false) === true && $schStore->get($job['id'])['enabled'] === false);
+$schStore->markRun($job['id'], 'ok (sent)', $mon8am);
+assert($schStore->get($job['id'])['last_status'] === 'ok (sent)');
+assert($schStore->delete($job['id']) === true && count($schStore->listAll()) === 0);
+@unlink($schFile);
+
+assert(NativeLibreNmsToolset::handlesTool('oxidized_fleet_drift') === true);
+assert(in_array('/drift-audit', array_column(SettingsStore::allRunbooks(), 'command'), true));
+echo "PASS ScheduledJobStore (CRUD + cron matcher) & oxidized_fleet_drift / /drift-audit\n";
 
 echo "All unit tests passed.\n";

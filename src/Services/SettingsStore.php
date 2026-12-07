@@ -781,6 +781,11 @@ PROMPT;
                 'prompt' => 'Run change_impact_correlation (48h) and oxidized_diff (for any flagged devices) to correlate recent reboots, OS/firmware upgrades, and config changes against subsequent alert bursts or interface/BGP regressions.',
             ],
             [
+                'command' => '/drift-audit',
+                'label' => 'Fleet Oxidized Config-Drift Auditor',
+                'prompt' => 'Run oxidized_fleet_drift across the specified OS or site/hostname group to compare running configs against our Golden Baseline (remote syslog, NTP, SNMPv3, SSH/Telnet, AAA/RADIUS). Output a Drift Compliance Matrix highlighting outlier devices and exact remediation CLI commands for:',
+            ],
+            [
                 'command' => '/rule',
                 'label' => 'LibreNMS Alert Rule Helper',
                 'prompt' => 'Help me design a LibreNMS Alert Rule (conditions, SQL/macros, severity, delay, and exclusion recommendations) for the following requirement:',

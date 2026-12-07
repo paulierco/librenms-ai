@@ -70,6 +70,7 @@
                 } else {
                     html.push(
                         '<div style="position:relative;margin:6px 0;">' +
+                        '<button type="button" data-drawer-dl="1" data-lang="' + escapeHtml((cb.lang || '').toLowerCase()) + '" style="position:absolute;top:5px;right:48px;font-size:10px;padding:2px 6px;border-radius:4px;border:1px solid rgba(128,128,128,0.35);background:rgba(128,128,128,0.2);color:inherit;cursor:pointer;">Save</button>' +
                         '<button type="button" data-drawer-copy="1" style="position:absolute;top:5px;right:5px;font-size:10px;padding:2px 6px;border-radius:4px;border:1px solid rgba(128,128,128,0.35);background:rgba(128,128,128,0.2);color:inherit;cursor:pointer;">Copy</button>' +
                         '<pre style="background:rgba(0,0,0,0.08);padding:8px 10px;border-radius:6px;overflow-x:auto;font-size:12px;margin:0;"><code>' + escapeHtml(cb.code) + '</code></pre>' +
                         '</div>'
@@ -379,6 +380,21 @@
                         btn.textContent = 'Copied!';
                         setTimeout(function () { btn.textContent = 'Copy'; }, 1400);
                     });
+                });
+            });
+            box.querySelectorAll('[data-drawer-dl]').forEach(function (btn) {
+                btn.addEventListener('click', function () {
+                    const codeEl = btn.parentElement.querySelector('code');
+                    if (!codeEl) return;
+                    const lang = (btn.getAttribute('data-lang') || '').toLowerCase();
+                    const extMap = { yaml: 'yml', yml: 'yml', ansible: 'yml', bash: 'sh', sh: 'sh', json: 'json', sql: 'sql', ios: 'cfg', aos: 'cfg', aos8: 'cfg', config: 'cfg' };
+                    const ext = extMap[lang] || 'txt';
+                    const blob = new Blob([codeEl.textContent || ''], { type: 'text/plain;charset=utf-8' });
+                    const a = document.createElement('a');
+                    a.href = URL.createObjectURL(blob);
+                    a.download = 'librenms-ai-snippet.' + ext;
+                    a.click();
+                    setTimeout(function () { URL.revokeObjectURL(a.href); }, 1000);
                 });
             });
 
@@ -918,6 +934,17 @@
 
         document.getElementById('lnms-ai-drawer-close').addEventListener('click', function () {
             setDrawerOpen(false);
+        });
+
+        // Global keyboard shortcut: Alt+A or Ctrl+Shift+K toggles the AI Drawer from any LibreNMS page
+        document.addEventListener('keydown', function (e) {
+            if ((e.altKey && (e.key === 'a' || e.key === 'A')) || ((e.ctrlKey || e.metaKey) && e.shiftKey && (e.key === 'K' || e.key === 'k'))) {
+                e.preventDefault();
+                setDrawerOpen(!open);
+                if (open) setTimeout(function () { inputEl.focus(); }, 100);
+            } else if (e.key === 'Escape' && open) {
+                setDrawerOpen(false);
+            }
         });
 
         newEl.addEventListener('click', function () {
