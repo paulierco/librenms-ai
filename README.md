@@ -26,16 +26,16 @@ A native LibreNMS v2 Composer plugin (`community/librenms-ai`) bringing **autono
 ## Complete Feature List
 
 ### 1. Embedded UI Surfaces
-- **Top-Bar `AI` Button & Slide-Over Drawer:** Context-aware sparkle **AI** button next to `Alerts` on every LibreNMS page (auto-detects `device_id`, `port_id`, or `alert_id` from the URL).
-- **Full-Page AI Workspace (`/plugin/ai`):** Live RBAC-scoped **Active Alerts** sidebar, per-user private **Chat History** (search, pin, delete), **Auto Feed** inbox (`ai:watch` & `ai:digest` history), **💡 Memories** manager, **My Prefs**, **AI Persona** & **Model Profile** selectors, file/PDF attachments, clickable **Follow-Up Chips**, **Mermaid.js** topology diagrams, compact click-to-zoom **inline RRD graphs**, and progressive streaming replies.
-- **Native Device AI Tab (`/device/{id}/ai`):** 1-click **Diagnose**, **Timeline**, **Topology Map**, **Upgrade Check**, and **Copy / PDF / `.md` / Share** export buttons.
+- **Top-Bar `AI` Button & Slide-Over Drawer:** Context-aware sparkle **AI** button next to `Alerts` on every LibreNMS page (auto-detects `device_id`, `port_id`, or `alert_id` from the URL), toggleable from anywhere via **`Alt+A`** or **`Ctrl+Shift+K`**.
+- **Full-Page AI Workspace (`/plugin/ai`):** Live RBAC-scoped **Active Alerts** sidebar, per-user private **Chat History** (search, pin, delete), **Auto Feed** inbox (`ai:watch`, `ai:digest` & scheduled jobs), **💡 Memories** manager, **My Prefs**, **AI Persona** & **Model Profile** selectors, **`@device`** hostname autocomplete, file/PDF attachments, clickable **Follow-Up Chips**, **Mermaid.js** topology diagrams, compact click-to-zoom **inline RRD graphs**, downloadable code-block scripts (`.yml`/`.sh`/`.cfg`), and progressive streaming replies.
+- **Native Device AI Tab (`/device/{id}/ai`):** 1-click **Diagnose**, **Timeline**, **Topology Map**, **Upgrade Check**, **Save to Notes** (appends timestamped RCA to LibreNMS `devices.notes`), and full **Copy / PDF / `.md` / Save Pattern / Remember / Share / 👍 / 👎** action bar.
 - **Native Port-Page AI Tab:** Port-focused AI troubleshooting right on any interface page with inline `port_bits`/`port_errors` RRD graphs and **Copy / PDF / `.md`** export.
 - **Native Dashboard Widget:** Click **Add Widgets → LibreNMS AI Assistant** on any LibreNMS Dashboard for 1-click Morning Briefings, Alert Correlation, Self-Health checks, and Quick Ask.
 
-### 2. Native Direct Engine (37 Tools) + Optional MCP Backup
+### 2. Native Direct Engine (39 Tools) + Optional MCP Backup
 Runs in **Native Direct + MCP Backup** (default), **Native Direct Only** (100% standalone, no MCP container needed), or **MCP Only** mode:
-- **Core Inventory & L2/L3:** `devices_list`, `device_get`, `device_ports`, `port_get`, `ports_search`, `alerts_get`, `alert_get_by_id`, `alert_rules_list`, `logs_eventlog`, `logs_syslog`, `logs_alertlog`, `sensors_list`, `bgp_list`, `ospf_list`, `links_list`, `fdb_search`, `arp_search`, `vlans_list`, `nac_list` (`ports_nac`), `device_outages`, `device_availability`.
-- **Oxidized Config & Change Tracking:** `oxidized_list`, `oxidized_config_get`, `oxidized_config_search`, `oxidized_versions`, `oxidized_diff`.
+- **Core Inventory & L2/L3:** `devices_list`, `device_get`, `device_ports`, `port_get`, `ports_search`, `alerts_get`, `alert_get_by_id`, `alert_rules_list`, `logs_eventlog`, `logs_syslog`, `logs_alertlog`, `sensors_list`, `bgp_list`, `ospf_list`, `links_list`, `fdb_search`, `arp_search`, `vlans_list`, `nac_list` (`ports_nac`), `client_locate` (1-query IP/MAC/802.1X endpoint locator separating edge access ports from LLDP/CDP uplinks), `device_outages`, `device_availability`.
+- **Oxidized Config & Change Tracking:** `oxidized_list`, `oxidized_config_get`, `oxidized_config_search`, `oxidized_versions`, `oxidized_diff`, `oxidized_fleet_drift` (multi-device Golden Baseline config-drift auditor).
 - **Inline LibreNMS RRD Graphs:** `device_graph`, `port_graph`, `sensor_graph` (rendered side-by-side at the top of replies with click-to-zoom).
 - **AIOps & Security Engines:**
   - `correlate_active_alerts` — Alert storm root-cause correlator (clusters active alerts by location, LLDP/CDP topology, and time window).
@@ -53,12 +53,13 @@ Runs in **Native Direct + MCP Backup** (default), **Native Direct Only** (100% s
 - **Editable NOC Skills Library (`skills_list` & `skill_get`):** Ships 5 starter NOC SOPs (`aos8-virtual-chassis-triage`, `bgp-session-flap-investigation`, `nac-8021x-client-troubleshooting`, `failing-sfp-optic-triage`, `aos-to-hpe-huawei-migration`) automatically injected when query keywords match. Every skill can be edited, toggled, or deleted in **Settings → Models & Runbooks** (with a **Restore Starters** button).
 - **Editable AI Agent Personas:** Ships 4 starter roles (`NOC Generalist`, `Security Analyst`, `Switch & AOS8 Specialist`, `Migration & Ansible Architect`) — rename, edit instructions, bind a preferred LLM model profile, add custom personas, or delete/restore starters in **Settings → Models & Runbooks**.
 - **Global Vendor PDF Manual Library (`knowledge_search_manuals`):** Full-text BM25 / SQLite FTS5 search across uploaded or folder-scanned vendor PDFs and release notes with exact filename & page citations.
-- **25+ Built-In Slash Runbooks + Custom Runbooks:** `/digest`, `/health`, `/morning`, `/handover`, `/correlate`, `/incident-correlate`, `/recommend-alerts`, `/regression-check`, `/audit`, `/trace`, `/timeline`, `/capacity`, `/postmortem`, `/alert-audit`, `/changes`, `/blast-radius`, `/security-audit`, `/maintenance`, `/playbook`, `/compliance`, `/compare`, `/upgrade-check`, `/migrate`, `/topology`, `/rule`.
+- **27+ Built-In Slash Runbooks + Custom Runbooks:** `/digest`, `/health`, `/morning`, `/handover`, `/correlate`, `/incident-correlate`, `/recommend-alerts`, `/regression-check`, `/drift-audit`, `/locate`, `/audit`, `/trace`, `/timeline`, `/capacity`, `/postmortem`, `/alert-audit`, `/changes`, `/blast-radius`, `/security-audit`, `/maintenance`, `/playbook`, `/compliance`, `/compare`, `/upgrade-check`, `/migrate`, `/topology`, `/rule`.
 
 ### 4. Autonomous Operations, CLI, Ticketing, ChatOps & Collaboration
 - **CLI Commands:**
   - `php artisan ai:ask "<question>"` — Interactive terminal AIOps assistant (`--device=`, `--persona=`, `--model=`, `--json`).
   - `php artisan ai:watch` — Autonomous alert watcher (cron every 5 min) that auto-triages new alerts, records them in the **Auto Feed** inbox, and posts root-cause cards to Slack/Teams/Telegram/Webhook.
+  - `php artisan ai:run-schedules` — Evaluates admin-defined **Scheduled Custom AI Automations** (5-field cron expressions in Settings → Proactive Digest).
   - `php artisan ai:triage-alert <alert_id>` — On-demand single-alert deep triage to webhook.
   - `php artisan ai:digest` — Scheduled 24h NOC briefing to Slack/Teams/Telegram/Webhook (`--dry-run` supported).
   - `php artisan ai:security-report` — Weekly Security & Capacity Scorecard CLI (`--send` to webhook).
@@ -66,9 +67,10 @@ Runs in **Native Direct + MCP Backup** (default), **Native Direct Only** (100% s
 - **1-Click Incident Ticketing:** Create pre-filled incident tickets directly from any AI answer in **Jira**, **ServiceNow**, **GLPI**, or a generic **Webhook**.
 - **Two-Way ChatOps Webhook (`POST /plugin/ai/chatops/webhook`):** Query LibreNMS AI from Slack, Telegram, or custom bots (token-authenticated, strictly read-only).
 - **Shareable Team Investigation Snapshots:** Click **Share** on any AI reply to generate a read-only internal link (`/plugin/ai/shared/{id}`) preserving the prompt, RCA, RRD graphs, and tool trace (with Print/PDF and creator/admin revoke).
-- **AI Answer Feedback (👍 / 👎) & Quality Analytics:** Rate answers with optional notes and track helpfulness %, per-model accuracy, and estimated USD spend in **Settings → Usage & Knowledge**.
+- **AI Answer Feedback (👍 / 👎), Quality Analytics & JSON Backup/Restore:** Rate answers from any UI surface with optional notes, track helpfulness % and estimated USD spend, and export/import all Skills, Personas, Schedules, Memories, and Runbooks as a single JSON backup in **Settings → Usage & Knowledge**.
 
-### 5. Opt-In Web Search, Read-Only Live SSH & Security Guardrails
+### 5. Opt-In Live Diagnostics, Web Search, Live SSH & Security Guardrails
+- **Live Reachability Tools (`net_ping`, `net_traceroute`, `net_dns_lookup`):** Opt-in, zero-shell-interpolation live ICMP ping, traceroute/`mtr`, and DNS lookups from the LibreNMS server with device RBAC enforcement.
 - **Web Search + HTTP/HTTPS/SOCKS5 Proxy (`web_search`):** Supports DuckDuckGo, SearXNG (with automatic HTML fallback), Brave, and Tavily — with optional proxy forwarding for LLM traffic.
 - **Read-Only Live SSH CLI Runner (`device_ssh_show`):** Uses LibreNMS's bundled `phpseclib3` with a strict read-only `show`/`display` allowlist, encrypted credentials, Require-Approval or Auto-Run mode, RBAC, and Eventlog audit logging.
 - **Security & Cost Controls:** Strictly Read-Only by default (optional admin-only Human-in-the-Loop guarded Read-Write with Destructive-Delete Guard), per-user daily token/request budget limits, and all API keys/tokens encrypted at rest in `plugins.settings`.
@@ -158,6 +160,9 @@ You can also upload PDFs, scan a local folder, or run a live **Test Manual Searc
 ## Autonomous Operations Cron Examples
 
 ```cron
+# Evaluate Scheduled Custom AI Automations every minute
+* * * * * librenms cd /opt/librenms && php artisan ai:run-schedules
+
 # Autonomous Alert Watcher (auto-triage new alerts every 5 minutes)
 */5 * * * * librenms cd /opt/librenms && php artisan ai:watch
 
