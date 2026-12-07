@@ -361,6 +361,32 @@
             });
             bar.appendChild(shBtn);
 
+            if (@json((bool) $isAdmin)) {
+                const noteBtn = document.createElement('button');
+                noteBtn.type = 'button';
+                noteBtn.className = 'btn btn-default btn-xs';
+                noteBtn.title = 'Append this AI RCA summary to LibreNMS Device Notes';
+                noteBtn.innerHTML = '<i class="fa fa-sticky-note-o"></i> Save to Notes';
+                noteBtn.addEventListener('click', async function () {
+                    if (!confirm('Append this AI diagnosis to ' + DEV_HOST + ' LibreNMS Notes?')) return;
+                    noteBtn.disabled = true;
+                    noteBtn.innerHTML = '<i class="fa fa-spinner fa-spin"></i> Saving…';
+                    try {
+                        const r = await fetch(@json(route('ai_plugin.device.notes.append', ['deviceId' => $devId])), {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-CSRF-TOKEN': CSRF },
+                            body: JSON.stringify({ note: raw })
+                        });
+                        noteBtn.innerHTML = r.ok ? '<i class="fa fa-check text-success"></i> Saved to Notes' : '<i class="fa fa-sticky-note-o"></i> Save to Notes';
+                        if (!r.ok) noteBtn.disabled = false;
+                    } catch (e) {
+                        noteBtn.innerHTML = '<i class="fa fa-sticky-note-o"></i> Save to Notes';
+                        noteBtn.disabled = false;
+                    }
+                });
+                bar.appendChild(noteBtn);
+            }
+
             const sendDevFb = async function (rating, btnEl, otherBtn) {
                 let reason = '';
                 if (rating === 'down') {

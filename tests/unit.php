@@ -26,6 +26,7 @@ require_once __DIR__.'/../src/Services/SharedInvestigationStore.php';
 require_once __DIR__.'/../src/Services/FeedbackStore.php';
 require_once __DIR__.'/../src/Services/PersonaStore.php';
 require_once __DIR__.'/../src/Services/ScheduledJobStore.php';
+require_once __DIR__.'/../src/Services/NetworkDiagService.php';
 
 use LibreNMS\Plugins\Ai\Services\AiAgentService;
 use LibreNMS\Plugins\Ai\Services\AttachmentStore;
@@ -39,6 +40,7 @@ use LibreNMS\Plugins\Ai\Services\LlmClient;
 use LibreNMS\Plugins\Ai\Services\ManualLibraryStore;
 use LibreNMS\Plugins\Ai\Services\McpClient;
 use LibreNMS\Plugins\Ai\Services\NativeLibreNmsToolset;
+use LibreNMS\Plugins\Ai\Services\NetworkDiagService;
 use LibreNMS\Plugins\Ai\Services\PersonaStore;
 use LibreNMS\Plugins\Ai\Services\PluginBridgeManager;
 use LibreNMS\Plugins\Ai\Services\ScheduledJobStore;
@@ -370,7 +372,7 @@ assert(SettingsStore::normalizeDataBackend('mcp_only') === SettingsStore::BACKEN
 assert(SettingsStore::normalizeDataBackend('invalid') === SettingsStore::BACKEND_NATIVE_FIRST);
 $native = new NativeLibreNmsToolset();
 $nativeSchemas = $native->getTools();
-assert(count($nativeSchemas) === 38);
+assert(count($nativeSchemas) === 39);
 assert(NativeLibreNmsToolset::handlesTool('device_get') === true);
 assert(NativeLibreNmsToolset::handlesTool('device_ports') === true);
 assert(NativeLibreNmsToolset::handlesTool('oxidized_config_get') === true);
@@ -638,5 +640,15 @@ assert($schStore->delete($job['id']) === true && count($schStore->listAll()) ===
 assert(NativeLibreNmsToolset::handlesTool('oxidized_fleet_drift') === true);
 assert(in_array('/drift-audit', array_column(SettingsStore::allRunbooks(), 'command'), true));
 echo "PASS ScheduledJobStore (CRUD + cron matcher) & oxidized_fleet_drift / /drift-audit\n";
+
+// 31. NetworkDiagService target sanitization & client_locate / /locate
+assert(NetworkDiagService::sanitizeTarget('192.0.2.10') === '192.0.2.10');
+assert(NetworkDiagService::sanitizeTarget('switch0-7.berlin') === 'switch0-7.berlin');
+assert(NetworkDiagService::sanitizeTarget('192.0.2.10; rm -rf /') === null);
+assert(NetworkDiagService::sanitizeTarget('-f 192.0.2.10') === null);
+assert(NetworkDiagService::handlesTool('net_ping') === true && NetworkDiagService::handlesTool('net_traceroute') === true && NetworkDiagService::handlesTool('net_dns_lookup') === true);
+assert(NativeLibreNmsToolset::handlesTool('client_locate') === true);
+assert(in_array('/locate', array_column(SettingsStore::allRunbooks(), 'command'), true));
+echo "PASS NetworkDiagService target sanitizer & client_locate / /locate\n";
 
 echo "All unit tests passed.\n";

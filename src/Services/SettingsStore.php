@@ -85,6 +85,7 @@ PROMPT;
             'enable_slash_runbooks' => (bool) self::cfg($cfgKey.'.enable_slash_runbooks', true),
             'enable_history' => (bool) self::cfg($cfgKey.'.enable_history', true),
             'enable_memories' => (bool) self::cfg($cfgKey.'.enable_memories', true),
+            'enable_net_diag' => (bool) self::cfg($cfgKey.'.enable_net_diag', false),
             'history_max_conversations' => self::clampInt((int) self::cfg($cfgKey.'.history_max_conversations', 30), 5, 100),
             'history_retention_days' => self::clampInt((int) self::cfg($cfgKey.'.history_retention_days', 0), 0, 365),
             'allowed_access' => self::normalizeAccess((string) self::cfg($cfgKey.'.allowed_access', 'all')),
@@ -349,6 +350,9 @@ PROMPT;
         if (array_key_exists('enable_memories', $stored)) {
             $defaults['enable_memories'] = (bool) $stored['enable_memories'];
         }
+        if (array_key_exists('enable_net_diag', $stored)) {
+            $defaults['enable_net_diag'] = (bool) $stored['enable_net_diag'];
+        }
         if (! empty($stored['chatops_token_encrypted']) && is_string($stored['chatops_token_encrypted'])) {
             $dec = self::decryptSecret($stored['chatops_token_encrypted']);
             if ($dec !== '') {
@@ -429,6 +433,7 @@ PROMPT;
             $next['enable_slash_runbooks'] = ! empty($input['enable_slash_runbooks']);
             $next['enable_history'] = ! empty($input['enable_history']);
             $next['enable_memories'] = ! empty($input['enable_memories']);
+            $next['enable_net_diag'] = ! empty($input['enable_net_diag']);
             $next['history_max_conversations'] = self::clampInt((int) ($input['history_max_conversations'] ?? 30), 5, 100);
             $next['history_retention_days'] = self::clampInt((int) ($input['history_retention_days'] ?? 0), 0, 365);
             $next['allowed_access'] = self::normalizeAccess((string) ($input['allowed_access'] ?? 'all'));
@@ -784,6 +789,11 @@ PROMPT;
                 'command' => '/drift-audit',
                 'label' => 'Fleet Oxidized Config-Drift Auditor',
                 'prompt' => 'Run oxidized_fleet_drift across the specified OS or site/hostname group to compare running configs against our Golden Baseline (remote syslog, NTP, SNMPv3, SSH/Telnet, AAA/RADIUS). Output a Drift Compliance Matrix highlighting outlier devices and exact remediation CLI commands for:',
+            ],
+            [
+                'command' => '/locate',
+                'label' => '1-Query Endpoint / Client Locator (IP, MAC, 802.1X)',
+                'prompt' => 'Run client_locate for the specified IP address, MAC address, or 802.1X username and report the exact edge access switch, switchport, VLAN, NAC auth status, and any port errors for:',
             ],
             [
                 'command' => '/rule',

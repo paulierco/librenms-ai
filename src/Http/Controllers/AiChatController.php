@@ -1088,4 +1088,43 @@ final class AiChatController extends Controller
 
         return response()->json(['ok' => true, 'feedback' => $entry]);
     }
+
+    public function appendDeviceNote(Request $request, int $deviceId): JsonResponse
+    {
+        abort_unless(AiServiceProvider::isEnabled(), 404);
+        abort_unless(SettingsStore::canUserUseAi($request->user()), 403);
+
+        $validated = $request->validate([
+            'note' => ['required', 'string', 'min:5', 'max:8000'],
+        ]);
+
+        if (! class_exists(Device::class)) {
+            return response()->json(['ok' => false, 'error' => 'Device model unavailable.'], 500);
+        }
+
+        $device = Device::query()->find($deviceId);
+        if ($device === null) {
+            return response()->json(['ok' => false, 'error' => 'Device not found.'], 404);
+        }
+
+        $user = $request->user();
+        if (! SettingsStore::isAdminUser($user) && ! Gate::allows('update', $device)) {
+            return response()->json(['ok' => false, 'error' => 'Only administrators or device editors can update Device Notes.'], 403);
+        }
+
+        $username = (string) ($user?->username ?? 'noc');
+        $stamp = gmdate('Y-m-d H:i').' UTC';
+        $cleanNote = trim((string) $validated['note']);
+        if (mb_strlen($cleanNote) > 3500) {
+            $cleanNote = mb_substr($cleanNote, 0, 3500)."\n...[truncated]";
+        }
+        $block = "\n--- [LibreNMS AI RCA — {$stamp} by {$username}] ---\n{$cleanNote}\n";
+        $existing = trim((string) ($device->notes ?? ''));
+        $device->notes = $existing === '' ? ltrim($block) : ($existing."\n".$block);
+        $device->save();
+
+        WriteActionManager::logAuditEvent($username, 'device_note_append', ['device_id' => $deviceId], true);
+
+        return response()->json(['ok' => true, 'device_id' => $deviceId]);
+    }
 }

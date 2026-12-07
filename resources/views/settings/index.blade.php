@@ -402,6 +402,9 @@
                         <div class="checkbox" style="margin-top: 6px;">
                             <label><input type="checkbox" name="enable_memories" value="1" @checked(old('enable_memories', $settings['enable_memories'] ?? true))> Enable Autonomous AI Memories (<code>memory_save</code> / <code>memory_list</code> &amp; recall)</label>
                         </div>
+                        <div class="checkbox" style="margin-top: 6px;">
+                            <label><input type="checkbox" name="enable_net_diag" value="1" @checked(old('enable_net_diag', $settings['enable_net_diag'] ?? false))> Enable Live Reachability Tools (<code>net_ping</code>, <code>net_traceroute</code>, <code>net_dns_lookup</code>)</label>
+                        </div>
                     </div>
                     <div class="col-md-5">
                         <div class="form-group">
@@ -1298,6 +1301,28 @@
                     @endforeach
                 </ul>
             @endif
+        </div>
+    </div>
+
+    {{-- 8c. AI Configuration Backup & Restore (Export / Import JSON) --}}
+    <div class="panel panel-default" style="margin-top: 20px;">
+        <div class="panel-heading">
+            <strong><i class="fa fa-archive"></i> AI Configuration Backup &amp; Restore (JSON)</strong>
+        </div>
+        <div class="panel-body">
+            <p class="help-block" style="margin-top:0;">
+                Export or restore all your <strong>NOC Skills, AI Personas, Scheduled Automations, Global Team Memories, and Custom Runbooks</strong> as a single JSON bundle (encrypted API keys and passwords are excluded for security).
+            </p>
+            <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
+                <a href="{{ route('ai_plugin.settings.backup.export') }}" class="btn btn-default btn-sm">
+                    <i class="fa fa-download"></i> Export Backup JSON
+                </a>
+                <form method="POST" action="{{ route('ai_plugin.settings.backup.import') }}" enctype="multipart/form-data" style="display:flex;align-items:center;gap:8px;margin:0;">
+                    @csrf
+                    <input type="file" name="backup_file" accept=".json,application/json" required style="font-size:12px;">
+                    <button type="submit" class="btn btn-primary btn-sm"><i class="fa fa-upload"></i> Import Backup JSON</button>
+                </form>
+            </div>
         </div>
     </div>
     </div>

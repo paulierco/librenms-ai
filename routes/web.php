@@ -124,6 +124,11 @@ Route::middleware(['web', 'auth'])->prefix('plugin/ai')->name('ai_plugin.')->gro
     Route::post('/feedback', [AiChatController::class, 'submitFeedback'])
         ->name('feedback.submit');
 
+    // Append AI RCA summary into LibreNMS native Device Notes (admin/write authorized)
+    Route::post('/device/{deviceId}/notes', [AiChatController::class, 'appendDeviceNote'])
+        ->whereNumber('deviceId')
+        ->name('device.notes.append');
+
     // Admin Settings UI
     Route::get('/settings', [AiSettingsController::class, 'show'])
         ->name('settings');
@@ -208,6 +213,13 @@ Route::middleware(['web', 'auth'])->prefix('plugin/ai')->name('ai_plugin.')->gro
     Route::delete('/settings/schedules/{jobId}', [AiSettingsController::class, 'deleteSchedule'])
         ->where('jobId', 'sch_[a-f0-9]{8,24}')
         ->name('settings.schedules.delete');
+
+    // AI Configuration Backup & Restore (Export / Import JSON — excludes secrets)
+    Route::get('/settings/backup/export', [AiSettingsController::class, 'exportBackup'])
+        ->name('settings.backup.export');
+
+    Route::post('/settings/backup/import', [AiSettingsController::class, 'importBackup'])
+        ->name('settings.backup.import');
 });
 
 // Two-Way ChatOps Webhook (Slack / Telegram / Generic — token-authenticated, strictly read-only)

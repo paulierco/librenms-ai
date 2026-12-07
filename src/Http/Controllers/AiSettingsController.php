@@ -535,6 +535,7 @@ final class AiSettingsController extends Controller
             'enable_slash_runbooks' => $request->boolean('enable_slash_runbooks'),
             'enable_history' => $request->boolean('enable_history'),
             'enable_memories' => $request->boolean('enable_memories'),
+            'enable_net_diag' => $request->boolean('enable_net_diag'),
             'history_max_conversations' => $validated['history_max_conversations'] ?? 30,
             'history_retention_days' => $validated['history_retention_days'] ?? 0,
             'allowed_access' => $validated['allowed_access'] ?? 'all',
@@ -699,6 +700,94 @@ final class AiSettingsController extends Controller
         } catch (Throwable $e) {
             return response()->json(['ok' => false, 'error' => $e->getMessage()], 422);
         }
+    }
+
+    public function exportBackup(Request $request): \Symfony\Component\HttpFoundation\Response
+    {
+        $this->authorizeAdmin($request);
+
+        $cfg = SettingsStore::all(true);
+        $kb = new KnowledgeStore();
+        $bundle = [
+            'schema' => 'librenms-ai-backup-v1',
+            'exported_at' => gmdate('c'),
+            'skills' => (new SkillLibraryStore())->listAll(),
+            'personas' => (new PersonaStore())->listAll(),
+            'schedules' => (new ScheduledJobStore())->listAll(),
+            'global_rules' => $kb->listGlobalRules(),
+            'global_patterns' => $kb->listGlobalPatterns(),
+            'custom_runbooks' => (array) ($cfg['custom_runbooks'] ?? []),
+            'knowledge_rules' => (string) ($cfg['knowledge_rules'] ?? ''),
+            'system_prompt' => (string) ($cfg['system_prompt'] ?? ''),
+        ];
+
+        $json = json_encode($bundle, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) ?: '{}';
+        $filename = 'librenms-ai-backup-'.gmdate('Y-m-d').'.json';
+
+        return response($json, 200, [
+            'Content-Type' => 'application/json; charset=UTF-8',
+            'Content-Disposition' => 'attachment; filename="'.$filename.'"',
+        ]);
+    }
+
+    public function importBackup(Request $request): RedirectResponse
+    {
+        $this->authorizeAdmin($request);
+
+        $request->validate([
+            'backup_file' => ['required', 'file', 'max:5120'],
+        ]);
+
+        $file = $request->file('backup_file');
+        if ($file === null || ! $file->isValid()) {
+            return redirect()->route('ai_plugin.settings')->with('ai_error', 'Invalid backup file.');
+        }
+
+        $decoded = json_decode((string) file_get_contents($file->getRealPath()), true);
+        if (! is_array($decoded) || ($decoded['schema'] ?? '') !== 'librenms-ai-backup-v1') {
+            return redirect()->route('ai_plugin.settings')->with('ai_error', 'Unrecognized LibreNMS AI backup JSON format.');
+        }
+
+        $counts = ['skills' => 0, 'personas' => 0, 'schedules' => 0, 'memories' => 0];
+        $skillStore = new SkillLibraryStore();
+        foreach ((array) ($decoded['skills'] ?? []) as $sk) {
+            if (is_array($sk) && ! empty($sk['name']) && ! empty($sk['instructions'])) {
+                $skillStore->saveCustom($sk);
+                $counts['skills']++;
+            }
+        }
+
+        $personaStore = new PersonaStore();
+        foreach ((array) ($decoded['personas'] ?? []) as $p) {
+            if (is_array($p) && ! empty($p['name'])) {
+                $personaStore->save($p);
+                $counts['personas']++;
+            }
+        }
+
+        $schedStore = new ScheduledJobStore();
+        foreach ((array) ($decoded['schedules'] ?? []) as $j) {
+            if (is_array($j) && ! empty($j['name']) && ! empty($j['prompt'])) {
+                $schedStore->save($j);
+                $counts['schedules']++;
+            }
+        }
+
+        $kb = new KnowledgeStore();
+        $user = $request->user();
+        $uid = isset($user->user_id) ? (int) $user->user_id : (int) ($user?->getAuthIdentifier() ?? 0);
+        $uname = (string) ($user?->username ?? 'admin');
+        foreach ((array) ($decoded['global_rules'] ?? []) as $r) {
+            if (is_array($r) && ! empty($r['text'])) {
+                $kb->addRule((string) $r['text'], 'global', $uid, $uname, (string) ($r['source'] ?? 'manual'));
+                $counts['memories']++;
+            }
+        }
+
+        return redirect()->route('ai_plugin.settings')->with(
+            'ai_success',
+            sprintf('Imported backup: %d skills, %d personas, %d schedules, %d global memories.', $counts['skills'], $counts['personas'], $counts['schedules'], $counts['memories'])
+        );
     }
 
     private function authorizeAdmin(Request $request): void

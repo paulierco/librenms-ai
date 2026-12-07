@@ -90,6 +90,7 @@ final class NativeLibreNmsToolset
             'alert_rule_coverage_gap',
             'change_impact_correlation',
             'oxidized_fleet_drift',
+            'client_locate',
         ];
     }
 
@@ -559,6 +560,17 @@ final class NativeLibreNmsToolset
                     ],
                 ],
             ],
+            [
+                'name' => 'client_locate',
+                'description' => '1-Query Endpoint Locator ("Where is this endpoint?"): accepts an IPv4 address, MAC address (any format), or 802.1X username and correlates ARP (ipv4_mac), FDB (ports_fdb), NAC (ports_nac), ports, VLANs, and LLDP/CDP links in one query — automatically separating probable edge access switchports from LLDP/CDP uplink trunk ports.',
+                'inputSchema' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'query' => ['type' => 'string', 'description' => 'IPv4 address, MAC address (aa:bb:cc:dd:ee:ff or aabb.ccdd.eeff), or 802.1X username'],
+                    ],
+                    'required' => ['query'],
+                ],
+            ],
         ];
     }
 
@@ -620,6 +632,7 @@ final class NativeLibreNmsToolset
             'alert_rule_coverage_gap' => $this->alertRuleCoverageGap($args),
             'change_impact_correlation' => $this->changeImpactCorrelation($args),
             'oxidized_fleet_drift' => $this->oxidizedFleetDrift($args),
+            'client_locate' => $this->clientLocate($args),
             default => throw new RuntimeException("Unsupported native tool: {$toolName}"),
         };
 
@@ -2589,6 +2602,145 @@ final class NativeLibreNmsToolset
             'devices_with_drift' => count(array_filter($results, static fn (array $r): bool => $r['drift_flags'] !== [])),
             'fetch_errors' => $fetchErrors,
             'audit_matrix' => $results,
+        ];
+    }
+
+    /** @return array<string, mixed> */
+    private function clientLocate(array $args): array
+    {
+        $raw = trim((string) ($args['query'] ?? ''));
+        if ($raw === '') {
+            throw new RuntimeException('client_locate requires a query (IP address, MAC address, or 802.1X username).');
+        }
+
+        $isIp = filter_var($raw, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4) !== false;
+        $cleanMac = strtolower(preg_replace('/[^a-f0-9]/i', '', $raw) ?? '');
+        $isMac = strlen($cleanMac) === 12;
+
+        $resolvedMacs = [];
+        $resolvedIps = [];
+        if ($isMac) {
+            $resolvedMacs[$cleanMac] = true;
+        }
+        if ($isIp) {
+            $resolvedIps[$raw] = true;
+        }
+
+        // 1. Check ARP table (ipv4_mac)
+        $arpQb = DB::table('ipv4_mac as m')
+            ->leftJoin('devices as d', 'd.device_id', '=', 'm.device_id')
+            ->leftJoin('ports as p', 'p.port_id', '=', 'm.port_id')
+            ->select(['m.ipv4_address', 'm.mac_address', 'm.device_id', 'd.hostname', 'p.ifName']);
+        $this->scopeByDevice($arpQb, 'm.device_id');
+        if ($isIp) {
+            $arpQb->where('m.ipv4_address', $raw);
+        } elseif ($isMac) {
+            $arpQb->whereRaw('LOWER(REPLACE(REPLACE(REPLACE(m.mac_address, ":", ""), "-", ""), ".", "")) = ?', [$cleanMac]);
+        } else {
+            $arpQb->whereRaw('1 = 0');
+        }
+        $arpRows = $arpQb->limit(20)->get()->map(static fn ($r) => (array) $r)->all();
+        foreach ($arpRows as $ar) {
+            $mNorm = strtolower(preg_replace('/[^a-f0-9]/i', '', (string) ($ar['mac_address'] ?? '')) ?? '');
+            if (strlen($mNorm) === 12) {
+                $resolvedMacs[$mNorm] = true;
+            }
+            if (! empty($ar['ipv4_address'])) {
+                $resolvedIps[(string) $ar['ipv4_address']] = true;
+            }
+        }
+
+        // 2. Check NAC table (ports_nac) by MAC, IP, or username
+        $nacRows = [];
+        if (Schema::hasTable('ports_nac')) {
+            $nacQb = DB::table('ports_nac as n')
+                ->leftJoin('devices as d', 'd.device_id', '=', 'n.device_id')
+                ->leftJoin('ports as p', 'p.port_id', '=', 'n.port_id')
+                ->select([
+                    'n.device_id', 'd.hostname', 'n.port_id', 'p.ifName', 'p.ifAlias', 'p.ifOperStatus',
+                    'n.mac_address', 'n.ip_address', 'n.username', 'n.vlan', 'n.method', 'n.authc_status', 'n.authz_status', 'n.domain',
+                ])
+                ->where('n.historical', 0);
+            $this->scopeByDevice($nacQb, 'n.device_id');
+            $macList = array_keys($resolvedMacs);
+            $ipList = array_keys($resolvedIps);
+            $nacQb->where(static function ($w) use ($raw, $macList, $ipList): void {
+                $w->where('n.username', 'like', '%'.$raw.'%');
+                if ($ipList !== []) {
+                    $w->orWhereIn('n.ip_address', $ipList);
+                }
+                foreach ($macList as $mc) {
+                    $w->orWhereRaw('LOWER(REPLACE(REPLACE(REPLACE(n.mac_address, ":", ""), "-", ""), ".", "")) = ?', [$mc]);
+                }
+            });
+            $nacRows = $nacQb->limit(20)->get()->map(static fn ($r) => (array) $r)->all();
+            foreach ($nacRows as $nr) {
+                $mNorm = strtolower(preg_replace('/[^a-f0-9]/i', '', (string) ($nr['mac_address'] ?? '')) ?? '');
+                if (strlen($mNorm) === 12) {
+                    $resolvedMacs[$mNorm] = true;
+                }
+                if (! empty($nr['ip_address'])) {
+                    $resolvedIps[(string) $nr['ip_address']] = true;
+                }
+            }
+        }
+
+        // 3. Check FDB table (ports_fdb) for all resolved MACs and separate edge access ports from LLDP/CDP uplinks
+        $accessPorts = [];
+        $uplinkPorts = [];
+        $macList = array_keys($resolvedMacs);
+        if ($macList !== []) {
+            $fdbQb = DB::table('ports_fdb as f')
+                ->join('devices as d', 'd.device_id', '=', 'f.device_id')
+                ->join('ports as p', 'p.port_id', '=', 'f.port_id')
+                ->leftJoin('vlans as v', 'v.vlan_id', '=', 'f.vlan_id')
+                ->select([
+                    'f.device_id', 'd.hostname', 'f.port_id', 'p.ifName', 'p.ifAlias', 'p.ifOperStatus',
+                    'p.ifSpeed', 'p.ifInErrors_delta', 'p.ifOutErrors_delta',
+                    'f.mac_address', 'v.vlan_vlan as vlan', 'v.vlan_name',
+                ]);
+            $this->scopeByDevice($fdbQb, 'f.device_id');
+            $fdbQb->where(static function ($w) use ($macList): void {
+                foreach ($macList as $mc) {
+                    $w->orWhereRaw('LOWER(REPLACE(REPLACE(REPLACE(f.mac_address, ":", ""), "-", ""), ".", "")) = ?', [$mc]);
+                }
+            });
+            $fdbRows = $fdbQb->limit(40)->get()->map(static fn ($r) => (array) $r)->all();
+
+            $portIds = array_values(array_unique(array_map(static fn (array $r): int => (int) $r['port_id'], $fdbRows)));
+            $uplinkPortSet = [];
+            if ($portIds !== []) {
+                $linkPortIds = DB::table('links')
+                    ->where('active', 1)
+                    ->whereIn('local_port_id', $portIds)
+                    ->pluck('local_port_id')
+                    ->all();
+                foreach ($linkPortIds as $lpid) {
+                    $uplinkPortSet[(int) $lpid] = true;
+                }
+            }
+
+            foreach ($fdbRows as $fr) {
+                $pid = (int) $fr['port_id'];
+                if (isset($uplinkPortSet[$pid])) {
+                    $fr['port_role'] = 'uplink_lldp_cdp';
+                    $uplinkPorts[] = $fr;
+                } else {
+                    $fr['port_role'] = 'probable_edge_access';
+                    $accessPorts[] = $fr;
+                }
+            }
+        }
+
+        return [
+            'source' => 'native_db',
+            'query' => $raw,
+            'resolved_ips' => array_keys($resolvedIps),
+            'resolved_macs' => array_keys($resolvedMacs),
+            'probable_access_ports' => $accessPorts,
+            'nac_sessions' => $nacRows,
+            'arp_entries' => $arpRows,
+            'uplink_transit_ports' => array_slice($uplinkPorts, 0, 10),
         ];
     }
 }

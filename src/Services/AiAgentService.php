@@ -69,6 +69,8 @@ final class AiAgentService
         'recommend|coverage|gap|blind spot|monitor|missing alert' => ['alert_rule_coverage_gap', 'alert_noise_audit'],
         'regression|change|reboot|upgrade|after change' => ['change_impact_correlation', 'oxidized_diff', 'oxidized_versions'],
         'drift|baseline|golden|inconsistent|standard' => ['oxidized_fleet_drift', 'oxidized_config_get'],
+        'ping|traceroute|reachable|unreachable|dns|resolve|hop|latency' => ['net_ping', 'net_traceroute', 'net_dns_lookup'],
+        'locate|where is|find mac|find ip|endpoint|client|who is|switchport' => ['client_locate', 'nac_list', 'fdb_search', 'arp_search'],
     ];
 
     /**
@@ -99,6 +101,7 @@ final class AiAgentService
         private readonly string $personaInstructions = '',
         private readonly bool $enableMemories = true,
         private readonly bool $isAdmin = false,
+        private readonly ?NetworkDiagService $netDiag = null,
     ) {
     }
 
@@ -114,6 +117,7 @@ final class AiAgentService
         $bridge = ! empty($cfg['enable_plugin_bridges']) ? new PluginBridgeManager($user) : null;
         $selfDiag = ! empty($cfg['enable_self_diagnostics']) ? new SelfDiagnosticsService($user) : null;
         $webSearch = ! empty($cfg['enable_web_search']) ? WebSearchService::fromSettings($cfg) : null;
+        $netDiag = ! empty($cfg['enable_net_diag']) ? new NetworkDiagService($user) : null;
         $sshSvc = ! empty($cfg['enable_ssh_runner']) ? DeviceSshService::fromSettings($user, $cfg) : null;
         if ($sshSvc !== null && ! $sshSvc->isReady()) {
             $sshSvc = null;
@@ -168,6 +172,7 @@ final class AiAgentService
             personaInstructions: $persona !== null ? trim((string) ($persona['instructions'] ?? '')) : '',
             enableMemories: (bool) ($cfg['enable_memories'] ?? true),
             isAdmin: SettingsStore::isAdminUser($user),
+            netDiag: $netDiag,
         );
     }
 
@@ -226,6 +231,7 @@ final class AiAgentService
         $pluginTools = $this->pluginBridge !== null ? $this->pluginBridge->listTools() : [];
         $selfTools = $this->selfDiagnostics !== null ? $this->selfDiagnostics->listTools() : [];
         $webTools = $this->webSearch !== null ? $this->webSearch->listTools() : [];
+        $netDiagTools = $this->netDiag !== null ? $this->netDiag->listTools() : [];
         $sshTools = $this->deviceSsh !== null ? $this->deviceSsh->listTools() : [];
         $manualStore = new ManualLibraryStore();
         $vendorSummary = $manualStore->vendorSummary();
@@ -318,7 +324,7 @@ final class AiAgentService
         }
 
         $allTools = WriteActionManager::filterToolsForPolicy(
-            array_merge($memoryTools, $skillTools, $manualTools, $webTools, $sshTools, $selfTools, $pluginTools, $extraTools, $nativeToolList, $mcpTools),
+            array_merge($memoryTools, $skillTools, $netDiagTools, $manualTools, $webTools, $sshTools, $selfTools, $pluginTools, $extraTools, $nativeToolList, $mcpTools),
             $this->canWrite,
             $this->blockDestructive
         );
@@ -538,6 +544,8 @@ final class AiAgentService
                         ];
                     } elseif ($this->webSearch !== null && WebSearchService::handlesTool($toolName)) {
                         $result = $this->webSearch->callTool($toolName, $toolArgs, $this->maxToolChars);
+                    } elseif ($this->netDiag !== null && NetworkDiagService::handlesTool($toolName)) {
+                        $result = $this->netDiag->callTool($toolName, $toolArgs, $this->maxToolChars);
                     } elseif ($this->deviceSsh !== null && DeviceSshService::handlesTool($toolName)) {
                         $check = DeviceSshService::validateReadOnlyCommand((string) ($toolArgs['command'] ?? ''));
                         if (! $check['ok']) {
@@ -739,6 +747,10 @@ final class AiAgentService
             $n === 'alert_rule_coverage_gap' => 'Auditing alert rule coverage gaps…',
             $n === 'change_impact_correlation' => 'Correlating recent changes & regressions…',
             $n === 'oxidized_fleet_drift' => 'Auditing fleet Oxidized config drift…',
+            $n === 'net_ping' => 'Running live ICMP ping from poller…',
+            $n === 'net_traceroute' => 'Running live traceroute from poller…',
+            $n === 'net_dns_lookup' => 'Resolving DNS record…',
+            $n === 'client_locate' => 'Locating endpoint across ARP, FDB & NAC…',
             $n === 'web_search' => 'Searching the web…',
             $n === 'device_ssh_show' => 'Running read-only SSH command on device…',
             $n === 'knowledge_search_manuals' => 'Searching vendor manuals & release notes…',
@@ -792,7 +804,7 @@ final class AiAgentService
             $score = 0;
             if (
                 str_starts_with($name, 'knowledge_')
-                || in_array($name, ['web_search', 'device_ssh_show', 'memory_save', 'memory_list', 'skills_list', 'skill_get'], true)
+                || in_array($name, ['web_search', 'device_ssh_show', 'memory_save', 'memory_list', 'skills_list', 'skill_get', 'net_ping', 'net_traceroute', 'net_dns_lookup'], true)
             ) {
                 $score += 110;
             } elseif (str_starts_with($name, 'plugin_') || str_starts_with($name, 'self_')) {
