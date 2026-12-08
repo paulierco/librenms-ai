@@ -101,6 +101,10 @@ final class NativeLibreNmsToolset
             'change_snapshot_capture',
             'change_snapshot_compare',
             'change_snapshot_list',
+            'incident_sync_and_list',
+            'incident_get',
+            'incident_link_ticket',
+            'incident_shift_handover',
         ];
     }
 
@@ -707,6 +711,53 @@ final class NativeLibreNmsToolset
                     ],
                 ],
             ],
+            [
+                'name' => 'incident_sync_and_list',
+                'description' => 'Persistent AI Incident Engine: correlates & deduplicates active LibreNMS alerts into consolidated INC-AI-XXXX incidents (using LLDP/CDP topology & location), checks active maintenance windows, identifies recurring incidents, detects recoveries (auto-generating Post-Incident Reports), and lists open/resolved incidents.',
+                'inputSchema' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'status' => ['type' => 'string', 'enum' => ['open', 'resolved', 'all'], 'description' => 'Filter incidents by status (default: open)'],
+                        'limit' => ['type' => 'integer', 'description' => 'Max incidents to return (default 20, max 50)'],
+                    ],
+                ],
+            ],
+            [
+                'name' => 'incident_get',
+                'description' => 'Retrieve full details for a persistent incident (INC-AI-XXXX) including affected devices, probable root cause, supporting evidence, timeline, ServiceNow ticket association, and Post-Incident Report (PIR).',
+                'inputSchema' => [
+                    'type' => 'object',
+                    'required' => ['incident_id'],
+                    'properties' => [
+                        'incident_id' => ['type' => 'string', 'description' => 'Persistent incident ID, e.g. INC-AI-0042'],
+                    ],
+                ],
+            ],
+            [
+                'name' => 'incident_link_ticket',
+                'description' => 'Associate a ServiceNow (or Jira/GLPI) ticket number/URL with a persistent INC-AI-XXXX incident, or set auto_create=true to create one via the configured Ticketing integration.',
+                'inputSchema' => [
+                    'type' => 'object',
+                    'required' => ['incident_id'],
+                    'properties' => [
+                        'incident_id' => ['type' => 'string', 'description' => 'Persistent incident ID, e.g. INC-AI-0042'],
+                        'ticket_number' => ['type' => 'string', 'description' => 'Existing ServiceNow/Jira ticket number (e.g. INC0012345)'],
+                        'ticket_url' => ['type' => 'string', 'description' => 'Optional direct URL to the ticket'],
+                        'provider' => ['type' => 'string', 'description' => 'Ticketing system (default: servicenow)'],
+                        'auto_create' => ['type' => 'boolean', 'description' => 'If true and ticket_number is empty, create the ticket via configured TicketingService'],
+                    ],
+                ],
+            ],
+            [
+                'name' => 'incident_shift_handover',
+                'description' => 'Generate a NOC Shift Handover Report summarizing all open INC-AI incidents, recently resolved incidents (with MTTR and PIR links), recurring incident hotspots, and critical incidents missing a ServiceNow ticket.',
+                'inputSchema' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'hours' => ['type' => 'integer', 'description' => 'Lookback window in hours for resolved incidents (default 12, max 168)'],
+                    ],
+                ],
+            ],
         ];
     }
 
@@ -783,6 +834,16 @@ final class NativeLibreNmsToolset
             'change_snapshot_capture' => (new ChangeValidationService($this->allowedDeviceIds()))->capture($args),
             'change_snapshot_compare' => (new ChangeValidationService($this->allowedDeviceIds()))->compare($args),
             'change_snapshot_list' => (new ChangeValidationService($this->allowedDeviceIds()))->listSnapshots((int) ($args['limit'] ?? 20)),
+            'incident_sync_and_list' => (new IncidentEngineService($this->allowedDeviceIds()))->syncFromLibreNms($args),
+            'incident_get' => (new IncidentEngineService($this->allowedDeviceIds()))->getIncident((string) ($args['incident_id'] ?? '')) ?? ['error' => 'Incident not found.'],
+            'incident_link_ticket' => (new IncidentEngineService($this->allowedDeviceIds()))->linkTicket(
+                (string) ($args['incident_id'] ?? ''),
+                (string) ($args['ticket_number'] ?? ''),
+                (string) ($args['ticket_url'] ?? ''),
+                (string) ($args['provider'] ?? 'servicenow'),
+                ! empty($args['auto_create'])
+            ),
+            'incident_shift_handover' => (new IncidentEngineService($this->allowedDeviceIds()))->buildShiftHandover((int) ($args['hours'] ?? 12)),
             default => throw new RuntimeException("Unsupported native tool: {$toolName}"),
         };
 

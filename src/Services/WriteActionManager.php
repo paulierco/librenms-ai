@@ -51,6 +51,7 @@ final class WriteActionManager
         'endpoint_diagnose', 'port_deep_diagnose', 'aos_vc_diagnose', 'vlan_consistency_audit', 'storm_loop_investigate',
         'optical_predictive_analysis',
         'change_snapshot_capture', 'change_snapshot_compare', 'change_snapshot_list',
+        'incident_sync_and_list', 'incident_get', 'incident_link_ticket', 'incident_shift_handover',
         // Built-in safe agent tools
         'knowledge_search_manuals', 'web_search', 'device_ssh_show',
         'memory_list', 'memory_save', 'skills_list', 'skill_get',

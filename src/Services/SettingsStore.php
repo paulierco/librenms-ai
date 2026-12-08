@@ -839,6 +839,16 @@ PROMPT;
                 'prompt' => 'Execute a Semaphore-integrated Pre-Change / Post-Change Validation workflow. If starting a change: call change_snapshot_capture (and plugin_semaphore_overview to confirm the target template/task) to snapshot all 8 domains (Port status, VLANs & LACP, OSPF/BGP neighbors, NAC sessions, Availability/Alerts, CPU/Memory, LLDP topology, Oxidized config hash) and return the snapshot_id. If validating after a change: call change_snapshot_compare with the pre_snapshot_id (plus plugin_semaphore_task_output and oxidized_diff if configs changed) and report the PASS / WARNING / FAIL verdict with every detected regression for:',
             ],
             [
+                'command' => '/incidents',
+                'label' => 'Persistent Consolidated Incidents (INC-AI)',
+                'prompt' => 'Run incident_sync_and_list(status="open") to correlate and deduplicate all active LibreNMS alerts into persistent INC-AI incidents. Present each consolidated incident card with Affected devices, Related alerts, Locations, Maintenance/Recurring flags, ServiceNow ticket, Probable root cause, Supporting evidence, and Recommended action.',
+            ],
+            [
+                'command' => '/incident-handover',
+                'label' => 'Persistent Incident Shift Handover Report',
+                'prompt' => 'Run incident_sync_and_list(status="all") and incident_shift_handover(hours=12) to produce a complete NOC Shift Handover Report covering open INC-AI incidents, recently resolved incidents with MTTR & Post-Incident Reports, recurring hotspots, and critical incidents missing ServiceNow tickets.',
+            ],
+            [
                 'command' => '/locate',
                 'label' => '1-Query Endpoint / Client Locator (IP, MAC, 802.1X)',
                 'prompt' => 'Run client_locate for the specified IP address, MAC address, or 802.1X username and report the exact edge access switch, switchport, VLAN, NAC auth status, and any port errors for:',

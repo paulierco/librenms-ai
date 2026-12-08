@@ -31,6 +31,7 @@ require_once __DIR__.'/../src/Services/LanPathTracer.php';
 require_once __DIR__.'/../src/Services/LanDiagnosticsService.php';
 require_once __DIR__.'/../src/Services/OpticalAnalysisService.php';
 require_once __DIR__.'/../src/Services/ChangeValidationService.php';
+require_once __DIR__.'/../src/Services/IncidentEngineService.php';
 
 use LibreNMS\Plugins\Ai\Services\AiAgentService;
 use LibreNMS\Plugins\Ai\Services\AttachmentStore;
@@ -40,6 +41,7 @@ use LibreNMS\Plugins\Ai\Services\ChatHistoryStore;
 use LibreNMS\Plugins\Ai\Services\DeviceSshService;
 use LibreNMS\Plugins\Ai\Services\DigestService;
 use LibreNMS\Plugins\Ai\Services\FeedbackStore;
+use LibreNMS\Plugins\Ai\Services\IncidentEngineService;
 use LibreNMS\Plugins\Ai\Services\KnowledgeStore;
 use LibreNMS\Plugins\Ai\Services\LanDiagnosticsService;
 use LibreNMS\Plugins\Ai\Services\LanPathTracer;
@@ -380,7 +382,7 @@ assert(SettingsStore::normalizeDataBackend('mcp_only') === SettingsStore::BACKEN
 assert(SettingsStore::normalizeDataBackend('invalid') === SettingsStore::BACKEND_NATIVE_FIRST);
 $native = new NativeLibreNmsToolset();
 $nativeSchemas = $native->getTools();
-assert(count($nativeSchemas) === 49);
+assert(count($nativeSchemas) === 53);
 assert(NativeLibreNmsToolset::handlesTool('device_get') === true);
 assert(NativeLibreNmsToolset::handlesTool('device_ports') === true);
 assert(NativeLibreNmsToolset::handlesTool('oxidized_config_get') === true);
@@ -896,5 +898,66 @@ foreach (['change_snapshot_capture', 'change_snapshot_compare', 'change_snapshot
 }
 assert(in_array('/change-validate', array_column(SettingsStore::allRunbooks(), 'command'), true));
 echo "PASS Pre-Change & Post-Change Validation (8-domain diff, Semaphore integration & /change-validate)\n";
+
+// 37. Persistent AI Incident Investigation Engine (v2.12.0: Section 3)
+$incDir = sys_get_temp_dir().'/lnms-ai-inc-'.bin2hex(random_bytes(4));
+$incEngine = new IncidentEngineService(null, $incDir);
+
+// Simulate 1 distribution switch + 4 downstream access switches alerting simultaneously
+$stormAlerts = [
+    ['alert_id' => 1001, 'device_id' => 10, 'hostname' => 'dist-sw1', 'location' => 'Site-A', 'rule' => 'Device Down', 'severity' => 'critical', 'timestamp' => '2026-12-08 10:00:00'],
+    ['alert_id' => 1002, 'device_id' => 11, 'hostname' => 'acc-sw1', 'location' => 'Site-A', 'rule' => 'Device Down', 'severity' => 'critical', 'timestamp' => '2026-12-08 10:00:15'],
+    ['alert_id' => 1003, 'device_id' => 12, 'hostname' => 'acc-sw2', 'location' => 'Site-A', 'rule' => 'Device Down', 'severity' => 'critical', 'timestamp' => '2026-12-08 10:00:18'],
+    ['alert_id' => 1004, 'device_id' => 13, 'hostname' => 'acc-sw3', 'location' => 'Site-A', 'rule' => 'Device Down', 'severity' => 'critical', 'timestamp' => '2026-12-08 10:00:22'],
+    ['alert_id' => 1005, 'device_id' => 14, 'hostname' => 'acc-sw4', 'location' => 'Site-A', 'rule' => 'Device Down', 'severity' => 'critical', 'timestamp' => '2026-12-08 10:00:25'],
+];
+$stormEdges = [
+    ['local_device_id' => 10, 'remote_device_id' => 11],
+    ['local_device_id' => 10, 'remote_device_id' => 12],
+    ['local_device_id' => 10, 'remote_device_id' => 13],
+    ['local_device_id' => 10, 'remote_device_id' => 14],
+];
+$r1 = $incEngine->reconcile($stormAlerts, $stormEdges, [], [10 => 'Oxidized config updated']);
+assert($r1['created_ids'] === ['INC-AI-0001'] && $r1['open_count'] === 1);
+$inc1 = $incEngine->getIncident('INC-AI-0001');
+assert($inc1 !== null && $inc1['affected_devices_count'] === 5 && $inc1['root_hostname'] === 'dist-sw1' && $inc1['severity'] === 'critical');
+
+// Automatic deduplication & update when a 6th switch joins the same outage
+$stormAlerts[] = ['alert_id' => 1006, 'device_id' => 15, 'hostname' => 'acc-sw5', 'location' => 'Site-A', 'rule' => 'Device Down', 'severity' => 'critical', 'timestamp' => '2026-12-08 10:01:00'];
+$stormEdges[] = ['local_device_id' => 10, 'remote_device_id' => 15];
+$r2 = $incEngine->reconcile($stormAlerts, $stormEdges, [10 => 'Planned Core Maint']);
+assert($r2['created_ids'] === [] && $r2['updated_ids'] === ['INC-AI-0001']);
+$inc1Updated = $incEngine->getIncident('INC-AI-0001');
+assert($inc1Updated !== null && $inc1Updated['affected_devices_count'] === 6 && $inc1Updated['in_maintenance'] === true);
+
+// ServiceNow association
+$linked = $incEngine->linkTicket('INC-AI-0001', 'INC0099887', 'https://snow.example.com/INC0099887');
+assert(($linked['servicenow']['number'] ?? '') === 'INC0099887');
+
+// Recovery detection + automatic Post-Incident Report (PIR)
+$r3 = $incEngine->reconcile([], []);
+assert($r3['resolved_ids'] === ['INC-AI-0001'] && $r3['open_count'] === 0 && $r3['resolved_count'] === 1);
+$inc1Resolved = $incEngine->getIncident('INC-AI-0001');
+assert($inc1Resolved !== null && $inc1Resolved['status'] === 'resolved' && str_contains((string) $inc1Resolved['post_incident_report'], 'Post-Incident Report — INC-AI-0001'));
+
+// Recurring incident identification when same root failure re-occurs
+$r4 = $incEngine->reconcile([$stormAlerts[0], $stormAlerts[1]], [$stormEdges[0]]);
+assert($r4['created_ids'] === ['INC-AI-0002']);
+$inc2 = $incEngine->getIncident('INC-AI-0002');
+assert($inc2 !== null && $inc2['is_recurring'] === true && $inc2['recurring_count'] === 2 && in_array('INC-AI-0001', $inc2['previous_incident_ids'], true));
+
+// Shift handover report
+$handover = $incEngine->buildShiftHandover(12);
+assert(count($handover['open_incidents']) === 1 && count($handover['recently_resolved']) === 1 && str_contains($handover['markdown'], 'INC-AI-0002'));
+@array_map('unlink', glob($incDir.'/*') ?: []);
+@rmdir($incDir);
+
+foreach (['incident_sync_and_list', 'incident_get', 'incident_link_ticket', 'incident_shift_handover'] as $incTool) {
+    assert(NativeLibreNmsToolset::handlesTool($incTool) === true);
+    assert(WriteActionManager::isWriteTool($incTool) === false);
+}
+$rbInc = array_column(SettingsStore::allRunbooks(), 'command');
+assert(in_array('/incidents', $rbInc, true) && in_array('/incident-handover', $rbInc, true));
+echo "PASS Persistent AI Incident Investigation Engine (dedup, maintenance, ServiceNow, recovery PIR, recurring, handover)\n";
 
 echo "All unit tests passed.\n";

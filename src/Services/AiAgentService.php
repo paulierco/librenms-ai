@@ -68,7 +68,7 @@ final class AiAgentService
         'postmortem|fatigue|noisy|noise|blind|audit|cluster|pattern|flood' => ['alert_noise_audit', 'log_pattern_cluster', 'oxidized_diff', 'oxidized_versions'],
         'blast|radius|impact|dependency|downstream|smartscape|hop' => ['blast_radius', 'links_list'],
         'security|cve|snmpv1|snmpv2|hardening|compliance|posture|playbook|ansible|maintenance|compare' => ['fleet_security_scan', 'oxidized_config_get', 'oxidized_diff', 'blast_radius'],
-        'storm|correlat|cluster|root cause|symptom|incident' => ['correlate_active_alerts', 'blast_radius'],
+        'storm|correlat|cluster|root cause|symptom|incident|inc-ai|servicenow|handover|pir|post-incident|recurring' => ['correlate_active_alerts', 'blast_radius', 'incident_'],
         'recommend|coverage|gap|blind spot|monitor|missing alert' => ['alert_rule_coverage_gap', 'alert_noise_audit'],
         'regression|change|reboot|upgrade|after change' => ['change_impact_correlation', 'oxidized_diff', 'oxidized_versions'],
         'drift|baseline|golden|inconsistent|standard' => ['oxidized_fleet_drift', 'oxidized_config_get'],
