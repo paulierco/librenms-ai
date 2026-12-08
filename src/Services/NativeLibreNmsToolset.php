@@ -97,6 +97,7 @@ final class NativeLibreNmsToolset
             'aos_vc_diagnose',
             'vlan_consistency_audit',
             'storm_loop_investigate',
+            'optical_predictive_analysis',
         ];
     }
 
@@ -649,6 +650,19 @@ final class NativeLibreNmsToolset
                     ],
                 ],
             ],
+            [
+                'name' => 'optical_predictive_analysis',
+                'description' => 'Predictive Optical Transceiver Analysis: deterministically detects gradually deteriorating fibers (OLS RRD trend slope & days-to-threshold forecast), intermittent optical fluctuations, bidirectional fiber-link TX/RX attenuation asymmetry across LLDP/CDP neighbors, transceiver temperature-related degradation, and increasing CRC error deltas correlated with optical power degradation.',
+                'inputSchema' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'device_id' => ['type' => 'integer', 'description' => 'Optional single device_id scope'],
+                        'hostname_contains' => ['type' => 'string', 'description' => 'Optional site/hostname substring filter'],
+                        'days' => ['type' => 'integer', 'description' => 'RRD historical trend lookback in days (default 30, range 3-90)'],
+                        'limit' => ['type' => 'integer', 'description' => 'Max suspect transceivers to return (default 25, max 60)'],
+                    ],
+                ],
+            ],
         ];
     }
 
@@ -721,6 +735,7 @@ final class NativeLibreNmsToolset
             'aos_vc_diagnose' => (new LanDiagnosticsService($this->allowedDeviceIds()))->aosVcDiagnose($args),
             'vlan_consistency_audit' => (new LanDiagnosticsService($this->allowedDeviceIds()))->vlanConsistencyAudit($args),
             'storm_loop_investigate' => (new LanDiagnosticsService($this->allowedDeviceIds()))->stormLoopInvestigate($args),
+            'optical_predictive_analysis' => (new OpticalAnalysisService($this->allowedDeviceIds()))->analyze($args),
             default => throw new RuntimeException("Unsupported native tool: {$toolName}"),
         };
 

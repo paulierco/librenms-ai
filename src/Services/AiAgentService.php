@@ -77,6 +77,7 @@ final class AiAgentService
         'port diagnose|port-diagnose|poe|duplex|discard|flap|crc' => ['port_deep_diagnose', 'port_graph'],
         'aos|aos6|aos8|omniswitch|virtual chassis|vfl|split-brain|certified|working|unp' => ['aos_vc_diagnose', 'oxidized_config_get', 'sensors_list'],
         'broadcast|multicast|storm|loop|mac flap|topology change|bpdu' => ['storm_loop_investigate', 'log_pattern_cluster'],
+        'optic|sfp|qsfp|transceiver|dbm|fiber|deteriorat|predictive|attenuation|fluctuat' => ['optical_predictive_analysis', 'sensors_list', 'sensor_graph'],
     ];
 
     /**

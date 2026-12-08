@@ -29,6 +29,7 @@ require_once __DIR__.'/../src/Services/ScheduledJobStore.php';
 require_once __DIR__.'/../src/Services/NetworkDiagService.php';
 require_once __DIR__.'/../src/Services/LanPathTracer.php';
 require_once __DIR__.'/../src/Services/LanDiagnosticsService.php';
+require_once __DIR__.'/../src/Services/OpticalAnalysisService.php';
 
 use LibreNMS\Plugins\Ai\Services\AiAgentService;
 use LibreNMS\Plugins\Ai\Services\AttachmentStore;
@@ -45,6 +46,7 @@ use LibreNMS\Plugins\Ai\Services\ManualLibraryStore;
 use LibreNMS\Plugins\Ai\Services\McpClient;
 use LibreNMS\Plugins\Ai\Services\NativeLibreNmsToolset;
 use LibreNMS\Plugins\Ai\Services\NetworkDiagService;
+use LibreNMS\Plugins\Ai\Services\OpticalAnalysisService;
 use LibreNMS\Plugins\Ai\Services\PersonaStore;
 use LibreNMS\Plugins\Ai\Services\PluginBridgeManager;
 use LibreNMS\Plugins\Ai\Services\ScheduledJobStore;
@@ -376,7 +378,7 @@ assert(SettingsStore::normalizeDataBackend('mcp_only') === SettingsStore::BACKEN
 assert(SettingsStore::normalizeDataBackend('invalid') === SettingsStore::BACKEND_NATIVE_FIRST);
 $native = new NativeLibreNmsToolset();
 $nativeSchemas = $native->getTools();
-assert(count($nativeSchemas) === 45);
+assert(count($nativeSchemas) === 46);
 assert(NativeLibreNmsToolset::handlesTool('device_get') === true);
 assert(NativeLibreNmsToolset::handlesTool('device_ports') === true);
 assert(NativeLibreNmsToolset::handlesTool('oxidized_config_get') === true);
@@ -787,5 +789,42 @@ foreach (['/endpoint-diagnose', '/port-diagnose', '/aos-diagnose', '/vlan-audit'
     assert(in_array($lanCmd, $rbLan, true));
 }
 echo "PASS Enterprise LAN Diagnostics Suite (endpoint_diagnose, port_deep_diagnose, aos_vc_diagnose, vlan_consistency_audit, storm_loop_investigate)\n";
+
+// 35. Predictive Optical Transceiver Analysis (v2.10.0: Section 2.7)
+$baseTs = 1700000000;
+$degradingSeries = [
+    ['ts' => $baseTs + (0 * 86400), 'value' => -5.0],
+    ['ts' => $baseTs + (5 * 86400), 'value' => -5.8],
+    ['ts' => $baseTs + (10 * 86400), 'value' => -7.2],
+    ['ts' => $baseTs + (15 * 86400), 'value' => -9.4],
+    ['ts' => $baseTs + (20 * 86400), 'value' => -11.6],
+    ['ts' => $baseTs + (25 * 86400), 'value' => -14.2],
+];
+$degRes = OpticalAnalysisService::analyzeTimeSeries($degradingSeries, -16.0, -20.0);
+assert($degRes['has_trend'] === true && $degRes['degrading'] === true);
+assert($degRes['slope_db_per_day'] < -0.30 && $degRes['total_change_db'] <= -9.0);
+assert($degRes['estimated_days_to_warn'] !== null && $degRes['estimated_days_to_warn'] > 0.0 && $degRes['estimated_days_to_warn'] <= 10.0);
+
+$fluctSeries = [
+    ['ts' => $baseTs + (0 * 86400), 'value' => -6.0],
+    ['ts' => $baseTs + (1 * 86400), 'value' => -9.2],
+    ['ts' => $baseTs + (2 * 86400), 'value' => -5.8],
+    ['ts' => $baseTs + (3 * 86400), 'value' => -8.9],
+    ['ts' => $baseTs + (4 * 86400), 'value' => -6.1],
+];
+$fluctRes = OpticalAnalysisService::analyzeTimeSeries($fluctSeries, -16.0);
+assert($fluctRes['fluctuating'] === true && $fluctRes['spike_count'] >= 3 && $fluctRes['degrading'] === false);
+
+$asym = OpticalAnalysisService::compareLinkSides(-2.0, -5.0, -2.1, -11.5);
+assert($asym['flagged'] === true && $asym['a_to_b_loss_db'] === 9.5 && $asym['b_to_a_loss_db'] === 2.9);
+assert($asym['asymmetry_db'] === 6.6 && $asym['worse_direction'] === 'local_tx_to_remote_rx');
+
+$sym = OpticalAnalysisService::compareLinkSides(-2.0, -5.0, -2.2, -5.4);
+assert($sym['flagged'] === false && $sym['asymmetry_db'] < 1.0);
+
+assert(NativeLibreNmsToolset::handlesTool('optical_predictive_analysis') === true);
+assert(WriteActionManager::isWriteTool('optical_predictive_analysis') === false);
+assert(in_array('/optics-predict', array_column(SettingsStore::allRunbooks(), 'command'), true));
+echo "PASS Predictive Optical Transceiver Analysis (linear regression, fluctuation, link asymmetry & /optics-predict)\n";
 
 echo "All unit tests passed.\n";

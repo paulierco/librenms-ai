@@ -829,6 +829,11 @@ PROMPT;
                 'prompt' => 'Run storm_loop_investigate and correlate with Akvorado Flow (plugin_akvorado_top_talkers) and Graylog (plugin_graylog_fleet_overview) if enabled. Rank the probable initiating port(s) — not just all affected switches — with exact evidence and immediate isolation steps for:',
             ],
             [
+                'command' => '/optics-predict',
+                'label' => 'Predictive Optical Transceiver & Fiber Degradation Analysis',
+                'prompt' => 'Run optical_predictive_analysis (and sensor_graph for the top deteriorating transceiver) to proactively identify: 1) Gradually deteriorating fibers with slope (dB/day) and estimated days to warning threshold, 2) Intermittent optical fluctuations, 3) Bidirectional TX/RX attenuation asymmetry across both sides of fiber links, 4) Temperature-correlated degradation, and 5) Increasing CRC errors correlated with optical power degradation for:',
+            ],
+            [
                 'command' => '/locate',
                 'label' => '1-Query Endpoint / Client Locator (IP, MAC, 802.1X)',
                 'prompt' => 'Run client_locate for the specified IP address, MAC address, or 802.1X username and report the exact edge access switch, switchport, VLAN, NAC auth status, and any port errors for:',
