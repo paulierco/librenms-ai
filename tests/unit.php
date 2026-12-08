@@ -762,12 +762,72 @@ $bfsPath = LanPathTracer::shortestPathBfs($toyGraph, 1, 5, 10);
 assert($bfsPath === [1, 4, 5]);
 assert(LanPathTracer::shortestPathBfs($toyGraph, 1, 99, 10) === []);
 
-$vOk = LanPathTracer::verifyLinkVlanConsistency(['present' => true, 'mode' => 'tagged'], ['present' => true, 'mode' => 'tagged'], 310);
-assert($vOk['ok'] === true);
-$vMis = LanPathTracer::verifyLinkVlanConsistency(['present' => true, 'mode' => 'tagged'], ['present' => true, 'mode' => 'untagged'], 310);
-assert($vMis['ok'] === false && str_contains((string) $vMis['issue'], 'tagging mismatch'));
-$vMissing = LanPathTracer::verifyLinkVlanConsistency(['present' => true, 'mode' => 'tagged'], ['present' => false, 'mode' => 'missing'], 310);
-assert($vMissing['ok'] === false && str_contains((string) $vMissing['issue'], 'missing'));
+$vOk = LanPathTracer::verifyLinkVlanConsistency(['present' => true, 'polled' => true, 'mode' => 'tagged'], ['present' => true, 'polled' => true, 'mode' => 'tagged'], 310);
+assert($vOk['ok'] === true && $vOk['state'] === LanPathTracer::VLAN_STATE_CONSISTENT);
+$vMis = LanPathTracer::verifyLinkVlanConsistency(['present' => true, 'polled' => true, 'mode' => 'tagged'], ['present' => true, 'polled' => true, 'mode' => 'untagged'], 310);
+assert($vMis['ok'] === false && $vMis['state'] === LanPathTracer::VLAN_STATE_TAGGING_MISMATCH && str_contains((string) $vMis['issue'], 'tagging mismatch'));
+$vOneSide = LanPathTracer::verifyLinkVlanConsistency(['present' => true, 'polled' => true, 'mode' => 'tagged'], ['present' => false, 'polled' => true, 'mode' => 'missing'], 310);
+assert($vOneSide['ok'] === false && $vOneSide['state'] === LanPathTracer::VLAN_STATE_MISMATCH && str_contains((string) $vOneSide['issue'], 'missing'));
+// 4.2: VLAN absent on BOTH sides MUST be `missing` (NEVER consistent), and unpolled/null MUST be `unknown`
+$vBothAbsent = LanPathTracer::verifyLinkVlanConsistency(['present' => false, 'polled' => true, 'mode' => 'missing'], ['present' => false, 'polled' => true, 'mode' => 'missing'], 333);
+assert($vBothAbsent['ok'] === false && $vBothAbsent['state'] === LanPathTracer::VLAN_STATE_MISSING);
+$vUnpolled = LanPathTracer::verifyLinkVlanConsistency(['present' => false, 'polled' => false, 'mode' => 'unknown'], ['present' => true, 'polled' => true, 'mode' => 'tagged'], 333);
+assert($vUnpolled['ok'] === false && $vUnpolled['state'] === LanPathTracer::VLAN_STATE_UNKNOWN);
+$vNullVlan = LanPathTracer::verifyLinkVlanConsistency(['present' => true, 'mode' => 'tagged'], ['present' => true, 'mode' => 'tagged'], null);
+assert($vNullVlan['ok'] === false && $vNullVlan['state'] === LanPathTracer::VLAN_STATE_UNKNOWN);
+
+// 4.1: Forwarding-aware path avoids STP-blocked Core 1 and routes via forwarding Core 2
+$stpGraph = [
+    1 => [
+        ['to' => 2, 'oper_status' => 'up', 'stp_state' => 'blocking'],   // Core 1 (STP blocked)
+        ['to' => 3, 'oper_status' => 'up', 'stp_state' => 'forwarding'], // Core 2 (Forwarding)
+    ],
+    2 => [
+        ['to' => 1, 'oper_status' => 'up', 'stp_state' => 'blocking'],
+        ['to' => 4, 'oper_status' => 'up', 'stp_state' => 'forwarding'],
+    ],
+    3 => [
+        ['to' => 1, 'oper_status' => 'up', 'stp_state' => 'forwarding'],
+        ['to' => 4, 'oper_status' => 'up', 'stp_state' => 'forwarding'],
+    ],
+    4 => [
+        ['to' => 2, 'oper_status' => 'up', 'stp_state' => 'forwarding'],
+        ['to' => 3, 'oper_status' => 'up', 'stp_state' => 'forwarding'],
+    ],
+];
+$fwd = LanPathTracer::findForwardingPath($stpGraph, 1, 4, 10);
+assert($fwd['path'] === [1, 3, 4] && $fwd['physical_shortest_path'] === [1, 2, 4] && $fwd['avoided_blocked_links'] === true);
+
+// 4.1: 5 explicit path types
+$ptVerified = LanPathTracer::classifyPathType(
+    [['device_up' => true, 'ingress_port' => ['oper_status' => 'up', 'stp' => ['state' => 'forwarding']]]],
+    [['state' => LanPathTracer::VLAN_STATE_CONSISTENT]],
+    false,
+    true,
+    false
+);
+assert($ptVerified['path_type'] === LanPathTracer::PATH_TYPE_VERIFIED_L2);
+$ptL3 = LanPathTracer::classifyPathType([['device_up' => true, 'l3_route_to_dest' => ['next_hop' => '10.0.0.1']]], [], true, false, false);
+assert($ptL3['path_type'] === LanPathTracer::PATH_TYPE_CANDIDATE_L3);
+$ptObs = LanPathTracer::classifyPathType([], [], false, false, true);
+assert($ptObs['path_type'] === LanPathTracer::PATH_TYPE_OBSERVED);
+$ptTopo = LanPathTracer::classifyPathType([['device_up' => true]], [['state' => LanPathTracer::VLAN_STATE_UNKNOWN]], false, false, false);
+assert($ptTopo['path_type'] === LanPathTracer::PATH_TYPE_TOPOLOGY);
+
+// 4.4: Parallel links & LACP aggregate modeling (first member down, members 2-4 up -> degraded, selects healthy member)
+$lagEdges = [
+    ['to' => 2, 'local_port_id' => 101, 'local_port' => '1/1/1', 'oper_status' => 'down', 'stp_state' => 'forwarding', 'ifSpeed' => 10_000_000_000, 'in_errors_delta' => 0, 'out_errors_delta' => 0, 'aggregate_name' => 'Port-channel10'],
+    ['to' => 2, 'local_port_id' => 102, 'local_port' => '1/1/2', 'oper_status' => 'up', 'stp_state' => 'forwarding', 'ifSpeed' => 10_000_000_000, 'in_errors_delta' => 50, 'out_errors_delta' => 0, 'aggregate_name' => 'Port-channel10'],
+    ['to' => 2, 'local_port_id' => 103, 'local_port' => '1/1/3', 'oper_status' => 'up', 'stp_state' => 'forwarding', 'ifSpeed' => 10_000_000_000, 'in_errors_delta' => 0, 'out_errors_delta' => 0, 'aggregate_name' => 'Port-channel10'],
+    ['to' => 2, 'local_port_id' => 104, 'local_port' => '1/1/4', 'oper_status' => 'up', 'stp_state' => 'forwarding', 'ifSpeed' => 10_000_000_000, 'in_errors_delta' => 0, 'out_errors_delta' => 0, 'optical_dbm' => -16.5, 'aggregate_name' => 'Port-channel10'],
+];
+$agg = LanPathTracer::evaluateParallelLinks($lagEdges, 2);
+assert($agg['is_aggregate'] === true && $agg['aggregate_name'] === 'Port-channel10');
+assert($agg['status'] === 'degraded' && $agg['active_members'] === 3 && $agg['inactive_members'] === 1);
+assert($agg['aggregate_capacity_bps'] === 30_000_000_000 && $agg['optical_warnings'] === 1);
+assert($agg['selected_edge'] !== null && $agg['selected_edge']['local_port_id'] === 103); // Picks clean UP member, NOT down member 101!
+$aggDown = LanPathTracer::evaluateParallelLinks([$lagEdges[0]], 1);
+assert($aggDown['status'] === 'down');
 
 $routes = [
     ['ipRouteDest' => '0.0.0.0', 'ipRouteMask' => '0.0.0.0', 'ipRouteNextHop' => '10.0.0.1', 'ipRouteProto' => 'static', 'ipRouteMetric' => '1'],

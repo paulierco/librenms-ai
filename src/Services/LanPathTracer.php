@@ -12,17 +12,41 @@ use RuntimeException;
 use Throwable;
 
 /**
- * Deterministic LAN Forwarding-Path Calculation & Verification Engine.
+ * Deterministic LAN Forwarding-Path Calculation & Verification Engine (v2.23.0).
  *
  * Combines LibreNMS ARP (`ipv4_mac`), FDB (`ports_fdb`), NAC (`ports_nac`),
  * LLDP/CDP topology (`links`), VLANs (`ports_vlans`), LACP/LAG (`ports_stack`),
  * STP (`ports_stp`), interface errors/discards (`ports`), optical DDM (`sensors`),
  * L3 routing (`route`), and optional Nautobot cables to deterministically compute
- * and verify the hop-by-hop path between two endpoints — never invented by the LLM.
+ * and verify the hop-by-hop forwarding path between two endpoints — never invented by the LLM.
+ *
+ * v2.23.0 Enhancements (Section 4.1–4.4):
+ *   - 4.1: Forwarding-state-aware path calculation (avoids STP-blocked/down links) & 5 explicit path types
+ *   - 4.2: 5-state VLAN consistency verification (consistent | mismatch | missing | tagging_mismatch | unknown)
+ *   - 4.3: Site-scoped cached topology discovery with outward expansion & explicit truncation warnings
+ *   - 4.4: Parallel link & LACP aggregate modeling (logical LAG, active/inactive members, min-links, capacity, errors, optics)
  */
 final class LanPathTracer
 {
     private const MAX_HOPS = 10;
+    private const DEFAULT_LINK_LIMIT = 15000;
+
+    // 4.1: 5 Explicit Path Types (visible to both LLM and user)
+    public const PATH_TYPE_TOPOLOGY = 'topology_path';
+    public const PATH_TYPE_CANDIDATE_L2 = 'candidate_l2_path';
+    public const PATH_TYPE_VERIFIED_L2 = 'verified_l2_path';
+    public const PATH_TYPE_CANDIDATE_L3 = 'candidate_l3_path';
+    public const PATH_TYPE_OBSERVED = 'observed_path';
+
+    // 4.2: 5 Explicit VLAN Consistency States
+    public const VLAN_STATE_CONSISTENT = 'consistent';
+    public const VLAN_STATE_MISMATCH = 'mismatch';
+    public const VLAN_STATE_MISSING = 'missing';
+    public const VLAN_STATE_TAGGING_MISMATCH = 'tagging_mismatch';
+    public const VLAN_STATE_UNKNOWN = 'unknown';
+
+    /** @var array<string, array{graph: array<int, array<int, array<string, mixed>>>, meta: array<string, mixed>, loaded_at: int}> */
+    private static array $topologyCache = [];
 
     /**
      * @param array<int, int>|null $allowedDeviceIds Null = full access, array = RBAC-scoped device IDs
@@ -31,6 +55,18 @@ final class LanPathTracer
         private readonly ?array $allowedDeviceIds = null,
         private readonly mixed $user = null,
     ) {
+    }
+
+    /**
+     * Invalidates cached per-site/global topology graphs (call when discovery changes).
+     */
+    public static function invalidateTopologyCache(?string $cacheKey = null): void
+    {
+        if ($cacheKey === null) {
+            self::$topologyCache = [];
+        } else {
+            unset(self::$topologyCache[$cacheKey]);
+        }
     }
 
     /**
@@ -81,12 +117,28 @@ final class LanPathTracer
             ];
         }
 
+        $srcDevId = (int) $src['device_id'];
+        $dstDevId = (int) $dst['device_id'];
         $activeVlan = $vlanHint ?? ($src['vlan'] ?? ($dst['vlan'] ?? null));
         $isInterVlan = ($src['vlan'] !== null && $dst['vlan'] !== null && (int) $src['vlan'] !== (int) $dst['vlan']);
 
-        // Build deterministic LLDP/CDP topology graph & compute shortest path (BFS)
-        $graph = $this->loadTopologyGraph();
-        $devicePath = self::shortestPathBfs($graph, (int) $src['device_id'], (int) $dst['device_id'], self::MAX_HOPS);
+        // 4.3: Site-scoped topology discovery first, expanding outward to global only when needed
+        $topo = $this->loadTopologyWithExpansion($srcDevId, $dstDevId);
+        $graph = $topo['graph'];
+        $topoMeta = $topo['meta'];
+
+        if (! empty($topoMeta['truncated']) && ! empty($topoMeta['warning'])) {
+            $anomalies[] = [
+                'severity' => 'warning',
+                'check' => 'incomplete_topology',
+                'hop' => 'topology_graph',
+                'detail' => (string) $topoMeta['warning'],
+            ];
+        }
+
+        // 4.1: Forwarding-aware path selection (prefers UP + STP-forwarding + VLAN-compatible links over blocked links)
+        $pathCalc = self::findForwardingPath($graph, $srcDevId, $dstDevId, self::MAX_HOPS);
+        $devicePath = $pathCalc['path'];
 
         if ($devicePath === []) {
             return [
@@ -96,10 +148,11 @@ final class LanPathTracer
                     'No active LLDP/CDP path found within %d hops between %s (device_id=%d) and %s (device_id=%d).',
                     self::MAX_HOPS,
                     $src['hostname'] ?? $source,
-                    (int) $src['device_id'],
+                    $srcDevId,
                     $dst['hostname'] ?? $destination,
-                    (int) $dst['device_id']
+                    $dstDevId
                 ),
+                'topology_metadata' => $topoMeta,
                 'source_endpoint' => $src,
                 'destination_endpoint' => $dst,
                 'anomalies' => $anomalies,
@@ -123,10 +176,11 @@ final class LanPathTracer
             $dev = $devRows->get($devId);
             $hostname = (string) ($dev->hostname ?? $dev->sysName ?? ('device_'.$devId));
 
-            // Identify ingress port & egress port for this hop
+            // Identify ingress port & egress port for this hop (4.4: parallel link / LACP-aware selection)
             $ingressPortId = ($i === 0) ? ($src['port_id'] ?? null) : null;
             $egressPortId = ($i === $hopCount - 1) ? ($dst['port_id'] ?? null) : null;
             $linkToNext = null;
+            $aggregateToNext = null;
 
             if ($i > 0) {
                 $prevId = $devicePath[$i - 1];
@@ -137,10 +191,42 @@ final class LanPathTracer
             }
             if ($i < $hopCount - 1) {
                 $nextId = $devicePath[$i + 1];
-                $fwdEdge = self::findBestEdge($graph, $devId, $nextId);
-                if ($fwdEdge !== null) {
-                    $egressPortId = ! empty($fwdEdge['local_port_id']) ? (int) $fwdEdge['local_port_id'] : null;
-                    $linkToNext = $fwdEdge;
+                $parallelEdges = self::collectEdgesBetween($graph, $devId, $nextId);
+                if ($parallelEdges !== []) {
+                    $aggregateToNext = self::evaluateParallelLinks($parallelEdges);
+                    $fwdEdge = $aggregateToNext['selected_edge'];
+                    if ($fwdEdge !== null) {
+                        $egressPortId = ! empty($fwdEdge['local_port_id']) ? (int) $fwdEdge['local_port_id'] : null;
+                        $linkToNext = $fwdEdge;
+                    }
+                    if ($aggregateToNext['status'] === 'degraded') {
+                        $anomalies[] = [
+                            'severity' => 'warning',
+                            'check' => 'lacp_aggregate_degraded',
+                            'hop' => $hostname,
+                            'detail' => sprintf(
+                                'Aggregate/parallel link %s has %d/%d active members (inactive: %d, capacity: %s).',
+                                $aggregateToNext['aggregate_name'],
+                                $aggregateToNext['active_members'],
+                                $aggregateToNext['total_members'],
+                                $aggregateToNext['inactive_members'],
+                                self::formatBps($aggregateToNext['aggregate_capacity_bps'])
+                            ),
+                        ];
+                    } elseif ($aggregateToNext['status'] === 'down') {
+                        $anomalies[] = [
+                            'severity' => 'critical',
+                            'check' => 'lacp_aggregate_down',
+                            'hop' => $hostname,
+                            'detail' => sprintf(
+                                'Aggregate/parallel link %s is DOWN (%d/%d active members, min_links=%d).',
+                                $aggregateToNext['aggregate_name'],
+                                $aggregateToNext['active_members'],
+                                $aggregateToNext['total_members'],
+                                $aggregateToNext['min_links']
+                            ),
+                        ];
+                    }
                 }
             }
 
@@ -194,13 +280,23 @@ final class LanPathTracer
                     'protocol' => $linkToNext['protocol'] ?? 'lldp',
                     'remote_device_id' => $linkToNext['to'],
                     'remote_port' => $linkToNext['remote_port'] ?? '',
+                    'aggregate' => $aggregateToNext !== null ? [
+                        'is_aggregate' => $aggregateToNext['is_aggregate'],
+                        'aggregate_name' => $aggregateToNext['aggregate_name'],
+                        'status' => $aggregateToNext['status'],
+                        'active_members' => $aggregateToNext['active_members'],
+                        'inactive_members' => $aggregateToNext['inactive_members'],
+                        'total_members' => $aggregateToNext['total_members'],
+                        'min_links' => $aggregateToNext['min_links'],
+                        'aggregate_capacity_bps' => $aggregateToNext['aggregate_capacity_bps'],
+                    ] : null,
                 ] : null,
                 'l3_route_to_dest' => $routeMatch,
                 'flags' => array_values(array_unique($hopFlags)),
             ];
         }
 
-        // Cross-link VLAN tagged/untagged consistency verification between consecutive hops
+        // 4.2: 5-state cross-link VLAN consistency verification between consecutive hops
         $linkChecks = [];
         for ($i = 0; $i < count($hops) - 1; $i++) {
             $a = $hops[$i];
@@ -223,19 +319,30 @@ final class LanPathTracer
                 'from' => $a['hostname'].':'.($a['egress_port']['ifName'] ?? '?'),
                 'to' => $b['hostname'].':'.($b['ingress_port']['ifName'] ?? '?'),
                 'vlan' => $checkVlan,
-                'status' => $consistency['ok'] ? 'consistent' : 'mismatch',
-                'detail' => $consistency['issue'] ?? 'Tagged/untagged VLAN membership consistent',
+                'state' => $consistency['state'],
+                'status' => $consistency['state'],
+                'detail' => $consistency['issue'] ?? 'VLAN membership and tagging consistent on both ends',
             ];
         }
 
-        $mermaid = self::buildMermaidDiagram($src, $dst, $hops);
+        // 4.1: Classify explicit path type based on actual forwarding, VLAN, FDB & L3 evidence
+        $hasFdbEvidence = (! empty($src['mac']) && ! empty($src['port_id'])) || (! empty($dst['mac']) && ! empty($dst['port_id']));
+        $pathTypeInfo = self::classifyPathType($hops, $linkChecks, $isInterVlan, $hasFdbEvidence, false);
+
+        $mermaid = self::buildMermaidDiagram($src, $dst, $hops, $pathTypeInfo['path_type_label']);
 
         return [
             'source' => 'deterministic_lan_tracer',
             'path_found' => true,
+            'path_type' => $pathTypeInfo['path_type'],
+            'path_type_label' => $pathTypeInfo['path_type_label'],
+            'path_type_reason' => $pathTypeInfo['reason'],
+            'avoided_blocked_links' => $pathCalc['avoided_blocked_links'],
+            'physical_shortest_hop_count' => count($pathCalc['physical_shortest_path']),
             'hop_count' => count($hops),
             'forwarding_mode' => $isInterVlan ? 'L3_inter_vlan' : 'L2_or_same_vlan',
             'active_vlan' => $activeVlan,
+            'topology_metadata' => $topoMeta,
             'source_endpoint' => $src,
             'destination_endpoint' => $dst,
             'hops' => $hops,
@@ -247,7 +354,7 @@ final class LanPathTracer
     }
 
     /**
-     * Pure deterministic BFS shortest-path over an adjacency list.
+     * Pure deterministic BFS shortest-path over an adjacency list (physical topology path).
      *
      * @param array<int, array<int, array<string, mixed>>> $graph
      * @return array<int, int>
@@ -285,40 +392,409 @@ final class LanPathTracer
     }
 
     /**
-     * Deterministic check for tagged/untagged VLAN consistency across an inter-switch link.
+     * Forwarding-state-aware path calculation (4.1):
+     * Uses Dijkstra over the topology graph, preferring active UP, STP-forwarding,
+     * VLAN-compatible, FDB-verified links over STP-blocked or down links so traffic
+     * routed around a blocked link (e.g. Access -> Core 2 -> Server instead of blocked Core 1)
+     * is accurately selected.
+     *
+     * @param array<int, array<int, array<string, mixed>>> $graph
+     * @return array{path: array<int, int>, physical_shortest_path: array<int, int>, avoided_blocked_links: bool, total_cost: float}
+     */
+    public static function findForwardingPath(array $graph, int $startId, int $endId, int $maxHops = self::MAX_HOPS): array
+    {
+        $physicalShortest = self::shortestPathBfs($graph, $startId, $endId, $maxHops);
+        if ($startId === $endId) {
+            return [
+                'path' => [$startId],
+                'physical_shortest_path' => [$startId],
+                'avoided_blocked_links' => false,
+                'total_cost' => 0.0,
+            ];
+        }
+        if ($physicalShortest === []) {
+            return [
+                'path' => [],
+                'physical_shortest_path' => [],
+                'avoided_blocked_links' => false,
+                'total_cost' => INF,
+            ];
+        }
+
+        // Dijkstra with forwarding-state weights (evaluating best parallel edge between each neighbor pair)
+        $dist = [$startId => 0.0];
+        $prev = [];
+        $hops = [$startId => 0];
+        $unvisited = [$startId => 0.0];
+
+        while ($unvisited !== []) {
+            asort($unvisited, SORT_NUMERIC);
+            $u = (int) array_key_first($unvisited);
+            $uCost = $unvisited[$u];
+            unset($unvisited[$u]);
+
+            if ($u === $endId) {
+                break;
+            }
+            if (($hops[$u] ?? 0) >= $maxHops) {
+                continue;
+            }
+
+            // Group parallel edges per neighbor so an active LAG member is used instead of a down member
+            $byNeighbor = [];
+            foreach ($graph[$u] ?? [] as $edge) {
+                $v = (int) ($edge['to'] ?? 0);
+                if ($v > 0 && $v !== $u) {
+                    $byNeighbor[$v][] = $edge;
+                }
+            }
+
+            foreach ($byNeighbor as $v => $edges) {
+                $bestCost = INF;
+                foreach ($edges as $edge) {
+                    $c = self::edgeForwardingCost($edge);
+                    if ($c < $bestCost) {
+                        $bestCost = $c;
+                    }
+                }
+                $alt = $uCost + $bestCost;
+                if (! isset($dist[$v]) || $alt < $dist[$v]) {
+                    $dist[$v] = $alt;
+                    $prev[$v] = $u;
+                    $hops[$v] = ($hops[$u] ?? 0) + 1;
+                    $unvisited[$v] = $alt;
+                }
+            }
+        }
+
+        if (! isset($dist[$endId])) {
+            return [
+                'path' => $physicalShortest,
+                'physical_shortest_path' => $physicalShortest,
+                'avoided_blocked_links' => false,
+                'total_cost' => (float) max(0, count($physicalShortest) - 1),
+            ];
+        }
+
+        $path = [];
+        $cur = $endId;
+        while (isset($prev[$cur])) {
+            array_unshift($path, $cur);
+            $cur = $prev[$cur];
+        }
+        array_unshift($path, $startId);
+
+        $avoidedBlocked = $path !== $physicalShortest;
+
+        return [
+            'path' => $path,
+            'physical_shortest_path' => $physicalShortest,
+            'avoided_blocked_links' => $avoidedBlocked,
+            'total_cost' => (float) $dist[$endId],
+        ];
+    }
+
+    /**
+     * Classifies a traced path into one of 5 explicit path types (4.1).
+     *
+     * @param array<int, array<string, mixed>> $hops
+     * @param array<int, array<string, mixed>> $linkChecks
+     * @return array{path_type: string, path_type_label: string, reason: string}
+     */
+    public static function classifyPathType(
+        array $hops,
+        array $linkChecks,
+        bool $isInterVlan,
+        bool $hasFdbEvidence = false,
+        bool $hasLiveObservedEvidence = false
+    ): array {
+        if ($hasLiveObservedEvidence) {
+            return [
+                'path_type' => self::PATH_TYPE_OBSERVED,
+                'path_type_label' => 'Observed path',
+                'reason' => 'Supported by live diagnostic evidence (e.g. MTR/traceroute/SSH).',
+            ];
+        }
+
+        $hasL3Route = false;
+        $hasBlockedOrDown = false;
+        $hasStpForwardingEvidence = false;
+
+        foreach ($hops as $h) {
+            if (! empty($h['l3_route_to_dest'])) {
+                $hasL3Route = true;
+            }
+            if (empty($h['device_up'])) {
+                $hasBlockedOrDown = true;
+            }
+            foreach (['ingress_port', 'egress_port'] as $dir) {
+                $p = $h[$dir] ?? null;
+                if (! is_array($p)) {
+                    continue;
+                }
+                if (($p['oper_status'] ?? 'up') !== 'up') {
+                    $hasBlockedOrDown = true;
+                }
+                $stpSt = strtolower((string) ($p['stp']['state'] ?? ''));
+                if ($stpSt === 'forwarding') {
+                    $hasStpForwardingEvidence = true;
+                } elseif ($stpSt !== '' && $stpSt !== 'disabled') {
+                    $hasBlockedOrDown = true;
+                }
+            }
+        }
+
+        if ($isInterVlan && $hasL3Route) {
+            return [
+                'path_type' => self::PATH_TYPE_CANDIDATE_L3,
+                'path_type_label' => 'Candidate L3 path',
+                'reason' => 'Derived from L3 routing table longest-prefix match and next-hop information.',
+            ];
+        }
+
+        $allVlansConsistent = $linkChecks !== [];
+        foreach ($linkChecks as $lc) {
+            if (($lc['state'] ?? $lc['status'] ?? '') !== self::VLAN_STATE_CONSISTENT) {
+                $allVlansConsistent = false;
+                break;
+            }
+        }
+
+        if (! $hasBlockedOrDown && $allVlansConsistent && ($hasFdbEvidence || $hasStpForwardingEvidence)) {
+            return [
+                'path_type' => self::PATH_TYPE_VERIFIED_L2,
+                'path_type_label' => 'Verified L2 path',
+                'reason' => 'Supported by FDB/STP forwarding-state evidence and consistent VLAN membership.',
+            ];
+        }
+
+        if (! $hasBlockedOrDown && $allVlansConsistent) {
+            return [
+                'path_type' => self::PATH_TYPE_CANDIDATE_L2,
+                'path_type_label' => 'Candidate L2 path',
+                'reason' => 'VLAN-compatible candidate path across active links (awaiting FDB/forwarding confirmation).',
+            ];
+        }
+
+        return [
+            'path_type' => self::PATH_TYPE_TOPOLOGY,
+            'path_type_label' => 'Topology path',
+            'reason' => 'Physical LLDP/CDP connectivity only (forwarding/VLAN state unverified, blocked, or incomplete).',
+        ];
+    }
+
+    /**
+     * 5-state deterministic VLAN consistency verification across an inter-switch link (4.2):
+     *   - consistent       : VLAN present on both sides with matching tagging
+     *   - mismatch         : VLAN present on only one side
+     *   - missing          : VLAN absent on both sides (when both sides have polled VLAN data)
+     *   - tagging_mismatch : VLAN present on both sides but tagged vs untagged differs
+     *   - unknown          : Insufficient polling data (unknown VLAN or either side unpolled — e.g. AOS6 vs AOS8)
      *
      * @param array<string, mixed>|null $sideA
      * @param array<string, mixed>|null $sideB
-     * @return array{ok: bool, severity: string, issue: ?string}
+     * @return array{ok: bool, state: string, severity: string, issue: ?string}
      */
     public static function verifyLinkVlanConsistency(?array $sideA, ?array $sideB, ?int $vlan): array
     {
         if ($vlan === null || $sideA === null || $sideB === null) {
-            return ['ok' => true, 'severity' => 'info', 'issue' => null];
+            return [
+                'ok' => false,
+                'state' => self::VLAN_STATE_UNKNOWN,
+                'severity' => 'warning',
+                'issue' => $vlan === null
+                    ? 'Target VLAN is unknown; link VLAN consistency cannot be verified.'
+                    : "Insufficient VLAN polling data on one or both ends for VLAN {$vlan}.",
+            ];
         }
+
+        $aPolled = array_key_exists('polled', $sideA) ? (bool) $sideA['polled'] : true;
+        $bPolled = array_key_exists('polled', $sideB) ? (bool) $sideB['polled'] : true;
+        if (! $aPolled || ! $bPolled) {
+            return [
+                'ok' => false,
+                'state' => self::VLAN_STATE_UNKNOWN,
+                'severity' => 'warning',
+                'issue' => "Insufficient VLAN polling data for VLAN {$vlan} (one or both sides did not report VLAN table entries).",
+            ];
+        }
+
         $aHas = ! empty($sideA['present']);
         $bHas = ! empty($sideB['present']);
+
         if (! $aHas && ! $bHas) {
-            return ['ok' => true, 'severity' => 'info', 'issue' => null];
+            return [
+                'ok' => false,
+                'state' => self::VLAN_STATE_MISSING,
+                'severity' => 'critical',
+                'issue' => "VLAN {$vlan} is absent on BOTH ends of the link (trunk does not carry VLAN {$vlan}).",
+            ];
         }
+
         if ($aHas !== $bHas) {
             return [
                 'ok' => false,
+                'state' => self::VLAN_STATE_MISMATCH,
                 'severity' => 'critical',
                 'issue' => "VLAN {$vlan} is present on one end of the link but missing on the peer end.",
             ];
         }
-        $aMode = (string) ($sideA['mode'] ?? 'unknown');
-        $bMode = (string) ($sideB['mode'] ?? 'unknown');
-        if ($aMode !== 'unknown' && $bMode !== 'unknown' && $aMode !== $bMode) {
+
+        $aMode = strtolower((string) ($sideA['mode'] ?? 'unknown'));
+        $bMode = strtolower((string) ($sideB['mode'] ?? 'unknown'));
+        if ($aMode === 'unknown' || $bMode === 'unknown') {
             return [
                 'ok' => false,
+                'state' => self::VLAN_STATE_UNKNOWN,
+                'severity' => 'warning',
+                'issue' => "VLAN {$vlan} is present on both ends, but tagging mode (tagged/untagged) is unknown on one or both sides.",
+            ];
+        }
+        if ($aMode !== $bMode) {
+            return [
+                'ok' => false,
+                'state' => self::VLAN_STATE_TAGGING_MISMATCH,
                 'severity' => 'critical',
                 'issue' => "VLAN {$vlan} tagging mismatch across link ({$aMode} vs {$bMode}).",
             ];
         }
 
-        return ['ok' => true, 'severity' => 'info', 'issue' => null];
+        return [
+            'ok' => true,
+            'state' => self::VLAN_STATE_CONSISTENT,
+            'severity' => 'info',
+            'issue' => null,
+        ];
+    }
+
+    /**
+     * Evaluates all parallel physical/LACP links between two switches (4.4):
+     * models logical aggregate interface, active vs inactive members, min-links,
+     * aggregate capacity, member errors, optical warnings, and selects the healthiest
+     * active forwarding member (never blindly returning a down first member).
+     *
+     * @param array<int, array<string, mixed>> $edges
+     * @return array{
+     *   is_aggregate: bool,
+     *   aggregate_name: string,
+     *   status: string,
+     *   total_members: int,
+     *   active_members: int,
+     *   inactive_members: int,
+     *   min_links: int,
+     *   aggregate_capacity_bps: int,
+     *   total_member_errors: int,
+     *   optical_warnings: int,
+     *   members: array<int, array<string, mixed>>,
+     *   selected_edge: ?array<string, mixed>
+     * }
+     */
+    public static function evaluateParallelLinks(array $edges, int $minLinks = 1): array
+    {
+        $minLinks = max(1, $minLinks);
+        if ($edges === []) {
+            return [
+                'is_aggregate' => false,
+                'aggregate_name' => '',
+                'status' => 'down',
+                'total_members' => 0,
+                'active_members' => 0,
+                'inactive_members' => 0,
+                'min_links' => $minLinks,
+                'aggregate_capacity_bps' => 0,
+                'total_member_errors' => 0,
+                'optical_warnings' => 0,
+                'members' => [],
+                'selected_edge' => null,
+            ];
+        }
+
+        $active = 0;
+        $inactive = 0;
+        $capacityBps = 0;
+        $totalErrors = 0;
+        $opticalWarnings = 0;
+        $members = [];
+        $aggName = '';
+        $bestEdge = null;
+        $bestScore = -INF;
+
+        foreach ($edges as $edge) {
+            $oper = strtolower((string) ($edge['oper_status'] ?? 'up'));
+            $stp = strtolower((string) ($edge['stp_state'] ?? 'forwarding'));
+            $isUp = $oper === 'up';
+            $isForwarding = $stp === '' || $stp === 'forwarding' || $stp === 'disabled';
+            $speed = (int) ($edge['ifSpeed'] ?? 0);
+            $errs = (int) ($edge['in_errors_delta'] ?? 0) + (int) ($edge['out_errors_delta'] ?? 0);
+            $optDbm = isset($edge['optical_dbm']) && is_numeric($edge['optical_dbm']) ? (float) $edge['optical_dbm'] : null;
+            $optWarn = $optDbm !== null && $optDbm <= -14.0;
+
+            if ($aggName === '' && ! empty($edge['aggregate_name'])) {
+                $aggName = (string) $edge['aggregate_name'];
+            }
+
+            if ($isUp && $isForwarding) {
+                $active++;
+                $capacityBps += max(0, $speed);
+            } else {
+                $inactive++;
+            }
+            $totalErrors += max(0, $errs);
+            if ($optWarn) {
+                $opticalWarnings++;
+            }
+
+            $members[] = [
+                'local_port_id' => (int) ($edge['local_port_id'] ?? 0),
+                'ifName' => (string) ($edge['local_port'] ?? $edge['ifName'] ?? ''),
+                'remote_port' => (string) ($edge['remote_port'] ?? ''),
+                'oper_status' => $oper,
+                'stp_state' => $stp,
+                'speed_bps' => $speed,
+                'errors_delta' => $errs,
+                'optical_dbm' => $optDbm,
+            ];
+
+            // Score candidate edge: UP + forwarding >> errors >> higher speed
+            $score = ($isUp ? 1000.0 : 0.0)
+                + ($isForwarding ? 500.0 : 0.0)
+                - min(200.0, (float) $errs)
+                - ($optWarn ? 50.0 : 0.0)
+                + min(100.0, $speed / 1_000_000_000.0);
+
+            if ($score > $bestScore) {
+                $bestScore = $score;
+                $bestEdge = $edge;
+            }
+        }
+
+        $total = count($edges);
+        $isAggregate = $total > 1 || $aggName !== '';
+        if ($aggName === '') {
+            $aggName = $total > 1 ? "Parallel/LAG ({$total} members)" : (string) ($bestEdge['local_port'] ?? $bestEdge['ifName'] ?? 'link');
+        }
+
+        $status = 'healthy';
+        if ($active < $minLinks) {
+            $status = 'down';
+        } elseif ($inactive > 0) {
+            $status = 'degraded';
+        }
+
+        return [
+            'is_aggregate' => $isAggregate,
+            'aggregate_name' => $aggName,
+            'status' => $status,
+            'total_members' => $total,
+            'active_members' => $active,
+            'inactive_members' => $inactive,
+            'min_links' => $minLinks,
+            'aggregate_capacity_bps' => $capacityBps,
+            'total_member_errors' => $totalErrors,
+            'optical_warnings' => $opticalWarnings,
+            'members' => $members,
+            'selected_edge' => $bestEdge,
+        ];
     }
 
     /**
@@ -377,9 +853,12 @@ final class LanPathTracer
      * @param array<string, mixed> $dst
      * @param array<int, array<string, mixed>> $hops
      */
-    public static function buildMermaidDiagram(array $src, array $dst, array $hops): string
+    public static function buildMermaidDiagram(array $src, array $dst, array $hops, string $pathTypeLabel = ''): string
     {
         $lines = ['flowchart TD'];
+        if ($pathTypeLabel !== '') {
+            $lines[] = '    %% Path type: '.self::escMermaid($pathTypeLabel);
+        }
         $srcLabel = self::escMermaid(($src['label'] ?? $src['query'] ?? 'Source').(! empty($src['ip']) ? '\n'.$src['ip'] : ''));
         $dstLabel = self::escMermaid(($dst['label'] ?? $dst['query'] ?? 'Destination').(! empty($dst['ip']) ? '\n'.$dst['ip'] : ''));
 
@@ -405,6 +884,27 @@ final class LanPathTracer
         $lines[] = "    {$prevNode} --> DST";
 
         return implode("\n", $lines);
+    }
+
+    private static function edgeForwardingCost(array $edge): float
+    {
+        $cost = ! empty($edge['fdb_verified']) ? 0.5 : 1.0;
+
+        $oper = strtolower((string) ($edge['oper_status'] ?? 'up'));
+        if ($oper !== '' && $oper !== 'up') {
+            $cost += 1000.0;
+        }
+
+        $stp = strtolower((string) ($edge['stp_state'] ?? ''));
+        if ($stp !== '' && ! in_array($stp, ['forwarding', 'disabled'], true)) {
+            $cost += 500.0;
+        }
+
+        if (array_key_exists('vlan_compatible', $edge) && $edge['vlan_compatible'] === false) {
+            $cost += 250.0;
+        }
+
+        return $cost;
     }
 
     /** @return array<string, mixed> */
@@ -539,63 +1039,211 @@ final class LanPathTracer
     }
 
     /**
-     * Loads active LLDP/CDP links into an undirected adjacency map.
+     * 4.3: Site-scoped cached topology loader with outward expansion and explicit truncation warning.
      *
-     * @return array<int, array<int, array<string, mixed>>>
+     * @return array{graph: array<int, array<int, array<string, mixed>>>, meta: array<string, mixed>}
      */
-    private function loadTopologyGraph(): array
+    private function loadTopologyWithExpansion(int $srcDevId, int $dstDevId, int $maxLinks = self::DEFAULT_LINK_LIMIT): array
     {
-        $qb = DB::table('links')
-            ->select(['local_device_id', 'local_port_id', 'remote_device_id', 'remote_port_id', 'remote_port', 'protocol'])
-            ->where('active', 1)
-            ->whereNotNull('remote_device_id')
-            ->where('remote_device_id', '>', 0);
+        $locIds = [];
+        try {
+            $rows = DB::table('devices')
+                ->select(['device_id', 'location_id'])
+                ->whereIn('device_id', array_values(array_unique([$srcDevId, $dstDevId])))
+                ->get();
+            foreach ($rows as $r) {
+                if (! empty($r->location_id)) {
+                    $locIds[] = (int) $r->location_id;
+                }
+            }
+        } catch (Throwable) {
+            // Non-fatal
+        }
+        $locIds = array_values(array_unique($locIds));
+
+        // 1. Try site-scoped topology first when source & destination have known site(s)
+        if ($locIds !== []) {
+            $siteTopo = $this->loadTopologyGraph($locIds, $maxLinks);
+            if (self::shortestPathBfs($siteTopo['graph'], $srcDevId, $dstDevId, self::MAX_HOPS) !== []) {
+                return $siteTopo;
+            }
+        }
+
+        // 2. Expand outward to global topology only if site-scoped discovery did not connect both endpoints
+        return $this->loadTopologyGraph([], $maxLinks);
+    }
+
+    /**
+     * Loads active LLDP/CDP links (enriched with port oper_status, speed, and STP state)
+     * into an undirected adjacency map, with per-site caching and explicit truncation metadata.
+     *
+     * @param array<int, int> $locationIds Empty = global scope
+     * @return array{graph: array<int, array<int, array<string, mixed>>>, meta: array<string, mixed>}
+     */
+    private function loadTopologyGraph(array $locationIds = [], int $maxLinks = self::DEFAULT_LINK_LIMIT): array
+    {
+        $scope = $locationIds !== [] ? 'site' : 'global';
+        $rbacKey = $this->allowedDeviceIds === null ? 'all' : md5(implode(',', $this->allowedDeviceIds));
+        $cacheKey = $scope.':'.implode(',', $locationIds).':'.$rbacKey.':'.$maxLinks;
+
+        if (isset(self::$topologyCache[$cacheKey]) && (time() - self::$topologyCache[$cacheKey]['loaded_at']) < 120) {
+            return [
+                'graph' => self::$topologyCache[$cacheKey]['graph'],
+                'meta' => self::$topologyCache[$cacheKey]['meta'],
+            ];
+        }
+
+        $siteDeviceIds = null;
+        if ($locationIds !== []) {
+            $siteDeviceIds = DB::table('devices')
+                ->whereIn('location_id', $locationIds)
+                ->pluck('device_id')
+                ->map(static fn ($id): int => (int) $id)
+                ->all();
+            if ($siteDeviceIds === []) {
+                return [
+                    'graph' => [],
+                    'meta' => ['scope' => $scope, 'location_ids' => $locationIds, 'edge_count' => 0, 'limit' => $maxLinks, 'truncated' => false, 'warning' => null],
+                ];
+            }
+        }
+
+        $qb = DB::table('links as l')
+            ->leftJoin('ports as lp', 'lp.port_id', '=', 'l.local_port_id')
+            ->select([
+                'l.local_device_id', 'l.local_port_id', 'l.remote_device_id', 'l.remote_port_id', 'l.remote_port', 'l.protocol',
+                'lp.ifName as local_ifName', 'lp.ifOperStatus as local_oper', 'lp.ifSpeed as local_speed',
+                'lp.ifInErrors_delta as local_in_err', 'lp.ifOutErrors_delta as local_out_err',
+            ])
+            ->where('l.active', 1)
+            ->whereNotNull('l.remote_device_id')
+            ->where('l.remote_device_id', '>', 0);
+
+        if ($siteDeviceIds !== null) {
+            $qb->whereIn('l.local_device_id', $siteDeviceIds)->whereIn('l.remote_device_id', $siteDeviceIds);
+        }
         if ($this->allowedDeviceIds !== null) {
             if ($this->allowedDeviceIds === []) {
-                return [];
+                return [
+                    'graph' => [],
+                    'meta' => ['scope' => $scope, 'location_ids' => $locationIds, 'edge_count' => 0, 'limit' => $maxLinks, 'truncated' => false, 'warning' => null],
+                ];
             }
-            $qb->whereIn('local_device_id', $this->allowedDeviceIds)->whereIn('remote_device_id', $this->allowedDeviceIds);
+            $qb->whereIn('l.local_device_id', $this->allowedDeviceIds)->whereIn('l.remote_device_id', $this->allowedDeviceIds);
+        }
+
+        // Fetch maxLinks + 1 to deterministically detect truncation
+        $rows = $qb->limit($maxLinks + 1)->get()->all();
+        $truncated = count($rows) > $maxLinks;
+        if ($truncated) {
+            $rows = array_slice($rows, 0, $maxLinks);
+        }
+
+        // Batch-load STP states for local ports so forwarding-aware path calculation avoids STP-blocked links
+        $stpByPort = [];
+        if (Schema::hasTable('ports_stp') && $rows !== []) {
+            $portIds = array_values(array_unique(array_filter(array_map(
+                static fn ($lk): int => (int) ($lk->local_port_id ?? 0),
+                $rows
+            ))));
+            foreach (array_chunk($portIds, 500) as $chunk) {
+                foreach (DB::table('ports_stp')->select(['port_id', 'state'])->whereIn('port_id', $chunk)->get() as $sr) {
+                    $stpByPort[(int) $sr->port_id] = strtolower(trim((string) ($sr->state ?? '')));
+                }
+            }
         }
 
         $graph = [];
-        foreach ($qb->limit(15000)->get() as $lk) {
+        foreach ($rows as $lk) {
             $u = (int) $lk->local_device_id;
             $v = (int) $lk->remote_device_id;
             if ($u <= 0 || $v <= 0 || $u === $v) {
                 continue;
             }
+            $lpid = (int) ($lk->local_port_id ?? 0);
+            $rpid = (int) ($lk->remote_port_id ?? 0);
+            $oper = strtolower((string) ($lk->local_oper ?? 'up'));
+            $stpState = $stpByPort[$lpid] ?? '';
+            $speed = (int) ($lk->local_speed ?? 0);
+            $inErr = (int) ($lk->local_in_err ?? 0);
+            $outErr = (int) ($lk->local_out_err ?? 0);
+
             $graph[$u][] = [
                 'to' => $v,
-                'local_port_id' => (int) ($lk->local_port_id ?? 0),
-                'remote_port_id' => (int) ($lk->remote_port_id ?? 0),
+                'local_port_id' => $lpid,
+                'local_port' => (string) ($lk->local_ifName ?? ''),
+                'remote_port_id' => $rpid,
                 'remote_port' => (string) ($lk->remote_port ?? ''),
                 'protocol' => (string) ($lk->protocol ?? 'lldp'),
+                'oper_status' => $oper,
+                'stp_state' => $stpState,
+                'ifSpeed' => $speed,
+                'in_errors_delta' => $inErr,
+                'out_errors_delta' => $outErr,
             ];
             $graph[$v][] = [
                 'to' => $u,
-                'local_port_id' => (int) ($lk->remote_port_id ?? 0),
-                'remote_port_id' => (int) ($lk->local_port_id ?? 0),
-                'remote_port' => '',
+                'local_port_id' => $rpid,
+                'local_port' => (string) ($lk->remote_port ?? ''),
+                'remote_port_id' => $lpid,
+                'remote_port' => (string) ($lk->local_ifName ?? ''),
                 'protocol' => (string) ($lk->protocol ?? 'lldp'),
+                'oper_status' => $oper,
+                'stp_state' => $stpByPort[$rpid] ?? $stpState,
+                'ifSpeed' => $speed,
+                'in_errors_delta' => $inErr,
+                'out_errors_delta' => $outErr,
             ];
         }
 
-        return $graph;
+        $meta = [
+            'scope' => $scope,
+            'location_ids' => $locationIds,
+            'edge_count' => count($rows),
+            'limit' => $maxLinks,
+            'truncated' => $truncated,
+            'warning' => $truncated
+                ? "Incomplete topology warning: {$scope} link discovery hit the {$maxLinks}-link safety cap; some alternate or cross-site paths may be omitted."
+                : null,
+        ];
+
+        self::$topologyCache[$cacheKey] = ['graph' => $graph, 'meta' => $meta, 'loaded_at' => time()];
+
+        return ['graph' => $graph, 'meta' => $meta];
     }
 
     /**
+     * Collects all parallel edges between two devices.
+     *
      * @param array<int, array<int, array<string, mixed>>> $graph
-     * @return array<string, mixed>|null
+     * @return array<int, array<string, mixed>>
      */
-    private static function findBestEdge(array $graph, int $from, int $to): ?array
+    public static function collectEdgesBetween(array $graph, int $from, int $to): array
     {
+        $out = [];
         foreach ($graph[$from] ?? [] as $edge) {
             if ((int) ($edge['to'] ?? 0) === $to) {
-                return $edge;
+                $out[] = $edge;
             }
         }
 
-        return null;
+        return $out;
+    }
+
+    /**
+     * Selects the healthiest active forwarding edge among all parallel/LACP links between two devices (4.4).
+     *
+     * @param array<int, array<int, array<string, mixed>>> $graph
+     * @return array<string, mixed>|null
+     */
+    public static function findBestEdge(array $graph, int $from, int $to): ?array
+    {
+        $edges = self::collectEdgesBetween($graph, $from, $to);
+        if ($edges === []) {
+            return null;
+        }
+
+        return self::evaluateParallelLinks($edges)['selected_edge'];
     }
 
     /**
@@ -636,16 +1284,18 @@ final class LanPathTracer
             $issues[] = ['severity' => 'warning', 'check' => 'interface_discards', 'detail' => "Increasing discards on {$ifName} (in_delta={$inDisc}, out_delta={$outDisc})."];
         }
 
-        // 2. VLAN membership & tagged/untagged state
+        // 2. VLAN membership & tagged/untagged state (tracks `polled` to distinguish `missing` vs `unknown`)
         $vlanState = null;
         if ($vlan !== null && Schema::hasTable('ports_vlans')) {
             $pv = DB::table('ports_vlans')->where('device_id', $deviceId)->where('port_id', $portId)->where('vlan', $vlan)->first();
             if ($pv !== null) {
-                $vlanState = ['vlan' => $vlan, 'present' => true, 'mode' => ! empty($pv->untagged) ? 'untagged' : 'tagged', 'state' => (string) ($pv->state ?? '')];
+                $vlanState = ['vlan' => $vlan, 'present' => true, 'polled' => true, 'mode' => ! empty($pv->untagged) ? 'untagged' : 'tagged', 'state' => (string) ($pv->state ?? '')];
             } elseif (is_numeric($port->ifVlan) && (int) $port->ifVlan === $vlan) {
-                $vlanState = ['vlan' => $vlan, 'present' => true, 'mode' => 'untagged', 'state' => 'access'];
+                $vlanState = ['vlan' => $vlan, 'present' => true, 'polled' => true, 'mode' => 'untagged', 'state' => 'access'];
             } else {
-                $vlanState = ['vlan' => $vlan, 'present' => false, 'mode' => 'missing', 'state' => ''];
+                $hasAnyVlanRows = DB::table('ports_vlans')->where('device_id', $deviceId)->where('port_id', $portId)->exists()
+                    || (is_numeric($port->ifVlan) && (int) $port->ifVlan > 0);
+                $vlanState = ['vlan' => $vlan, 'present' => false, 'polled' => $hasAnyVlanRows, 'mode' => $hasAnyVlanRows ? 'missing' : 'unknown', 'state' => ''];
             }
         }
 
@@ -669,7 +1319,7 @@ final class LanPathTracer
                 ->join('ports as mp', static function ($j) use ($deviceId): void {
                     $j->on('mp.ifIndex', '=', 'ps.low_ifIndex')->where('mp.device_id', '=', $deviceId);
                 })
-                ->select(['mp.port_id', 'mp.ifName', 'mp.ifOperStatus', 'mp.ifAdminStatus', 'mp.ifInErrors_delta'])
+                ->select(['mp.port_id', 'mp.ifName', 'mp.ifOperStatus', 'mp.ifAdminStatus', 'mp.ifSpeed', 'mp.ifInErrors_delta'])
                 ->where('ps.device_id', $deviceId)
                 ->where('ps.high_ifIndex', (int) $port->ifIndex)
                 ->where('ps.low_ifIndex', '>', 0)
@@ -680,6 +1330,7 @@ final class LanPathTracer
                     'ifName' => (string) $mr->ifName,
                     'oper' => (string) $mr->ifOperStatus,
                     'admin' => (string) $mr->ifAdminStatus,
+                    'speed_bps' => (int) ($mr->ifSpeed ?? 0),
                     'in_errors_delta' => (int) ($mr->ifInErrors_delta ?? 0),
                 ];
                 if (($mr->ifOperStatus ?? 'up') !== 'up') {
@@ -730,6 +1381,7 @@ final class LanPathTracer
             'ifName' => $ifName,
             'ifAlias' => (string) ($port->ifAlias ?? ''),
             'oper_status' => (string) ($port->ifOperStatus ?? ''),
+            'speed_bps' => (int) ($port->ifSpeed ?? 0),
             'errors_delta' => ['in' => $inErr, 'out' => $outErr],
             'discards_delta' => ['in' => $inDisc, 'out' => $outDisc],
             'vlan_state' => $vlanState,
@@ -768,6 +1420,18 @@ final class LanPathTracer
                 $qb->whereIn($column, $this->allowedDeviceIds);
             }
         }
+    }
+
+    private static function formatBps(int $bps): string
+    {
+        if ($bps >= 1_000_000_000) {
+            return round($bps / 1_000_000_000, 1).' Gbps';
+        }
+        if ($bps >= 1_000_000) {
+            return round($bps / 1_000_000, 1).' Mbps';
+        }
+
+        return $bps.' bps';
     }
 
     private static function escMermaid(string $s): string
