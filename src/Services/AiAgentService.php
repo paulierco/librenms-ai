@@ -378,6 +378,28 @@ final class AiAgentService
         $finalReply = '';
         $wasTruncated = false;
 
+        // Deterministic Investigation Orchestrator (v2.13.0):
+        // Separate PHP calculations/topology/RBAC from LLM reasoning by collecting
+        // validated structured evidence before Turn 1 for clear diagnostic intents.
+        if ($this->nativeTools !== null) {
+            $orchestrationPlan = InvestigationOrchestrator::plan($question, $pageContext, $advertisedToolSet);
+            if ($orchestrationPlan !== null) {
+                $emit(['type' => 'status', 'text' => 'Collecting structured evidence…']);
+                $collected = InvestigationOrchestrator::collect(
+                    $orchestrationPlan,
+                    $this->nativeTools,
+                    $this->maxToolChars,
+                    $emit
+                );
+                foreach ($collected['tools_used'] as $tu) {
+                    $toolsUsed[] = $tu;
+                }
+                if ($collected['evidence_prompt'] !== '') {
+                    $system .= "\n\n".$collected['evidence_prompt'];
+                }
+            }
+        }
+
         for ($step = 1; $step <= $this->maxSteps; $step++) {
             $steps = $step;
             $emit(['type' => 'status', 'text' => $step === 1 ? 'Thinking…' : 'Analyzing results…']);

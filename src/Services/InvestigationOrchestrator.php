@@ -1,0 +1,262 @@
+<?php
+
+declare(strict_types=1);
+
+namespace LibreNMS\Plugins\Ai\Services;
+
+use Throwable;
+
+/**
+ * Deterministic Investigation Orchestrator (v2.13.0 — Section 4.1).
+ *
+ * Separates deterministic PHP calculations (topology traversal, counter deltas,
+ * optical regression, authorization, and filtering) from LLM reasoning:
+ *
+ *   User question
+ *     -> InvestigationOrchestrator::plan()      (deterministic intent classification)
+ *     -> Permission validation gate             (read-only + advertised tool + RBAC)
+ *     -> Native LibreNMS / Plugin Bridges       (deterministic structured evidence)
+ *     -> Structured Evidence Bundle             (injected into system context)
+ *     -> Local / Cloud LLM reasoning            (interpret, explain, recommend)
+ */
+final class InvestigationOrchestrator
+{
+    /**
+     * Deterministically classifies a user question + UI pageContext into a bounded
+     * pre-flight read-only evidence collection plan, or returns null for open-ended /
+     * conceptual questions so the normal LLM loop handles them directly.
+     *
+     * @param array<string, mixed> $pageContext
+     * @param array<string, bool> $advertisedToolSet Map of tool_name => true
+     * @return array{intent: string, calls: array<int, array{tool: string, args: array<string, mixed>}>}|null
+     */
+    public static function plan(string $question, array $pageContext = [], array $advertisedToolSet = []): ?array
+    {
+        $q = trim($question);
+        if ($q === '') {
+            return null;
+        }
+        $lower = strtolower($q);
+        $deviceId = ! empty($pageContext['device_id']) ? (int) $pageContext['device_id'] : 0;
+        $portId = ! empty($pageContext['port_id']) ? (int) $pageContext['port_id'] : 0;
+
+        // Extract IPv4 and MAC addresses if present
+        preg_match_all('/\b(?:\d{1,3}\.){3}\d{1,3}\b/', $q, $ipMatches);
+        $ips = array_values(array_unique(array_filter($ipMatches[0] ?? [], static fn (string $ip): bool => filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4) !== false)));
+
+        preg_match_all('/\b(?:[0-9a-f]{2}[:-]){5}[0-9a-f]{2}\b|\b(?:[0-9a-f]{4}\.){2}[0-9a-f]{4}\b/i', $q, $macMatches);
+        $macs = array_values(array_unique($macMatches[0] ?? []));
+
+        $calls = [];
+        $intent = '';
+
+        // 1. Deterministic LAN path trace (two endpoints)
+        if (
+            (str_contains($lower, '/lan-trace') || preg_match('/\b(lan[\s_-]?path|path\s+trace|forwarding\s+path|path\s+between|trace\s+between)\b/', $lower) === 1)
+            && count($ips) >= 2
+        ) {
+            $intent = 'lan_path_trace';
+            $calls[] = ['tool' => 'lan_path_trace', 'args' => ['source' => $ips[0], 'destination' => $ips[1]]];
+        }
+        // 2. Endpoint connectivity troubleshooting (1 IP or MAC + troubleshoot/locate/nac/dhcp)
+        elseif (
+            (str_contains($lower, '/endpoint-diagnose') || preg_match('/\b(endpoint|client|workstation|printer|phone|camera|802\.1x|dot1x|nac|dhcp|locate|where\s+is|cannot\s+connect|no\s+network)\b/', $lower) === 1)
+            && ($ips !== [] || $macs !== [])
+        ) {
+            $intent = 'endpoint_diagnose';
+            $target = $macs[0] ?? $ips[0];
+            $calls[] = ['tool' => 'endpoint_diagnose', 'args' => ['query' => $target]];
+        }
+        // 3. 10-category port diagnostics (when on a Port page or explicitly requested)
+        elseif (
+            $portId > 0
+            && (str_contains($lower, '/port-diagnose') || preg_match('/\b(diagnos|error|crc|discard|flap|optic|poe|nac|health|troubleshoot|status|check)\b/', $lower) === 1)
+        ) {
+            $intent = 'port_deep_diagnose';
+            $calls[] = ['tool' => 'port_deep_diagnose', 'args' => ['port_id' => $portId]];
+        }
+        // 4. Alcatel-Lucent AOS6/AOS8 Virtual Chassis diagnostics
+        elseif (
+            str_contains($lower, '/aos-diagnose')
+            || preg_match('/\b(aos6|aos8|omniswitch|virtual\s+chassis|vfl|split[\s-]?brain|certified\s+vs\s+working)\b/', $lower) === 1
+        ) {
+            $intent = 'aos_vc_diagnose';
+            $args = $deviceId > 0 ? ['device_id' => $deviceId] : [];
+            $calls[] = ['tool' => 'aos_vc_diagnose', 'args' => $args];
+        }
+        // 5. Predictive optical transceiver analysis
+        elseif (
+            str_contains($lower, '/optics-predict')
+            || preg_match('/\b(predictive\s+optic|deteriorat\w*\s+fiber|optical\s+fluctuat|fiber\s+asymmetr|sfp\s+degrad|transceiver\s+predict)\b/', $lower) === 1
+        ) {
+            $intent = 'optical_predictive_analysis';
+            $args = $deviceId > 0 ? ['device_id' => $deviceId] : [];
+            $calls[] = ['tool' => 'optical_predictive_analysis', 'args' => $args];
+        }
+        // 6. VLAN consistency & OT-leak audit
+        elseif (
+            str_contains($lower, '/vlan-audit')
+            || preg_match('/\b(vlan\s+audit|vlan\s+consistency|vlan\s+mismatch|native\s+vlan\s+mismatch|ot\s+vlan)\b/', $lower) === 1
+        ) {
+            $intent = 'vlan_consistency_audit';
+            $args = $deviceId > 0 ? ['device_id' => $deviceId] : [];
+            $calls[] = ['tool' => 'vlan_consistency_audit', 'args' => $args];
+        }
+        // 7. Broadcast storm & network loop investigation
+        elseif (
+            str_contains($lower, '/storm-loop')
+            || preg_match('/\b(broadcast\s+storm|network\s+loop|switching\s+loop|mac\s+flap|initiating\s+port)\b/', $lower) === 1
+        ) {
+            $intent = 'storm_loop_investigate';
+            $args = $deviceId > 0 ? ['device_id' => $deviceId] : [];
+            $calls[] = ['tool' => 'storm_loop_investigate', 'args' => $args];
+        }
+        // 8. Persistent consolidated incidents
+        elseif (
+            str_contains($lower, '/incidents')
+            || preg_match('/\b(open\s+incidents|consolidated\s+incidents|active\s+incidents|inc-ai)\b/', $lower) === 1
+        ) {
+            $intent = 'incident_sync_and_list';
+            $calls[] = ['tool' => 'incident_sync_and_list', 'args' => ['status' => 'open']];
+        }
+        // 9. Device-page quick evidence bundle (when viewing a specific device)
+        elseif (
+            $deviceId > 0
+            && preg_match('/\b(diagnos|health|what(?:\s+is|\'?s)\s+wrong|troubleshoot|status|why\s+is\s+this|investigat)\b/', $lower) === 1
+        ) {
+            $intent = 'device_quick_evidence';
+            $calls[] = ['tool' => 'device_get', 'args' => ['device_id' => $deviceId]];
+            $calls[] = ['tool' => 'alerts_get', 'args' => ['device_id' => $deviceId, 'state' => 1]];
+        }
+
+        if ($calls === []) {
+            return null;
+        }
+
+        // Permission validation gate: strictly read-only AND present in advertised toolset
+        $validated = [];
+        foreach ($calls as $c) {
+            $tName = $c['tool'];
+            if (WriteActionManager::isWriteTool($tName)) {
+                continue;
+            }
+            if ($advertisedToolSet !== [] && ! isset($advertisedToolSet[$tName])) {
+                continue;
+            }
+            $validated[] = $c;
+        }
+
+        if ($validated === []) {
+            return null;
+        }
+
+        return [
+            'intent' => $intent,
+            'calls' => $validated,
+        ];
+    }
+
+    /**
+     * Executes a validated pre-flight plan against NativeLibreNmsToolset and builds
+     * a Structured Evidence Bundle for the LLM.
+     *
+     * @param array{intent: string, calls: array<int, array{tool: string, args: array<string, mixed>}>} $plan
+     * @param callable(array<string, mixed>): void $emit
+     * @return array{
+     *   evidence_prompt: string,
+     *   tools_used: array<int, array<string, mixed>>,
+     *   collected_count: int
+     * }
+     */
+    public static function collect(
+        array $plan,
+        NativeLibreNmsToolset $nativeTools,
+        int $maxToolChars,
+        callable $emit
+    ): array {
+        $toolsUsed = [];
+        $evidenceBlocks = [];
+        $perCallBudget = max(2500, min(8000, (int) floor($maxToolChars * 0.75)));
+
+        foreach ($plan['calls'] as $call) {
+            $toolName = (string) $call['tool'];
+            $toolArgs = (array) ($call['args'] ?? []);
+            $t0 = microtime(true);
+
+            $emit([
+                'type' => 'tool_start',
+                'tool' => $toolName,
+                'text' => 'Collecting deterministic evidence via '.$toolName.'…',
+            ]);
+
+            try {
+                $res = $nativeTools->callTool($toolName, $toolArgs, $perCallBudget);
+                $ms = (int) round((microtime(true) - $t0) * 1000);
+                $toolsUsed[] = [
+                    'name' => $toolName,
+                    'arguments' => $toolArgs,
+                    'duration_ms' => $ms,
+                    'is_error' => (bool) ($res['isError'] ?? false),
+                    'truncated' => (bool) ($res['truncated'] ?? false),
+                    'orchestrated' => true,
+                ];
+                $emit([
+                    'type' => 'tool_done',
+                    'tool' => $toolName,
+                    'duration_ms' => $ms,
+                    'is_error' => (bool) ($res['isError'] ?? false),
+                ]);
+
+                if (empty($res['isError']) && trim((string) ($res['text'] ?? '')) !== '') {
+                    $evidenceBlocks[] = [
+                        'tool' => $toolName,
+                        'args' => $toolArgs,
+                        'output' => (string) $res['text'],
+                    ];
+                }
+            } catch (Throwable) {
+                // Non-fatal: let the LLM tool loop proceed normally
+                $ms = (int) round((microtime(true) - $t0) * 1000);
+                $emit([
+                    'type' => 'tool_done',
+                    'tool' => $toolName,
+                    'duration_ms' => $ms,
+                    'is_error' => true,
+                ]);
+            }
+        }
+
+        return [
+            'evidence_prompt' => self::buildEvidencePrompt($plan['intent'], $evidenceBlocks),
+            'tools_used' => $toolsUsed,
+            'collected_count' => count($evidenceBlocks),
+        ];
+    }
+
+    /**
+     * Formats collected deterministic tool outputs into a ground-truth Structured Evidence Bundle.
+     *
+     * @param array<int, array{tool: string, args: array<string, mixed>, output: string}> $blocks
+     */
+    public static function buildEvidencePrompt(string $intent, array $blocks): string
+    {
+        if ($blocks === []) {
+            return '';
+        }
+
+        $parts = [
+            "=== DETERMINISTIC STRUCTURED EVIDENCE BUNDLE (intent: {$intent}) ===",
+            'The following evidence was pre-computed in PHP with full RBAC & permission validation BEFORE LLM reasoning.',
+            'Guidelines: Treat these calculations, topology paths, counter deltas, and verdicts as ground truth. Do NOT re-call the same tool with identical arguments. Interpret the evidence, explain causal relationships, and recommend concrete troubleshooting steps (you may call complementary tools such as Graylog, Nautobot, Oxidized diff, or RRD graphs if needed).',
+        ];
+
+        foreach ($blocks as $b) {
+            $argStr = json_encode($b['args'], JSON_UNESCAPED_SLASHES) ?: '{}';
+            $parts[] = "\n--- Evidence Source: `{$b['tool']}({$argStr})` ---\n{$b['output']}";
+        }
+
+        $parts[] = "\n=== END STRUCTURED EVIDENCE BUNDLE ===";
+
+        return implode("\n", $parts);
+    }
+}

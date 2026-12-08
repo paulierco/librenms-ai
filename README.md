@@ -32,8 +32,8 @@ A native LibreNMS v2 Composer plugin (`community/librenms-ai`) bringing **autono
 - **Native Port-Page AI Tab:** Port-focused AI troubleshooting right on any interface page with inline `port_bits`/`port_errors` RRD graphs and **Copy / PDF / `.md`** export.
 - **Native Dashboard Widget:** Click **Add Widgets → LibreNMS AI Assistant** on any LibreNMS Dashboard for 1-click Morning Briefings, Alert Correlation, Self-Health checks, and Quick Ask.
 
-### 2. Native Direct Engine (53 Tools) + Optional MCP Backup
-Runs in **Native Direct + MCP Backup** (default), **Native Direct Only** (100% standalone, no MCP container needed), or **MCP Only** mode:
+### 2. Native Direct Engine (53 Tools) + Investigation Orchestrator + Optional MCP Backup
+Separates deterministic PHP calculations (topology traversal, counter deltas, optical regression, authorization, and filtering) from LLM reasoning via the built-in **Investigation Orchestrator** (`User question -> Orchestrator -> Permission validation -> Native/Plugin/MCP -> Structured Evidence Bundle -> LLM reasoning`). Runs in **Native Direct + MCP Backup** (default), **Native Direct Only** (100% standalone, no MCP container needed), or **MCP Only** mode:
 - **Core Inventory & L2/L3:** `devices_list`, `device_get`, `device_ports`, `port_get`, `ports_search`, `alerts_get`, `alert_get_by_id`, `alert_rules_list`, `logs_eventlog`, `logs_syslog`, `logs_alertlog`, `sensors_list`, `bgp_list`, `ospf_list`, `links_list`, `fdb_search`, `arp_search`, `vlans_list`, `nac_list` (`ports_nac`), `client_locate` (1-query IP/MAC/802.1X endpoint locator separating edge access ports from LLDP/CDP uplinks), `lan_path_trace` (deterministic PHP L2/L3 forwarding-path tracer verifying VLAN membership, tagged/untagged consistency, LACP members, STP state, errors/discards, SFP dBm, MAC movement, L3 routing & Nautobot cables with auto-generated Mermaid diagram), `endpoint_diagnose` (7-point NAC/DHCP/ARP/FDB endpoint troubleshooter), `port_deep_diagnose` (10-category delta-focused port diagnostics), `aos_vc_diagnose` (Alcatel-Lucent AOS6/AOS8 Virtual Chassis, VFL, firmware & PSU/fan diagnostics), `vlan_consistency_audit` (inter-switch trunk VLAN & OT-leak auditor), `storm_loop_investigate` (broadcast storm & loop initiating-port ranker), `optical_predictive_analysis` (predictive optical transceiver analyzer: OLS RRD degradation slope & days-to-threshold forecast, intermittent fluctuations, bidirectional LLDP/CDP fiber-link TX/RX asymmetry, temperature & CRC error correlation), `change_snapshot_capture`, `change_snapshot_compare`, `change_snapshot_list` (Semaphore-integrated 8-domain pre-change & post-change validation with deterministic PASS/WARNING/FAIL regression detection), `incident_sync_and_list`, `incident_get`, `incident_link_ticket`, `incident_shift_handover` (Persistent AI Incident Investigation Engine: consolidated `INC-AI-XXXX` incident IDs, alert deduplication, automatic updates, maintenance-window awareness, ServiceNow association, recovery detection with auto-generated Post-Incident Reports, recurring incident tracking & shift handover reports), `device_outages`, `device_availability`.
 - **Oxidized Config & Change Tracking:** `oxidized_list`, `oxidized_config_get`, `oxidized_config_search`, `oxidized_versions`, `oxidized_diff`, `oxidized_fleet_drift` (multi-device Golden Baseline config-drift auditor).
 - **Inline LibreNMS RRD Graphs:** `device_graph`, `port_graph`, `sensor_graph` (rendered side-by-side at the top of replies with click-to-zoom).
@@ -121,7 +121,7 @@ Run as the `librenms` user from `/opt/librenms`:
 
 ```bash
 composer config --global repositories.librenms-ai '{"type":"vcs","url":"https://github.com/paulierco/librenms-ai.git","no-api":true}'
-./lnms plugin:add community/librenms-ai 2.12.0
+./lnms plugin:add community/librenms-ai 2.13.0
 php artisan config:clear && php artisan view:clear && php artisan route:clear
 ```
 

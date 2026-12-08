@@ -32,6 +32,7 @@ require_once __DIR__.'/../src/Services/LanDiagnosticsService.php';
 require_once __DIR__.'/../src/Services/OpticalAnalysisService.php';
 require_once __DIR__.'/../src/Services/ChangeValidationService.php';
 require_once __DIR__.'/../src/Services/IncidentEngineService.php';
+require_once __DIR__.'/../src/Services/InvestigationOrchestrator.php';
 
 use LibreNMS\Plugins\Ai\Services\AiAgentService;
 use LibreNMS\Plugins\Ai\Services\AttachmentStore;
@@ -42,6 +43,7 @@ use LibreNMS\Plugins\Ai\Services\DeviceSshService;
 use LibreNMS\Plugins\Ai\Services\DigestService;
 use LibreNMS\Plugins\Ai\Services\FeedbackStore;
 use LibreNMS\Plugins\Ai\Services\IncidentEngineService;
+use LibreNMS\Plugins\Ai\Services\InvestigationOrchestrator;
 use LibreNMS\Plugins\Ai\Services\KnowledgeStore;
 use LibreNMS\Plugins\Ai\Services\LanDiagnosticsService;
 use LibreNMS\Plugins\Ai\Services\LanPathTracer;
@@ -959,5 +961,47 @@ foreach (['incident_sync_and_list', 'incident_get', 'incident_link_ticket', 'inc
 $rbInc = array_column(SettingsStore::allRunbooks(), 'command');
 assert(in_array('/incidents', $rbInc, true) && in_array('/incident-handover', $rbInc, true));
 echo "PASS Persistent AI Incident Investigation Engine (dedup, maintenance, ServiceNow, recovery PIR, recurring, handover)\n";
+
+// 38. Deterministic Investigation Orchestrator (v2.13.0: Section 4.1)
+$allAdv = array_fill_keys(NativeLibreNmsToolset::toolNames(), true);
+
+$pTrace = InvestigationOrchestrator::plan('Trace the LAN path between 10.50.31.123 and 10.100.20.50', [], $allAdv);
+assert($pTrace !== null && $pTrace['intent'] === 'lan_path_trace' && $pTrace['calls'][0]['tool'] === 'lan_path_trace' && $pTrace['calls'][0]['args']['source'] === '10.50.31.123' && $pTrace['calls'][0]['args']['destination'] === '10.100.20.50');
+
+$pEp = InvestigationOrchestrator::plan('Where is endpoint 00:11:22:33:44:55 and why is 802.1X failing?', [], $allAdv);
+assert($pEp !== null && $pEp['intent'] === 'endpoint_diagnose' && $pEp['calls'][0]['args']['query'] === '00:11:22:33:44:55');
+
+$pPort = InvestigationOrchestrator::plan('Diagnose CRC errors on this port', ['port_id' => 999], $allAdv);
+assert($pPort !== null && $pPort['intent'] === 'port_deep_diagnose' && $pPort['calls'][0]['args']['port_id'] === 999);
+
+$pAos = InvestigationOrchestrator::plan('Check AOS8 virtual chassis VFL health', ['device_id' => 77], $allAdv);
+assert($pAos !== null && $pAos['intent'] === 'aos_vc_diagnose' && $pAos['calls'][0]['args']['device_id'] === 77);
+
+$pOpt = InvestigationOrchestrator::plan('Run /optics-predict for deteriorating fibers', [], $allAdv);
+assert($pOpt !== null && $pOpt['intent'] === 'optical_predictive_analysis');
+
+$pVlan = InvestigationOrchestrator::plan('Check VLAN consistency and OT VLAN leakage', [], $allAdv);
+assert($pVlan !== null && $pVlan['intent'] === 'vlan_consistency_audit');
+
+$pStorm = InvestigationOrchestrator::plan('Investigate broadcast storm and MAC flap initiating port', [], $allAdv);
+assert($pStorm !== null && $pStorm['intent'] === 'storm_loop_investigate');
+
+$pInc = InvestigationOrchestrator::plan('Show all open incidents (INC-AI)', [], $allAdv);
+assert($pInc !== null && $pInc['intent'] === 'incident_sync_and_list');
+
+$pDev = InvestigationOrchestrator::plan('What is wrong with this device?', ['device_id' => 42], $allAdv);
+assert($pDev !== null && $pDev['intent'] === 'device_quick_evidence' && count($pDev['calls']) === 2);
+
+// Permission validation gate: unadvertised tool is blocked
+assert(InvestigationOrchestrator::plan('Run /optics-predict', [], ['device_get' => true]) === null);
+
+// Open-ended conceptual question returns null (does not fire unnecessary pre-flight DB queries)
+assert(InvestigationOrchestrator::plan('Explain how OSPF LSA Type 5 works', [], $allAdv) === null);
+
+$evPrompt = InvestigationOrchestrator::buildEvidencePrompt('endpoint_diagnose', [
+    ['tool' => 'endpoint_diagnose', 'args' => ['query' => '10.50.31.123'], 'output' => '{"verdict":"critical"}'],
+]);
+assert(str_contains($evPrompt, 'DETERMINISTIC STRUCTURED EVIDENCE BUNDLE') && str_contains($evPrompt, 'endpoint_diagnose'));
+echo "PASS Deterministic Investigation Orchestrator (intent routing, permission gate & structured evidence bundle)\n";
 
 echo "All unit tests passed.\n";
