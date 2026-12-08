@@ -72,7 +72,8 @@ final class AiAgentService
         'regression|change|reboot|upgrade|after change' => ['change_impact_correlation', 'oxidized_diff', 'oxidized_versions'],
         'drift|baseline|golden|inconsistent|standard' => ['oxidized_fleet_drift', 'oxidized_config_get'],
         'ping|traceroute|reachable|unreachable|dns|resolve|hop|latency' => ['net_ping', 'net_traceroute', 'net_dns_lookup'],
-        'locate|where is|find mac|find ip|endpoint|client|who is|switchport' => ['client_locate', 'nac_list', 'fdb_search', 'arp_search'],
+        'locate|where is|find mac|find ip|endpoint|client|who is|switchport' => ['client_locate', 'lan_path_trace', 'nac_list', 'fdb_search', 'arp_search'],
+        'lan path|path trace|forwarding path|between|stp|lacp|tagged|untagged|vlan mismatch' => ['lan_path_trace', 'links_list', 'vlans_list'],
     ];
 
     /**
@@ -780,6 +781,7 @@ final class AiAgentService
             $n === 'net_traceroute' => 'Running live traceroute from poller…',
             $n === 'net_dns_lookup' => 'Resolving DNS record…',
             $n === 'client_locate' => 'Locating endpoint across ARP, FDB & NAC…',
+            $n === 'lan_path_trace' => 'Tracing deterministic LAN forwarding path & L2/L3 checks…',
             $n === 'web_search' => 'Searching the web…',
             $n === 'device_ssh_show' => 'Running read-only SSH command on device…',
             $n === 'knowledge_search_manuals' => 'Searching vendor manuals & release notes…',

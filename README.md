@@ -1,6 +1,6 @@
 # LibreNMS AI
 
-A native LibreNMS v2 Composer plugin (`community/librenms-ai`) bringing **autonomous AIOps, NOC troubleshooting, security auditing, and knowledge management** directly inside LibreNMS — powered by **39 native PHP/DB tools** (incl. NAC, Oxidized diffs & fleet config-drift auditing, blast radius, alert storm correlation, and inline RRD graphs), optional **`mhajder/librenms-mcp`** backup, **auto-discovered plugin bridges** (Graylog, Nautobot, Akvorado Flow, Semaphore), **Vendor PDF Manual Library (SQLite FTS5)**, **Autonomous AI Memories**, **Editable NOC Skills & Personas**, **Scheduled Custom AI Automations**, **Web Search (with Proxy)**, **Read-Only Live SSH CLI Runner**, and **multi-provider LLM support** (OpenAI, Ollama, vLLM, Anthropic Claude, Google Gemini, OpenRouter) — with **zero DB migrations**, **zero extra sidecar containers**, and **zero modifications to LibreNMS core**.
+A native LibreNMS v2 Composer plugin (`community/librenms-ai`) bringing **autonomous AIOps, NOC troubleshooting, security auditing, and knowledge management** directly inside LibreNMS — powered by **40 native PHP/DB tools** (incl. NAC, Oxidized diffs & fleet config-drift auditing, blast radius, alert storm correlation, and inline RRD graphs), optional **`mhajder/librenms-mcp`** backup, **auto-discovered plugin bridges** (Graylog, Nautobot, Akvorado Flow, Semaphore), **Vendor PDF Manual Library (SQLite FTS5)**, **Autonomous AI Memories**, **Editable NOC Skills & Personas**, **Scheduled Custom AI Automations**, **Web Search (with Proxy)**, **Read-Only Live SSH CLI Runner**, and **multi-provider LLM support** (OpenAI, Ollama, vLLM, Anthropic Claude, Google Gemini, OpenRouter) — with **zero DB migrations**, **zero extra sidecar containers**, and **zero modifications to LibreNMS core**.
 
 ![LibreNMS AI — Top-Bar AI Button & Slide-Over Drawer](docs/screenshots/01-navbar-drawer.jpg)
 
@@ -32,9 +32,9 @@ A native LibreNMS v2 Composer plugin (`community/librenms-ai`) bringing **autono
 - **Native Port-Page AI Tab:** Port-focused AI troubleshooting right on any interface page with inline `port_bits`/`port_errors` RRD graphs and **Copy / PDF / `.md`** export.
 - **Native Dashboard Widget:** Click **Add Widgets → LibreNMS AI Assistant** on any LibreNMS Dashboard for 1-click Morning Briefings, Alert Correlation, Self-Health checks, and Quick Ask.
 
-### 2. Native Direct Engine (39 Tools) + Optional MCP Backup
+### 2. Native Direct Engine (40 Tools) + Optional MCP Backup
 Runs in **Native Direct + MCP Backup** (default), **Native Direct Only** (100% standalone, no MCP container needed), or **MCP Only** mode:
-- **Core Inventory & L2/L3:** `devices_list`, `device_get`, `device_ports`, `port_get`, `ports_search`, `alerts_get`, `alert_get_by_id`, `alert_rules_list`, `logs_eventlog`, `logs_syslog`, `logs_alertlog`, `sensors_list`, `bgp_list`, `ospf_list`, `links_list`, `fdb_search`, `arp_search`, `vlans_list`, `nac_list` (`ports_nac`), `client_locate` (1-query IP/MAC/802.1X endpoint locator separating edge access ports from LLDP/CDP uplinks), `device_outages`, `device_availability`.
+- **Core Inventory & L2/L3:** `devices_list`, `device_get`, `device_ports`, `port_get`, `ports_search`, `alerts_get`, `alert_get_by_id`, `alert_rules_list`, `logs_eventlog`, `logs_syslog`, `logs_alertlog`, `sensors_list`, `bgp_list`, `ospf_list`, `links_list`, `fdb_search`, `arp_search`, `vlans_list`, `nac_list` (`ports_nac`), `client_locate` (1-query IP/MAC/802.1X endpoint locator separating edge access ports from LLDP/CDP uplinks), `lan_path_trace` (deterministic PHP L2/L3 forwarding-path tracer verifying VLAN membership, tagged/untagged consistency, LACP members, STP state, errors/discards, SFP dBm, MAC movement, L3 routing & Nautobot cables with auto-generated Mermaid diagram), `device_outages`, `device_availability`.
 - **Oxidized Config & Change Tracking:** `oxidized_list`, `oxidized_config_get`, `oxidized_config_search`, `oxidized_versions`, `oxidized_diff`, `oxidized_fleet_drift` (multi-device Golden Baseline config-drift auditor).
 - **Inline LibreNMS RRD Graphs:** `device_graph`, `port_graph`, `sensor_graph` (rendered side-by-side at the top of replies with click-to-zoom).
 - **AIOps & Security Engines:**
@@ -121,7 +121,7 @@ Run as the `librenms` user from `/opt/librenms`:
 
 ```bash
 composer config --global repositories.librenms-ai '{"type":"vcs","url":"https://github.com/paulierco/librenms-ai.git","no-api":true}'
-./lnms plugin:add community/librenms-ai 2.7.0
+./lnms plugin:add community/librenms-ai 2.8.0
 php artisan config:clear && php artisan view:clear && php artisan route:clear
 ```
 
@@ -130,7 +130,7 @@ php artisan config:clear && php artisan view:clear && php artisan route:clear
 1. In LibreNMS, go to **Overview → Plugins → Plugin Admin** and enable **ai**.
 2. Refresh the page and open **Overview → Plugins → LibreNMS AI — Settings** (or `/plugin/ai/settings`).
 3. Under **Connections & LLM → 1. LibreNMS Data Backend & MCP Connector**:
-   - Choose **Native Direct + MCP Backup (Recommended)** (runs all 39 native LibreNMS/Oxidized/AIOps tools directly in PHP with ~5ms latency, using `librenms-mcp` as backup if configured) or **Native Direct Only** (100% standalone).
+   - Choose **Native Direct + MCP Backup (Recommended)** (runs all 40 native LibreNMS/Oxidized/AIOps tools directly in PHP with ~5ms latency, using `librenms-mcp` as backup if configured) or **Native Direct Only** (100% standalone).
 4. Under **2. LLM Provider**:
    - Pick a quick preset (**OpenAI**, **Ollama**, **Anthropic Claude**, **Google Gemini**, **OpenRouter**) or enter a custom OpenAI-compatible Base URL.
    - Enter your API key (optional for local Ollama), choose a model (use **Fetch**), and click **Test LLM Connection**.

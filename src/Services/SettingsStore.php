@@ -799,6 +799,11 @@ PROMPT;
                 'prompt' => 'Run oxidized_fleet_drift across the specified OS or site/hostname group to compare running configs against our Golden Baseline (remote syslog, NTP, SNMPv3, SSH/Telnet, AAA/RADIUS). Output a Drift Compliance Matrix highlighting outlier devices and exact remediation CLI commands for:',
             ],
             [
+                'command' => '/lan-trace',
+                'label' => 'Deterministic LAN Path Trace & L2/L3 Verification',
+                'prompt' => 'Run lan_path_trace between the two specified endpoints (source and destination IP, MAC, or hostname). Present the deterministic Mermaid flowchart returned by the tool, a hop-by-hop verification table (VLAN tagged/untagged consistency, LACP members, STP state, errors/discards, SFP dBm, MAC movement, L3 routing, Nautobot cables), and highlight every detected anomaly for:',
+            ],
+            [
                 'command' => '/locate',
                 'label' => '1-Query Endpoint / Client Locator (IP, MAC, 802.1X)',
                 'prompt' => 'Run client_locate for the specified IP address, MAC address, or 802.1X username and report the exact edge access switch, switchport, VLAN, NAC auth status, and any port errors for:',

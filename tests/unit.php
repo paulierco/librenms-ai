@@ -27,6 +27,7 @@ require_once __DIR__.'/../src/Services/FeedbackStore.php';
 require_once __DIR__.'/../src/Services/PersonaStore.php';
 require_once __DIR__.'/../src/Services/ScheduledJobStore.php';
 require_once __DIR__.'/../src/Services/NetworkDiagService.php';
+require_once __DIR__.'/../src/Services/LanPathTracer.php';
 
 use LibreNMS\Plugins\Ai\Services\AiAgentService;
 use LibreNMS\Plugins\Ai\Services\AttachmentStore;
@@ -36,6 +37,7 @@ use LibreNMS\Plugins\Ai\Services\DeviceSshService;
 use LibreNMS\Plugins\Ai\Services\DigestService;
 use LibreNMS\Plugins\Ai\Services\FeedbackStore;
 use LibreNMS\Plugins\Ai\Services\KnowledgeStore;
+use LibreNMS\Plugins\Ai\Services\LanPathTracer;
 use LibreNMS\Plugins\Ai\Services\LlmClient;
 use LibreNMS\Plugins\Ai\Services\ManualLibraryStore;
 use LibreNMS\Plugins\Ai\Services\McpClient;
@@ -372,7 +374,7 @@ assert(SettingsStore::normalizeDataBackend('mcp_only') === SettingsStore::BACKEN
 assert(SettingsStore::normalizeDataBackend('invalid') === SettingsStore::BACKEND_NATIVE_FIRST);
 $native = new NativeLibreNmsToolset();
 $nativeSchemas = $native->getTools();
-assert(count($nativeSchemas) === 39);
+assert(count($nativeSchemas) === 40);
 assert(NativeLibreNmsToolset::handlesTool('device_get') === true);
 assert(NativeLibreNmsToolset::handlesTool('device_ports') === true);
 assert(NativeLibreNmsToolset::handlesTool('oxidized_config_get') === true);
@@ -713,5 +715,46 @@ $readmeContent = (string) file_get_contents(__DIR__.'/../README.md');
 assert(str_contains($readmeContent, count($nativeSchemas).' native'));
 assert(! str_contains($readmeContent, '37 native'));
 echo "PASS v2.7.0 Security Hardening (atomic lock/idempotency, deny-by-default tools, SSH TOFU host-key pinning, OS allowlist, UTF-8 JSON truncation, README consistency)\n";
+
+// 33. Deterministic LanPathTracer (BFS shortest path, VLAN consistency, LPM routing, Mermaid diagram)
+$toyGraph = [
+    1 => [['to' => 2], ['to' => 4]],
+    2 => [['to' => 1], ['to' => 3]],
+    3 => [['to' => 2], ['to' => 5]],
+    4 => [['to' => 1], ['to' => 5]],
+    5 => [['to' => 3], ['to' => 4]],
+];
+$bfsPath = LanPathTracer::shortestPathBfs($toyGraph, 1, 5, 10);
+assert($bfsPath === [1, 4, 5]);
+assert(LanPathTracer::shortestPathBfs($toyGraph, 1, 99, 10) === []);
+
+$vOk = LanPathTracer::verifyLinkVlanConsistency(['present' => true, 'mode' => 'tagged'], ['present' => true, 'mode' => 'tagged'], 310);
+assert($vOk['ok'] === true);
+$vMis = LanPathTracer::verifyLinkVlanConsistency(['present' => true, 'mode' => 'tagged'], ['present' => true, 'mode' => 'untagged'], 310);
+assert($vMis['ok'] === false && str_contains((string) $vMis['issue'], 'tagging mismatch'));
+$vMissing = LanPathTracer::verifyLinkVlanConsistency(['present' => true, 'mode' => 'tagged'], ['present' => false, 'mode' => 'missing'], 310);
+assert($vMissing['ok'] === false && str_contains((string) $vMissing['issue'], 'missing'));
+
+$routes = [
+    ['ipRouteDest' => '0.0.0.0', 'ipRouteMask' => '0.0.0.0', 'ipRouteNextHop' => '10.0.0.1', 'ipRouteProto' => 'static', 'ipRouteMetric' => '1'],
+    ['ipRouteDest' => '10.100.0.0', 'ipRouteMask' => '255.255.0.0', 'ipRouteNextHop' => '10.0.0.2', 'ipRouteProto' => 'ospf', 'ipRouteMetric' => '10'],
+    ['ipRouteDest' => '10.100.20.0', 'ipRouteMask' => '255.255.255.0', 'ipRouteNextHop' => '10.0.0.3', 'ipRouteProto' => 'ospf', 'ipRouteMetric' => '5'],
+];
+$lpm = LanPathTracer::matchLongestPrefix('10.100.20.50', $routes);
+assert($lpm !== null && $lpm['destination'] === '10.100.20.0/24' && $lpm['next_hop'] === '10.0.0.3');
+
+$mmd = LanPathTracer::buildMermaidDiagram(
+    ['label' => 'Workstation', 'ip' => '10.50.31.123'],
+    ['label' => 'Server', 'ip' => '10.100.20.50'],
+    [
+        ['hostname' => 'access-sw1', 'vlan_checked' => 310, 'ingress_port' => ['ifName' => '1/1/24'], 'flags' => []],
+        ['hostname' => 'dist-sw1', 'vlan_checked' => 310, 'ingress_port' => ['ifName' => 'LACP 10'], 'flags' => ['Increasing CRC errors']],
+    ]
+);
+assert(str_contains($mmd, 'flowchart TD') && str_contains($mmd, 'dist-sw1') && str_contains($mmd, 'style H2'));
+assert(NativeLibreNmsToolset::handlesTool('lan_path_trace') === true);
+assert(WriteActionManager::isWriteTool('lan_path_trace') === false);
+assert(in_array('/lan-trace', array_column(SettingsStore::allRunbooks(), 'command'), true));
+echo "PASS Deterministic LanPathTracer (BFS, VLAN consistency, LPM routing, Mermaid & /lan-trace)\n";
 
 echo "All unit tests passed.\n";

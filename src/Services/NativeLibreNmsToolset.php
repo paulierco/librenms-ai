@@ -91,6 +91,7 @@ final class NativeLibreNmsToolset
             'change_impact_correlation',
             'oxidized_fleet_drift',
             'client_locate',
+            'lan_path_trace',
         ];
     }
 
@@ -571,6 +572,19 @@ final class NativeLibreNmsToolset
                     'required' => ['query'],
                 ],
             ],
+            [
+                'name' => 'lan_path_trace',
+                'description' => 'Deterministic LAN Forwarding-Path Tracer & L2/L3 Verifier: computes the exact hop-by-hop path between two endpoints (IP, MAC, 802.1X username, or device hostname) using LibreNMS ARP, FDB, LLDP/CDP links, VLANs, LACP/LAG, STP, interface errors/discards, SFP dBm optics, MAC movement, L3 routing table, and optional Nautobot cables. Returns verified hops, anomalies, and a ready-to-render Mermaid diagram.',
+                'inputSchema' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'source' => ['type' => 'string', 'description' => 'Source endpoint: IPv4 address, MAC address, 802.1X username, or LibreNMS device hostname/ID'],
+                        'destination' => ['type' => 'string', 'description' => 'Destination endpoint: IPv4 address, MAC address, 802.1X username, or LibreNMS device hostname/ID'],
+                        'vlan' => ['type' => 'integer', 'description' => 'Optional explicit VLAN ID to verify across every hop'],
+                    ],
+                    'required' => ['source', 'destination'],
+                ],
+            ],
         ];
     }
 
@@ -633,6 +647,11 @@ final class NativeLibreNmsToolset
             'change_impact_correlation' => $this->changeImpactCorrelation($args),
             'oxidized_fleet_drift' => $this->oxidizedFleetDrift($args),
             'client_locate' => $this->clientLocate($args),
+            'lan_path_trace' => (new LanPathTracer($this->allowedDeviceIds(), $this->user))->trace(
+                (string) ($args['source'] ?? ''),
+                (string) ($args['destination'] ?? ''),
+                isset($args['vlan']) && is_numeric($args['vlan']) ? (int) $args['vlan'] : null
+            ),
             default => throw new RuntimeException("Unsupported native tool: {$toolName}"),
         };
 

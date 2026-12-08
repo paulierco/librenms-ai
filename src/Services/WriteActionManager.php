@@ -47,7 +47,7 @@ final class WriteActionManager
         'device_graph', 'port_graph', 'sensor_graph',
         'fleet_capacity_scan', 'alert_noise_audit', 'log_pattern_cluster',
         'blast_radius', 'fleet_security_scan', 'correlate_active_alerts',
-        'alert_rule_coverage_gap', 'change_impact_correlation', 'client_locate',
+        'alert_rule_coverage_gap', 'change_impact_correlation', 'client_locate', 'lan_path_trace',
         // Built-in safe agent tools
         'knowledge_search_manuals', 'web_search', 'device_ssh_show',
         'memory_list', 'memory_save', 'skills_list', 'skill_get',
