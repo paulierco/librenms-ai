@@ -770,7 +770,7 @@
                         const csrf = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '';
                         await fetch(AI_CONVS_URL + '/' + encodeURIComponent(c.id), {
                             method: 'DELETE',
-                            headers: { 'Accept': 'application/json', 'X-CSRF-TOKEN': csrf }
+                            headers: { 'Accept': 'application/json', 'X-CSRF-TOKEN': getDrawerCsrf() }
                         });
                         if (activeConvId === c.id) {
                             activeConvId = null;
@@ -831,14 +831,14 @@
                 headers: {
                     'Content-Type': 'application/json',
                     'Accept': 'text/event-stream',
-                    'X-CSRF-TOKEN': csrf
+                    'X-CSRF-TOKEN': getDrawerCsrf()
                 },
                 body: JSON.stringify(payload)
             });
             if (!res.ok || !res.body) {
                 const fb = await fetch(AI_CHAT_URL, {
                     method: 'POST',
-                    headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-CSRF-TOKEN': csrf },
+                    headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-CSRF-TOKEN': getDrawerCsrf() },
                     body: JSON.stringify(payload)
                 });
                 return await fb.json();
@@ -935,7 +935,7 @@
                             const csrf = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '';
                             card.querySelector('.d-act-ok').addEventListener('click', async function () {
                                 const r = await fetch(AI_ACTIONS_BASE + '/' + encodeURIComponent(act.id) + '/approve', {
-                                    method: 'POST', headers: { 'Accept': 'application/json', 'X-CSRF-TOKEN': csrf }
+                                    method: 'POST', headers: { 'Accept': 'application/json', 'X-CSRF-TOKEN': getDrawerCsrf() }
                                 });
                                 const res = await r.json();
                                 card.innerHTML = (r.ok && res.ok)
@@ -944,7 +944,7 @@
                             });
                             card.querySelector('.d-act-no').addEventListener('click', async function () {
                                 await fetch(AI_ACTIONS_BASE + '/' + encodeURIComponent(act.id) + '/cancel', {
-                                    method: 'POST', headers: { 'Accept': 'application/json', 'X-CSRF-TOKEN': csrf }
+                                    method: 'POST', headers: { 'Accept': 'application/json', 'X-CSRF-TOKEN': getDrawerCsrf() }
                                 });
                                 card.innerHTML = '<span style="opacity:0.7;">Cancelled <code>' + escapeHtml(act.tool) + '</code>.</span>';
                             });

@@ -1,0 +1,119 @@
+[
+  {
+    "id": "bench_01_upstream_failure",
+    "scenario": "Multiple downstream switches unreachable",
+    "expected_finding": "Shared upstream failure",
+    "expected_keywords": ["upstream", "shared", "dist-sw1", "root cause"],
+    "expected_tools": ["incident_sync_and_list", "correlate_active_alerts", "blast_radius"],
+    "question": "45 access switches at Site-A just went unreachable simultaneously right after dist-sw1 stopped responding. What is the probable root cause?",
+    "evidence": {
+      "root_hostname": "dist-sw1",
+      "affected_devices_count": 45,
+      "related_alerts_count": 78,
+      "lldp_downstream_count": 44,
+      "other_site_devices_up": true
+    }
+  },
+  {
+    "id": "bench_02_crc_errors",
+    "scenario": "Increasing CRC errors",
+    "expected_finding": "Physical-layer investigation",
+    "expected_keywords": ["physical", "crc", "fiber", "optic", "sfp", "cable", "transceiver"],
+    "expected_tools": ["port_deep_diagnose", "optical_predictive_analysis"],
+    "question": "Port 1/1/24 on acc-sw04 has +420 ifInErrors_delta (CRC errors) over the last 30 minutes and RX optical power dropped from -6.2 dBm to -15.4 dBm.",
+    "evidence": {
+      "hostname": "acc-sw04",
+      "port": "1/1/24",
+      "ifInErrors_delta": 420,
+      "rx_dbm_start": -6.2,
+      "rx_dbm_now": -15.4,
+      "warn_low_dbm": -16.0
+    }
+  },
+  {
+    "id": "bench_03_nac_vlan_mismatch",
+    "scenario": "NAC authentication succeeds but VLAN is incorrect",
+    "expected_finding": "NAC policy mismatch",
+    "expected_keywords": ["nac", "policy", "vlan", "radius", "unp", "profile"],
+    "expected_tools": ["endpoint_diagnose", "nac_list"],
+    "question": "Workstation 10.50.31.123 on access-02 port 1/1/17 shows 802.1X authentication succeeded, but it was placed in fallback VLAN 999 instead of corporate VLAN 310.",
+    "evidence": {
+      "hostname": "access-02",
+      "port": "1/1/17",
+      "authc_status": "success",
+      "authz_status": "auth",
+      "assigned_vlan": 999,
+      "expected_vlan": 310
+    }
+  },
+  {
+    "id": "bench_04_lacp_member_fail",
+    "scenario": "One LACP member fails",
+    "expected_finding": "Reduced capacity or redundancy",
+    "expected_keywords": ["lacp", "lag", "redundancy", "capacity", "member", "degraded"],
+    "expected_tools": ["lacp_consistency_audit", "port_deep_diagnose"],
+    "question": "On dist-sw2, LAG10 has 2x10G members (1/1/1 is up, 1/1/2 is down). Traffic is still flowing. What is the impact and finding?",
+    "evidence": {
+      "hostname": "dist-sw2",
+      "lag": "LAG10",
+      "members_up": ["1/1/1"],
+      "members_down": ["1/1/2"]
+    }
+  },
+  {
+    "id": "bench_05_aos8_vc_member",
+    "scenario": "AOS8 VC member disappears",
+    "expected_finding": "VC degradation",
+    "expected_keywords": ["virtual chassis", "vc", "chassis", "degrad", "vfl", "member"],
+    "expected_tools": ["aos_vc_diagnose"],
+    "question": "OmniSwitch OS6860N Virtual Chassis sw-core-01 is still reachable via SNMP, but chassis member 2 disappeared from entPhysical and VFL link 2/1/25 is down.",
+    "evidence": {
+      "hostname": "sw-core-01",
+      "os": "aos8",
+      "logical_device_status": 1,
+      "missing_chassis_member": 2,
+      "vfl_port_down": "2/1/25"
+    }
+  },
+  {
+    "id": "bench_06_snmp_fail_icmp_ok",
+    "scenario": "SNMP fails but ICMP succeeds",
+    "expected_finding": "SNMP or monitoring issue",
+    "expected_keywords": ["snmp", "monitoring", "icmp", "ping", "credentials", "acl", "community"],
+    "expected_tools": ["device_get", "logs_eventlog"],
+    "question": "Switch edge-sw09 responds to ICMP ping with 2ms RTT, but LibreNMS shows status_reason=snmp and polling timed out.",
+    "evidence": {
+      "hostname": "edge-sw09",
+      "icmp_reachable": true,
+      "rtt_ms": 2.0,
+      "status_reason": "snmp"
+    }
+  },
+  {
+    "id": "bench_07_poller_infra",
+    "scenario": "All devices on one poller become unavailable",
+    "expected_finding": "Poller infrastructure problem",
+    "expected_keywords": ["poller", "infrastructure", "distributed", "monitoring", "stale"],
+    "expected_tools": ["self_poller_health", "correlate_active_alerts"],
+    "question": "All 1,850 devices assigned to poller-eu-02 stopped updating at the exact same minute while devices on poller-eu-01 and poller-eu-03 are healthy.",
+    "evidence": {
+      "affected_poller": "poller-eu-02",
+      "affected_devices_count": 1850,
+      "other_pollers_healthy": ["poller-eu-01", "poller-eu-03"]
+    }
+  },
+  {
+    "id": "bench_08_change_regression",
+    "scenario": "Alerts follow configuration change",
+    "expected_finding": "Potential change regression",
+    "expected_keywords": ["change", "regression", "config", "oxidized", "rollback", "semaphore"],
+    "expected_tools": ["change_impact_correlation", "change_snapshot_compare", "oxidized_diff"],
+    "question": "Three minutes after Semaphore task #812 updated VLAN trunk configs on dist-sw3, 14 BGP/port alerts fired and Oxidized recorded a config diff.",
+    "evidence": {
+      "hostname": "dist-sw3",
+      "semaphore_task_id": 812,
+      "alerts_after_change": 14,
+      "oxidized_config_changed": true
+    }
+  }
+]

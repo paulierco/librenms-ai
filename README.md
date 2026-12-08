@@ -123,7 +123,7 @@ Run as the `librenms` user from `/opt/librenms`:
 
 ```bash
 composer config --global repositories.librenms-ai '{"type":"vcs","url":"https://github.com/paulierco/librenms-ai.git","no-api":true}'
-./lnms plugin:add community/librenms-ai 2.20.0
+./lnms plugin:add community/librenms-ai 2.21.0
 php artisan config:clear && php artisan view:clear && php artisan route:clear
 ```
 
@@ -220,10 +220,17 @@ AI_PLUGIN_NAVBAR_BUTTON=true
 
 ---
 
-## Development & Tests
+## Development, Tests & Local LLM Benchmarks
 
 ```bash
 find src config routes tests -name '*.php' -exec php -l {} +
 php -d zend.assertions=1 -d assert.exception=1 tests/unit.php
+php -d zend.assertions=1 -d assert.exception=1 tests/security-and-concurrency.php
+php -d zend.assertions=1 -d assert.exception=1 tests/protocol-and-scale.php
+php -d zend.assertions=1 -d assert.exception=1 tests/browser-ui-regression.php
+php -d zend.assertions=1 -d assert.exception=1 tests/llm-benchmark.php
 php -d zend.assertions=1 -d assert.exception=1 tests/blade-compile.php
+
+# Benchmark any local Ollama / vLLM / Mac Studio model against the 8 network incident scenarios:
+php tests/llm-benchmark.php --live --base-url=http://127.0.0.1:11434/v1 --model=qwen2.5:14b
 ```

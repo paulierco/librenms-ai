@@ -1,0 +1,16 @@
+parameters:
+    level: 5
+    paths:
+        - src
+        - routes
+        - config
+    treatPhpDocTypesAsCertain: false
+    reportUnmatchedIgnoredErrors: false
+    ignoreErrors:
+        # LibreNMS & Laravel runtime classes provided by the host /opt/librenms installation
+        - '#Class App\\.* not found#'
+        - '#Class LibreNMS\\(Interfaces|Util)\\.* not found#'
+        - '#Class Illuminate\\.* not found#'
+        - '#Class Symfony\\Component\\HttpFoundation\\StreamedResponse not found#'
+        - '#Class phpseclib3\\.* not found#'
+        - '#Function (app|storage_path|config|route|url|view|response|abort|abort_unless|abort_if|csrf_token|auth) not found#'
