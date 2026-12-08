@@ -37,6 +37,7 @@ require_once __DIR__.'/../src/Services/ModelRouterService.php';
 require_once __DIR__.'/../src/Services/ParallelToolExecutor.php';
 require_once __DIR__.'/../src/Services/BackgroundInvestigationStore.php';
 require_once __DIR__.'/../src/Services/EvidenceFormatter.php';
+require_once __DIR__.'/../src/Services/EmbeddingService.php';
 
 use LibreNMS\Plugins\Ai\Services\AiAgentService;
 use LibreNMS\Plugins\Ai\Services\AttachmentStore;
@@ -46,6 +47,7 @@ use LibreNMS\Plugins\Ai\Services\ChangeValidationService;
 use LibreNMS\Plugins\Ai\Services\ChatHistoryStore;
 use LibreNMS\Plugins\Ai\Services\DeviceSshService;
 use LibreNMS\Plugins\Ai\Services\DigestService;
+use LibreNMS\Plugins\Ai\Services\EmbeddingService;
 use LibreNMS\Plugins\Ai\Services\EvidenceFormatter;
 use LibreNMS\Plugins\Ai\Services\FeedbackStore;
 use LibreNMS\Plugins\Ai\Services\IncidentEngineService;
@@ -1081,5 +1083,65 @@ assert(count($evLinks) >= 7);
 assert(str_contains($evMd, '/device/device=42/') && str_contains($evMd, 'tab=port/port=101') && str_contains($evMd, 'tab=showconfig') && str_contains($evMd, 'section=graylog') && str_contains($evMd, 'tab=nautobot'));
 assert(WriteActionManager::isWriteTool('discover_tools') === false);
 echo "PASS v2.14.0 Architecture Suite (ParallelToolExecutor, ModelRouter, BackgroundQueue, Dynamic Discovery & Evidence Links)\n";
+
+// 40. Knowledge Management Improvements (v2.15.0: Hybrid RRF, Rerank, Metadata, DOCX/HTML, Versioning, Dedup, ACL & Trust Tiers)
+assert(abs(EmbeddingService::cosineSimilarity([1.0, 0.0], [1.0, 0.0]) - 1.0) < 0.0001);
+assert(abs(EmbeddingService::cosineSimilarity([1.0, 0.0], [0.0, 1.0])) < 0.0001);
+
+$fused = EmbeddingService::hybridFuse(
+    [['manual' => 'aos8.pdf', 'page' => 347, 'excerpt' => 'vlan 310 members port 1/1/1 tagged', 'os' => 'AOS8', 'status' => 'approved', 'knowledge_tier' => 'vendor_doc']],
+    [
+        ['manual' => 'aos8.pdf', 'page' => 347, 'excerpt' => 'vlan 310 members port 1/1/1 tagged', 'os' => 'AOS8', 'status' => 'approved', 'knowledge_tier' => 'vendor_doc'],
+        ['manual' => 'aos6.pdf', 'page' => 99, 'excerpt' => 'vlan 310 802.1q 1/1', 'os' => 'AOS6', 'status' => 'deprecated', 'knowledge_tier' => 'vendor_doc'],
+    ]
+);
+assert(count($fused) === 2 && $fused[0]['manual'] === 'aos8.pdf' && $fused[0]['match_mode'] === 'hybrid');
+$reranked = EmbeddingService::rerank($fused, 'vlan 310 members', ['os' => 'AOS8']);
+assert($reranked[0]['os'] === 'AOS8' && $reranked[0]['rerank_score'] > $reranked[1]['rerank_score']);
+
+// Metadata auto-detection, HTML indexing, duplicate detection, version superseding, OS isolation & ACL
+$kmDir = sys_get_temp_dir().'/lnms-ai-km-'.bin2hex(random_bytes(4));
+@mkdir($kmDir, 0750, true);
+$kmStore = new ManualLibraryStore($kmDir.'/km.sqlite');
+
+$aos8Html = $kmDir.'/ALE_AOS8_OS6860N_8.10.x_CLI_Reference.html';
+file_put_contents($aos8Html, '<html><body><h1>AOS8 VLAN</h1><p>Use vlan 310 members port 1/1/24 tagged on OS6860N.</p></body></html>');
+$m1 = $kmStore->indexFile($aos8Html, null, null, 'auto', ['knowledge_tier' => ManualLibraryStore::TIER_VENDOR_DOC]);
+assert($m1['os'] === 'AOS8' && $m1['platform'] === 'OS6860N' && $m1['firmware'] === '8.10.x' && $m1['version'] === 1 && $m1['duplicate'] === false);
+
+// Duplicate detection returns duplicate=true
+$m1Dup = $kmStore->indexFile($aos8Html);
+assert(! empty($m1Dup['duplicate']));
+
+// Version 2 supersedes version 1
+file_put_contents($aos8Html, '<html><body><h1>AOS8 VLAN v2</h1><p>Updated AOS8 command: vlan 310 members port 1/1/24 tagged.</p></body></html>');
+$m2 = $kmStore->indexFile($aos8Html);
+assert($m2['version'] === 2 && $m2['duplicate'] === false);
+
+// AOS6 doc + Restricted admin-only company standard
+$aos6Md = $kmDir.'/ALE_AOS6_OS6450_6.7.2_CLI.md';
+file_put_contents($aos6Md, 'AOS6 legacy syntax: vlan 310 802.1q 1/24');
+$kmStore->indexFile($aos6Md);
+
+$secretStd = $kmDir.'/Company_OT_Security_Standard.md';
+file_put_contents($secretStd, 'Restricted OT VLAN 310 firewall policy for sensitive industrial segments.');
+$kmStore->indexFile($secretStd, null, 'general', 'company_standard', [
+    'access_level' => ManualLibraryStore::ACCESS_RESTRICTED,
+    'knowledge_tier' => ManualLibraryStore::TIER_COMPANY_STANDARD,
+]);
+
+// OS filter prevents AOS6 commands from leaking into AOS8 search
+$aos8Hits = $kmStore->search('vlan 310', null, 6, ['os' => 'AOS8', 'is_admin' => false]);
+assert(count($aos8Hits) === 1 && $aos8Hits[0]['os'] === 'AOS8' && str_contains($aos8Hits[0]['citation'], '(p. 1)'));
+
+// ACL blocks restricted company standard for non-admin, allows for admin
+$nonAdminHits = $kmStore->search('industrial segments firewall', null, 6, ['is_admin' => false]);
+assert($nonAdminHits === []);
+$adminHits = $kmStore->search('industrial segments firewall', null, 6, ['is_admin' => true]);
+assert(count($adminHits) === 1 && $adminHits[0]['knowledge_tier'] === ManualLibraryStore::TIER_COMPANY_STANDARD);
+
+@array_map('unlink', glob($kmDir.'/*') ?: []);
+@rmdir($kmDir);
+echo "PASS Knowledge Management v2.15.0 (Hybrid RRF, Rerank, OS/Platform/Firmware Metadata, HTML, Versioning, Dedup & ACL)\n";
 
 echo "All unit tests passed.\n";

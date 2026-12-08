@@ -52,7 +52,7 @@ Separates deterministic PHP calculations (topology traversal, counter deltas, op
 - **Autonomous AI Memories (`memory_save` & `memory_list`):** Tell the AI naturally in chat (*"Remember that port 1/1/7 on switch0-7 is a telemetry sink"* or *"Remember for the whole team that our primary WAN is ISP-A-DIA-0001"*) to persist Personal or Global Team Memories (admin-only), tagged `AI-saved` vs `Manual`, with global + per-user enable/disable toggles and live search in **💡 Memories**.
 - **Editable NOC Skills Library (`skills_list` & `skill_get`):** Ships 5 starter NOC SOPs (`aos8-virtual-chassis-triage`, `bgp-session-flap-investigation`, `nac-8021x-client-troubleshooting`, `failing-sfp-optic-triage`, `aos-to-hpe-huawei-migration`) automatically injected when query keywords match. Every skill can be edited, toggled, or deleted in **Settings → Models & Runbooks** (with a **Restore Starters** button).
 - **Editable AI Agent Personas:** Ships 4 starter roles (`NOC Generalist`, `Security Analyst`, `Switch & AOS8 Specialist`, `Migration & Ansible Architect`) — rename, edit instructions, bind a preferred LLM model profile, add custom personas, or delete/restore starters in **Settings → Models & Runbooks**.
-- **Global Vendor PDF Manual Library (`knowledge_search_manuals`):** Full-text BM25 / SQLite FTS5 search across uploaded or folder-scanned vendor PDFs and release notes with exact filename & page citations.
+- **Global Knowledge & Vendor Manual Library (`knowledge_search_manuals`):** Hybrid keyword (SQLite FTS5/BM25) + local semantic embedding search (Ollama/OpenAI + Reciprocal Rank Fusion) with metadata-aware reranking, OCR fallback for scanned PDFs (`pdftoppm` + `tesseract`), internal **PDF, DOCX, Markdown & HTML** support, rich network metadata (`vendor`, `os`, `platform`, `firmware`, `status`, `version` with auto-superseding, SHA-256 duplicate detection), role-based access controls for sensitive docs, exact `filename (p. N)` page citations, and separated 4-tier knowledge trust hierarchy (**Company Standards** > **OS/Firmware-matched Vendor Docs** > **Historical Incidents** > **Personal Memories**).
 - **37+ Built-In Slash Runbooks + Custom Runbooks:** `/digest`, `/health`, `/morning`, `/handover`, `/correlate`, `/incident-correlate`, `/incidents`, `/incident-handover`, `/recommend-alerts`, `/regression-check`, `/drift-audit`, `/lan-trace`, `/endpoint-diagnose`, `/port-diagnose`, `/aos-diagnose`, `/vlan-audit`, `/storm-loop`, `/optics-predict`, `/change-validate`, `/locate`, `/audit`, `/trace`, `/timeline`, `/capacity`, `/postmortem`, `/alert-audit`, `/changes`, `/blast-radius`, `/security-audit`, `/maintenance`, `/playbook`, `/compliance`, `/compare`, `/upgrade-check`, `/migrate`, `/topology`, `/rule`.
 
 ### 4. Autonomous Operations, CLI, Ticketing, ChatOps & Collaboration
@@ -122,7 +122,7 @@ Run as the `librenms` user from `/opt/librenms`:
 
 ```bash
 composer config --global repositories.librenms-ai '{"type":"vcs","url":"https://github.com/paulierco/librenms-ai.git","no-api":true}'
-./lnms plugin:add community/librenms-ai 2.14.0
+./lnms plugin:add community/librenms-ai 2.15.0
 php artisan config:clear && php artisan view:clear && php artisan route:clear
 ```
 

@@ -273,12 +273,16 @@ final class AiAgentService
             $vendorList = implode(', ', array_map(static fn (array $v): string => $v['vendor'], $vendorSummary));
             $manualTools[] = [
                 'name' => 'knowledge_search_manuals',
-                'description' => "Full-text BM25 search across the organization's indexed vendor PDF manuals and release notes ({$vendorList}). Returns exact filename, page number, and verbatim excerpts for CLI commands, bugs fixed in software releases, hardware specs, and troubleshooting steps.",
+                'description' => "Hybrid keyword (FTS5/BM25) + semantic search across indexed vendor manuals, release notes, and company standards ({$vendorList}). Filter by OS (e.g. AOS8 vs AOS6), platform (e.g. OS6860N), firmware (e.g. 8.10.x), or knowledge_tier (company_standard, vendor_doc, historical_incident). Returns exact page citations and respects document access controls.",
                 'inputSchema' => [
                     'type' => 'object',
                     'properties' => [
-                        'query' => ['type' => 'string', 'description' => 'Keywords, CLI command, error message, or software version (e.g. "OS6860 ddm optical", "8.10.93.R03 BGP", "vlan members untagged")'],
-                        'vendor' => ['type' => 'string', 'description' => "Optional vendor/OS filter ({$vendorList})"],
+                        'query' => ['type' => 'string', 'description' => 'Keywords, CLI command, error message, or software version (e.g. "OS6860N ddm optical", "8.10.x BGP", "vlan members untagged")'],
+                        'vendor' => ['type' => 'string', 'description' => "Optional vendor filter ({$vendorList})"],
+                        'os' => ['type' => 'string', 'description' => 'Exact OS filter to prevent cross-OS syntax errors (e.g. "AOS8", "AOS6", "AOS-CX", "VRP", "IOS-XE")'],
+                        'platform' => ['type' => 'string', 'description' => 'Optional hardware platform filter (e.g. "OS6860N", "OS6900")'],
+                        'firmware' => ['type' => 'string', 'description' => 'Optional firmware prefix filter (e.g. "8.10")'],
+                        'knowledge_tier' => ['type' => 'string', 'enum' => ['company_standard', 'vendor_doc', 'historical_incident'], 'description' => 'Optional trust-tier filter'],
                         'limit' => ['type' => 'integer', 'description' => 'Max excerpts to return (default 6, max 10)'],
                     ],
                     'required' => ['query'],
@@ -655,6 +659,14 @@ final class AiAgentService
                             query: (string) ($toolArgs['query'] ?? ''),
                             vendor: isset($toolArgs['vendor']) ? (string) $toolArgs['vendor'] : null,
                             limit: (int) ($toolArgs['limit'] ?? 6),
+                            filters: [
+                                'os' => isset($toolArgs['os']) ? (string) $toolArgs['os'] : '',
+                                'platform' => isset($toolArgs['platform']) ? (string) $toolArgs['platform'] : '',
+                                'firmware' => isset($toolArgs['firmware']) ? (string) $toolArgs['firmware'] : '',
+                                'knowledge_tier' => isset($toolArgs['knowledge_tier']) ? (string) $toolArgs['knowledge_tier'] : '',
+                                'is_admin' => $this->isAdmin,
+                                'embedding_service' => EmbeddingService::fromSettings(),
+                            ],
                         );
                         $encodedHits = json_encode(['matches' => $hits, 'count' => count($hits)], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES);
                         $result = [
@@ -1077,7 +1089,9 @@ final class AiAgentService
                 static fn (array $v): string => sprintf('%s (%d manuals, %d pages)', $v['vendor'], $v['manuals'], $v['pages']),
                 $vendorSummary
             );
-            $prompt .= "\n\nIndexed Vendor Manuals & Release Notes Library (use `knowledge_search_manuals` whenever you need exact CLI commands, release-note bugs/fixes, or vendor troubleshooting procedures — always cite filename & page number): ".implode(', ', $parts).'.';
+            $prompt .= "\n\nIndexed Knowledge Library & Trust Hierarchy (use `knowledge_search_manuals` with exact `os`/`platform`/`firmware` filters — ALWAYS cite `filename (p. N)` and NEVER recommend AOS6 commands for AOS8 devices): "
+                .implode(', ', $parts)
+                .'. Trust precedence: (1) Approved Company Standards (`company_standard`), (2) OS/Firmware-matched Vendor Documentation (`vendor_doc`), (3) Historical Incidents (`historical_incident`), (4) Personal Memories (`personal_memory` — user preferences only, never overriding company standards or security policy).';
         }
 
         if (! empty($pageContext['attachment_context']) && is_string($pageContext['attachment_context'])) {
