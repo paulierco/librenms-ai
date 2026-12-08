@@ -309,4 +309,41 @@ final class InvestigationOrchestrator
 
         return implode("\n", $parts);
     }
+
+    /**
+     * 6.5: Unified Cross-Plugin Orchestrator Routing.
+     * Coordinates LibreNMS + Graylog + Akvorado + MTR + Nautobot + Oxidized + Semaphore + WebSSH
+     * based on the user's operational question so the AI plugin acts as an orchestrator rather
+     * than reimplementing sibling plugins.
+     *
+     * @return array{scenario: string, plugins: array<int, string>}
+     */
+    public static function recommendedPluginsForQuestion(string $question): array
+    {
+        $q = strtolower(trim($question));
+
+        if (preg_match('/\b(unreachable|down|offline|packet\s+loss|cannot\s+reach)\b/', $q) === 1) {
+            return ['scenario' => 'unreachable_switch', 'plugins' => ['librenms', 'mtr', 'graylog']];
+        }
+        if (preg_match('/\b(bandwidth|top\s+talker|traffic|congest|saturat|utilization)\b/', $q) === 1) {
+            return ['scenario' => 'bandwidth_consumption', 'plugins' => ['akvorado', 'librenms']];
+        }
+        if (preg_match('/\b(workstation|client|endpoint|nac|802\.1x|forescout|unp|disconnected)\b/', $q) === 1) {
+            return ['scenario' => 'disconnected_workstation', 'plugins' => ['librenms', 'graylog', 'nautobot', 'webssh']];
+        }
+        if (preg_match('/\b(what\s+changed|before\s+the\s+outage|recent\s+change|config\s+diff)\b/', $q) === 1) {
+            return ['scenario' => 'pre_outage_changes', 'plugins' => ['oxidized', 'graylog']];
+        }
+        if (preg_match('/\b(compliant|compliance|drift|golden\s+baseline|standard)\b/', $q) === 1) {
+            return ['scenario' => 'config_compliance', 'plugins' => ['nautobot', 'oxidized', 'semaphore']];
+        }
+        if (preg_match('/\b(validate\s+this\s+change|pre-?change|post-?change|regression|playbook)\b/', $q) === 1) {
+            return ['scenario' => 'change_validation', 'plugins' => ['semaphore', 'librenms', 'mtr']];
+        }
+        if (preg_match('/\b(which\s+sites|same\s+problem|multi-?site|fleet-?wide|across\s+sites)\b/', $q) === 1) {
+            return ['scenario' => 'cross_site_correlation', 'plugins' => ['librenms', 'graylog', 'nautobot']];
+        }
+
+        return ['scenario' => 'general_investigation', 'plugins' => ['librenms']];
+    }
 }

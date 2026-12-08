@@ -45,8 +45,14 @@ require_once __DIR__.'/../src/Services/PluginStorageDriver.php';
 require_once __DIR__.'/../src/Services/SecurityGuardService.php';
 require_once __DIR__.'/../src/Services/RunbookDiagnosticsService.php';
 require_once __DIR__.'/../src/Services/ProactiveHealthService.php';
+require_once __DIR__.'/../src/Services/VendorAdapterService.php';
+require_once __DIR__.'/../src/Services/SiteHealthScoreService.php';
+require_once __DIR__.'/../src/Services/IncidentReplayService.php';
 
 use LibreNMS\Plugins\Ai\Services\AiAgentService;
+use LibreNMS\Plugins\Ai\Services\IncidentReplayService;
+use LibreNMS\Plugins\Ai\Services\SiteHealthScoreService;
+use LibreNMS\Plugins\Ai\Services\VendorAdapterService;
 use LibreNMS\Plugins\Ai\Services\AttachmentStore;
 use LibreNMS\Plugins\Ai\Services\AutonomousFeedStore;
 use LibreNMS\Plugins\Ai\Services\BackgroundInvestigationStore;
@@ -1434,5 +1440,103 @@ assert($recs[0]['severity'] === 'Critical' && str_contains($recs[0]['title'], 'L
 assert($recs[1]['severity'] === 'Critical' && str_contains($recs[1]['title'], 'INC-AI-0042'));
 assert(is_file(__DIR__.'/../resources/views/dashboard/proactive.blade.php'));
 echo "PASS Proactive Network Health Dashboard v2.22.0 (6 LAN KPIs, Recommended Investigations & Blade view)\n";
+
+// 47. Enterprise LAN Operations Suite v2.24.0 (Sections 6.1–6.7)
+// 6.1: Network-wide alert storm correlation & downstream symptom suppression
+$stormAlerts = [];
+$stormEdges = [];
+for ($sw = 1; $sw <= 18; $sw++) {
+    $stormAlerts[] = ['alert_id' => $sw, 'device_id' => $sw, 'hostname' => $sw === 1 ? 'dist-01' : "acc-{$sw}", 'location' => 'SITE-01'];
+    $stormAlerts[] = ['alert_id' => 100 + $sw, 'device_id' => $sw, 'hostname' => $sw === 1 ? 'dist-01' : "acc-{$sw}", 'location' => 'SITE-01'];
+    if ($sw > 1) {
+        $stormEdges[] = ['local_device_id' => 1, 'remote_device_id' => $sw];
+    }
+}
+$corr = IncidentEngineService::correlateAlertStorm($stormAlerts, $stormEdges, [
+    'librenms' => 'Uplink interface down',
+    'graylog' => 'Loss-of-signal messages',
+    'nautobot' => 'Shared upstream dependency',
+    'oxidized' => 'No recent config changes',
+    'mtr' => 'Connectivity lost at distribution layer',
+]);
+assert($corr['device_alerts_count'] === 36 && $corr['affected_switches_count'] === 18 && $corr['likely_incidents_count'] === 1);
+assert($corr['root_cause_candidate']['hostname'] === 'dist-01' && $corr['downstream_switches_count'] === 17);
+assert($corr['suppressed_symptom_alerts'] === 34 && $corr['supporting_evidence_sources'] === 5);
+
+// 6.2: Site health score across multi-site fleet (10 deterministic weighted factors)
+$fleetScores = SiteHealthScoreService::scoreFleet([
+    ['site' => 'SITE-A', 'metrics' => ['device_availability' => 0.0, 'interface_errors' => 0.1]],
+    ['site' => 'SITE-B', 'metrics' => ['device_availability' => 0.5, 'lacp_member_failures' => 0.8, 'optical_degradation' => 0.6]],
+    ['site' => 'SITE-C', 'metrics' => ['device_availability' => 1.0, 'switch_redundancy' => 1.0, 'stp_topology_changes' => 1.0, 'lacp_member_failures' => 1.0, 'interface_errors' => 1.0]],
+]);
+assert($fleetScores['total_sites'] === 3 && $fleetScores['healthy'] === 1 && $fleetScores['degraded'] === 1 && $fleetScores['critical'] === 1);
+assert($fleetScores['worst_sites'][0]['site'] === 'SITE-C' && $fleetScores['worst_sites'][0]['score'] < 60);
+
+// 6.3: Vendor-specific troubleshooting adapters (Cisco IOS, AOS6, AOS8, Generic — all 10 capabilities)
+assert(VendorAdapterService::detectPlatform('ios', '17.9', 'C9300-48P') === VendorAdapterService::PLATFORM_CISCO_IOS);
+assert(VendorAdapterService::detectPlatform('aos', '8.9R02', 'OS6860N-P48') === VendorAdapterService::PLATFORM_ALCATEL_AOS8);
+assert(VendorAdapterService::detectPlatform('aos', '6.7.2', 'OS6850E-48') === VendorAdapterService::PLATFORM_ALCATEL_AOS6);
+foreach (VendorAdapterService::CAPABILITIES as $cap) {
+    assert(VendorAdapterService::buildCommand(VendorAdapterService::PLATFORM_CISCO_IOS, $cap)['ok'] === true);
+    assert(VendorAdapterService::buildCommand(VendorAdapterService::PLATFORM_ALCATEL_AOS8, $cap)['ok'] === true);
+    assert(VendorAdapterService::buildCommand(VendorAdapterService::PLATFORM_ALCATEL_AOS6, $cap)['ok'] === true);
+}
+$parsedCiscoLacp = VendorAdapterService::parseOutput(VendorAdapterService::PLATFORM_CISCO_IOS, 'get_lacp_status', "10   Po10(SU)        LACP      Gi1/0/49(P) Gi1/0/50(D)");
+assert($parsedCiscoLacp['parsed']['aggregates'][0]['active_members'] === 1 && $parsedCiscoLacp['parsed']['aggregates'][0]['total_members'] === 2);
+$parsedAos8Lacp = VendorAdapterService::parseOutput(VendorAdapterService::PLATFORM_ALCATEL_AOS8, 'get_lacp_status', "10   Dynamic   4   UP   2   2");
+assert($parsedAos8Lacp['parsed']['aggregates'][0]['aggregate'] === 'linkagg 10' && $parsedAos8Lacp['parsed']['aggregates'][0]['active_members'] === 2);
+
+// 6.4: Dedicated 10-step NAC troubleshooting workflow
+$nacFlow = LanDiagnosticsService::runTenStepNacWorkflow([
+    'mac' => '00:11:22:33:44:55',
+    'ip' => '10.50.31.123',
+    'hostname' => 'acc-sw-04',
+    'ifName' => '1/1/12',
+    'admin_status' => 'up',
+    'oper_status' => 'up',
+    'assigned_vlan' => 999,
+    'expected_vlan' => 310,
+    'unp_profile' => 'Quarantine-UNP',
+    'authc_status' => 'authenticated',
+    'authz_status' => 'authorized',
+    'radius_reachable' => true,
+    'forescout_profile' => 'Non-Compliant',
+]);
+assert(count($nacFlow['steps']) === 10 && $nacFlow['verdict'] === 'warning' && str_contains($nacFlow['root_cause'], 'VLAN 999'));
+
+// 6.5: Unified cross-plugin orchestrator routing
+assert(InvestigationOrchestrator::recommendedPluginsForQuestion('Why is this switch unreachable?')['plugins'] === ['librenms', 'mtr', 'graylog']);
+assert(InvestigationOrchestrator::recommendedPluginsForQuestion('What is consuming bandwidth on uplink?')['plugins'] === ['akvorado', 'librenms']);
+assert(InvestigationOrchestrator::recommendedPluginsForQuestion('Is the switch configuration compliant?')['plugins'] === ['nautobot', 'oxidized', 'semaphore']);
+
+// 6.6: Statistical historical baseline anomaly detection
+$anom = SiteHealthScoreService::detectBaselineAnomaly([30, 32, 31, 33, 29, 34, 31, 32, 30, 33], 88.0, 'uplink_utilization');
+assert($anom['anomalous'] === true && $anom['status'] === 'anomalous' && $anom['z_score'] > 10.0);
+$norm = SiteHealthScoreService::detectBaselineAnomaly([72, 74, 75, 76, 73, 75, 74, 77, 73, 75], 75.0, 'uplink_utilization');
+assert($norm['anomalous'] === false && $norm['status'] === 'normal');
+
+// 6.7: Incident replay & AI model evaluation framework
+$rplDir = sys_get_temp_dir().'/lnms-ai-rpl-'.bin2hex(random_bytes(4));
+$rplSvc = new IncidentReplayService($rplDir);
+$r1 = $rplSvc->recordResolvedIncident([
+    'original_question' => 'Why are 18 switches unreachable?',
+    'evidence_snapshot' => 'dist-01 uplink down',
+    'tools_executed' => ['correlate_active_alerts', 'lan_path_trace'],
+    'ai_diagnosis' => 'Shared upstream distribution uplink failure on dist-01',
+    'confirmed_root_cause' => 'Shared upstream distribution uplink failure',
+    'actual_resolution' => 'Replaced faulty SFP+ transceiver on dist-01',
+    'expected_keywords' => ['upstream', 'distribution', 'uplink'],
+    'estimated_minutes_saved' => 35,
+]);
+$evalBoard = IncidentReplayService::evaluateModels([$r1], [
+    'deepseek-flash' => [['replay_id' => $r1['replay_id'], 'diagnosis' => 'Shared upstream distribution uplink down', 'duration_ms' => 14000, 'tool_calls' => 5]],
+    'small-local' => [['replay_id' => $r1['replay_id'], 'diagnosis' => 'DNS server issue', 'duration_ms' => 8000, 'tool_calls' => 9]],
+]);
+assert($evalBoard[0]['model'] === 'deepseek-flash' && $evalBoard[0]['root_cause_accuracy_pct'] === 100.0);
+assert($evalBoard[1]['model'] === 'small-local' && $evalBoard[1]['root_cause_accuracy_pct'] === 0.0);
+assert($rplSvc->impactSummary()['total_minutes_saved'] === 35.0);
+@array_map('unlink', glob($rplDir.'/*') ?: []);
+@rmdir($rplDir);
+echo "PASS Enterprise LAN Operations Suite v2.24.0 (6.1 correlation, 6.2 site scores, 6.3 vendor adapters, 6.4 10-step NAC, 6.5 plugin routing, 6.6 baseline anomalies, 6.7 incident replay)\n";
 
 echo "All unit tests passed.\n";

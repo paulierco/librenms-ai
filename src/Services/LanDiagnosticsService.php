@@ -848,6 +848,83 @@ final class LanDiagnosticsService
         ];
     }
 
+    /**
+     * 6.4: Dedicated 10-Step NAC Troubleshooting Workflow (Forescout + OmniSwitch MAC Auth / 802.1X / UNP).
+     *
+     * Executes a deterministic 10-step checklist over collected endpoint evidence and produces
+     * a structured root cause + concrete remediation recommendation.
+     *
+     * @param array<string, mixed> $evidence Keys: mac, ip, hostname, ifName, admin_status, oper_status,
+     *   assigned_vlan, expected_vlan, unp_profile, auth_method, authc_status, authz_status,
+     *   radius_reachable, forescout_profile, graylog_auth_errors, baseline_drift
+     * @return array{steps: array<int, array{step: int, check: string, status: string, detail: string}>, root_cause: string, remediation: string, verdict: string}
+     */
+    public static function runTenStepNacWorkflow(array $evidence): array
+    {
+        $mac = (string) ($evidence['mac'] ?? '');
+        $ip = (string) ($evidence['ip'] ?? '');
+        $host = (string) ($evidence['hostname'] ?? '');
+        $port = (string) ($evidence['ifName'] ?? '');
+        $admin = strtolower((string) ($evidence['admin_status'] ?? 'up'));
+        $oper = strtolower((string) ($evidence['oper_status'] ?? 'up'));
+        $assignedVlan = $evidence['assigned_vlan'] ?? null;
+        $expectedVlan = $evidence['expected_vlan'] ?? null;
+        $unp = (string) ($evidence['unp_profile'] ?? '');
+        $authc = strtolower((string) ($evidence['authc_status'] ?? ''));
+        $authz = strtolower((string) ($evidence['authz_status'] ?? ''));
+        $radiusOk = array_key_exists('radius_reachable', $evidence) ? (bool) $evidence['radius_reachable'] : true;
+        $forescout = (string) ($evidence['forescout_profile'] ?? '');
+        $graylogErrs = (array) ($evidence['graylog_auth_errors'] ?? []);
+        $drift = (string) ($evidence['baseline_drift'] ?? '');
+
+        $steps = [
+            ['step' => 1, 'check' => 'locate_mac_arp', 'status' => ($mac !== '' || $ip !== '') ? 'ok' : 'fail', 'detail' => "MAC={$mac}, IP={$ip}"],
+            ['step' => 2, 'check' => 'identify_switch_port', 'status' => ($host !== '' && $port !== '') ? 'ok' : 'fail', 'detail' => "{$host}:{$port}"],
+            ['step' => 3, 'check' => 'admin_oper_status', 'status' => ($admin === 'up' && $oper === 'up') ? 'ok' : 'fail', 'detail' => "admin={$admin}, oper={$oper}"],
+            ['step' => 4, 'check' => 'vlan_and_unp', 'status' => ($expectedVlan !== null && $assignedVlan !== null && (int) $assignedVlan !== (int) $expectedVlan) ? 'fail' : 'ok', 'detail' => 'assigned_vlan='.($assignedVlan ?? 'none').($unp !== '' ? " (UNP: {$unp})" : '')],
+            ['step' => 5, 'check' => 'mac_auth_8021x_session', 'status' => (str_contains($authc, 'fail') || str_contains($authz, 'fail') || str_contains($authz, 'reject')) ? 'fail' : 'ok', 'detail' => "authc={$authc}, authz={$authz}"],
+            ['step' => 6, 'check' => 'radius_reachability', 'status' => $radiusOk ? 'ok' : 'fail', 'detail' => $radiusOk ? 'RADIUS reachable' : 'RADIUS server unreachable / timeout'],
+            ['step' => 7, 'check' => 'forescout_endpoint_profile', 'status' => ($forescout !== '' && preg_match('/quarantine|block|unmanaged|non-?compliant/i', $forescout) === 1) ? 'fail' : ($forescout !== '' ? 'ok' : 'unknown'), 'detail' => $forescout !== '' ? $forescout : 'Forescout integration not attached'],
+            ['step' => 8, 'check' => 'graylog_auth_messages', 'status' => $graylogErrs === [] ? 'ok' : 'warning', 'detail' => $graylogErrs === [] ? 'No RADIUS/NAC auth errors in Graylog' : count($graylogErrs).' auth error message(s) observed'],
+            ['step' => 9, 'check' => 'baseline_config_comparison', 'status' => $drift === '' ? 'ok' : 'warning', 'detail' => $drift === '' ? 'Port matches NAC/UNP golden baseline' : $drift],
+        ];
+
+        $rootCause = 'Endpoint NAC session, port state, VLAN/UNP assignment, and RADIUS path appear healthy.';
+        $remediation = 'Verify end-host OS firewall/DHCP client if connectivity issue persists.';
+        $verdict = 'healthy';
+
+        if (! $radiusOk) {
+            $verdict = 'critical';
+            $rootCause = 'RADIUS server unreachable from switch; 802.1X/MAC authentication cannot complete.';
+            $remediation = 'Check switch management routing, RADIUS shared secret, and UDP 1812/1813 reachability to RADIUS/Forescout.';
+        } elseif ($admin !== 'up' || $oper !== 'up') {
+            $verdict = 'critical';
+            $rootCause = "Access port {$host}:{$port} is {$oper} (admin: {$admin}).";
+            $remediation = $admin !== 'up' ? 'Administratively enable the port after verifying change authorization.' : 'Check patch cable, wall jack, PoE budget, and endpoint NIC.';
+        } elseif (str_contains($authc, 'fail') || str_contains($authz, 'fail') || str_contains($authz, 'reject')) {
+            $verdict = 'critical';
+            $rootCause = "NAC authentication/authorization failed ({$authc}/{$authz}) on {$host}:{$port}.";
+            $remediation = 'Inspect Forescout policy & Graylog RADIUS Reject reason; verify MAC whitelist or 802.1X certificate/supplicant.';
+        } elseif ($expectedVlan !== null && $assignedVlan !== null && (int) $assignedVlan !== (int) $expectedVlan) {
+            $verdict = 'warning';
+            $rootCause = "NAC policy / UNP mismatch: endpoint assigned VLAN {$assignedVlan} instead of expected VLAN {$expectedVlan}".($unp !== '' ? " (UNP: {$unp})" : '').'.';
+            $remediation = 'Correct the Forescout / RADIUS Filter-Id / Tunnel-Private-Group-ID or OmniSwitch UNP classification rule and re-authenticate the port.';
+        } elseif ($forescout !== '' && preg_match('/quarantine|block|non-?compliant/i', $forescout) === 1) {
+            $verdict = 'warning';
+            $rootCause = "Endpoint placed in restricted Forescout profile ({$forescout}).";
+            $remediation = 'Remediate endpoint compliance in Forescout and trigger CoA re-authentication.';
+        }
+
+        $steps[] = ['step' => 10, 'check' => 'root_cause_and_remediation', 'status' => $verdict, 'detail' => $rootCause.' | Remediation: '.$remediation];
+
+        return [
+            'steps' => $steps,
+            'root_cause' => $rootCause,
+            'remediation' => $remediation,
+            'verdict' => $verdict,
+        ];
+    }
+
     /** @param mixed $qb */
     private function scopeByDevice($qb, string $column = 'device_id'): void
     {

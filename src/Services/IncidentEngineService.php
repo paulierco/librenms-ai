@@ -1132,4 +1132,87 @@ final class IncidentEngineService
             'incidents' => is_array($data['incidents'] ?? null) ? array_values(array_filter($data['incidents'], 'is_array')) : [],
         ];
     }
+
+    /**
+     * 6.1: Network-Wide Topology-Aware Alert Storm Correlation & Downstream Symptom Suppression.
+     *
+     * Collapses N simultaneous alerts across M switches into 1 correlated root-cause incident,
+     * identifying the shared upstream root-cause candidate, suppressing downstream symptom alerts,
+     * and attaching multi-source corroborating evidence (LibreNMS, Graylog, Nautobot, Oxidized, MTR).
+     *
+     * @param array<int, array<string, mixed>> $alerts
+     * @param array<int, array{local_device_id: int, remote_device_id: int}> $topologyEdges
+     * @param array<string, string> $multiSourceEvidence e.g. ['librenms' => '...', 'graylog' => '...', 'nautobot' => '...', 'oxidized' => '...', 'mtr' => '...']
+     * @return array<string, mixed>
+     */
+    public static function correlateAlertStorm(
+        array $alerts,
+        array $topologyEdges = [],
+        array $multiSourceEvidence = []
+    ): array {
+        $deviceAlerts = [];
+        $hostById = [];
+        $siteCounts = [];
+
+        foreach ($alerts as $a) {
+            $did = (int) ($a['device_id'] ?? 0);
+            if ($did <= 0) {
+                continue;
+            }
+            $deviceAlerts[$did][] = $a;
+            $hostById[$did] = (string) ($a['hostname'] ?? ('device_'.$did));
+            $loc = trim((string) ($a['location'] ?? ''));
+            if ($loc !== '') {
+                $siteCounts[$loc] = ($siteCounts[$loc] ?? 0) + 1;
+            }
+        }
+
+        // Compute degree of affected neighbors for each device in the alert storm
+        $affectedSet = array_fill_keys(array_keys($deviceAlerts), true);
+        $affectedDegree = array_fill_keys(array_keys($deviceAlerts), 0);
+        foreach ($topologyEdges as $edge) {
+            $u = (int) ($edge['local_device_id'] ?? 0);
+            $v = (int) ($edge['remote_device_id'] ?? 0);
+            if (isset($affectedSet[$u]) && isset($affectedSet[$v]) && $u !== $v) {
+                $affectedDegree[$u]++;
+                $affectedDegree[$v]++;
+            }
+        }
+
+        arsort($affectedDegree, SORT_NUMERIC);
+        $rootDeviceId = (int) (array_key_first($affectedDegree) ?? 0);
+        $rootHost = $hostById[$rootDeviceId] ?? 'unknown';
+        $downstreamIds = array_values(array_filter(array_keys($deviceAlerts), static fn (int $d): bool => $d !== $rootDeviceId));
+
+        $suppressedCount = 0;
+        foreach ($downstreamIds as $did) {
+            $suppressedCount += count($deviceAlerts[$did] ?? []);
+        }
+
+        arsort($siteCounts, SORT_NUMERIC);
+        $affectedSite = (string) (array_key_first($siteCounts) ?? 'multi-site');
+
+        $evidenceList = [];
+        foreach ($multiSourceEvidence as $src => $summary) {
+            if (trim($summary) !== '') {
+                $evidenceList[] = ['source' => strtolower($src), 'summary' => trim($summary)];
+            }
+        }
+
+        return [
+            'device_alerts_count' => count($alerts),
+            'affected_switches_count' => count($deviceAlerts),
+            'likely_incidents_count' => $deviceAlerts === [] ? 0 : 1,
+            'root_cause_candidate' => [
+                'device_id' => $rootDeviceId,
+                'hostname' => $rootHost,
+                'affected_neighbors' => $affectedDegree[$rootDeviceId] ?? 0,
+            ],
+            'affected_site' => $affectedSite,
+            'downstream_switches_count' => count($downstreamIds),
+            'suppressed_symptom_alerts' => $suppressedCount,
+            'supporting_evidence_sources' => count($evidenceList),
+            'supporting_evidence' => $evidenceList,
+        ];
+    }
 }

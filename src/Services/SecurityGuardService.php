@@ -117,6 +117,9 @@ final class SecurityGuardService
         'plugin_mtr_mesh_matrix' => self::CATEGORY_NETWORK_READ,
         'plugin_webssh_audit_sessions' => self::CATEGORY_NETWORK_READ,
         'plugin_webssh_snippets_and_jumps' => self::CATEGORY_NETWORK_READ,
+        'vendor_diag_execute' => self::CATEGORY_NETWORK_READ,
+        'site_health_scores' => self::CATEGORY_NETWORK_READ,
+        'metric_baseline_anomaly' => self::CATEGORY_NETWORK_READ,
 
         // 2. Application read (Default: Allow)
         'knowledge_search_manuals' => self::CATEGORY_APPLICATION_READ,
@@ -131,12 +134,14 @@ final class SecurityGuardService
         'incident_get' => self::CATEGORY_APPLICATION_READ,
         'incident_shift_handover' => self::CATEGORY_APPLICATION_READ,
         'incident_find_similar' => self::CATEGORY_APPLICATION_READ,
+        'incident_replay_report' => self::CATEGORY_APPLICATION_READ,
 
         // 3. Application write (Default: User policy — state-changing local ops, NOT safe reads)
         'memory_save' => self::CATEGORY_APPLICATION_WRITE,
         'change_snapshot_capture' => self::CATEGORY_APPLICATION_WRITE,
         'incident_sync_and_list' => self::CATEGORY_APPLICATION_WRITE,
         'incident_link_ticket' => self::CATEGORY_APPLICATION_WRITE,
+        'incident_replay_record' => self::CATEGORY_APPLICATION_WRITE,
     ];
 
     /**
