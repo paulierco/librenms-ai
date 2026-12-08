@@ -195,60 +195,76 @@ final class InvestigationOrchestrator
         array $plan,
         NativeLibreNmsToolset $nativeTools,
         int $maxToolChars,
-        callable $emit
+        callable $emit,
+        int $maxConcurrency = 4,
+        int $timeoutSeconds = 15
     ): array {
         $toolsUsed = [];
         $evidenceBlocks = [];
         $perCallBudget = max(2500, min(8000, (int) floor($maxToolChars * 0.75)));
 
-        foreach ($plan['calls'] as $call) {
+        $batchCalls = [];
+        foreach ($plan['calls'] as $idx => $call) {
             $toolName = (string) $call['tool'];
             $toolArgs = (array) ($call['args'] ?? []);
-            $t0 = microtime(true);
-
+            $batchCalls[$idx] = [
+                'id' => 'orch_'.$idx,
+                'name' => $toolName,
+                'arguments' => $toolArgs,
+                'can_parallel' => ! WriteActionManager::isWriteTool($toolName),
+            ];
             $emit([
                 'type' => 'tool_start',
                 'tool' => $toolName,
                 'text' => 'Collecting deterministic evidence via '.$toolName.'…',
             ]);
+        }
 
-            try {
-                $res = $nativeTools->callTool($toolName, $toolArgs, $perCallBudget);
-                $ms = (int) round((microtime(true) - $t0) * 1000);
-                $toolsUsed[] = [
-                    'name' => $toolName,
-                    'arguments' => $toolArgs,
-                    'duration_ms' => $ms,
-                    'is_error' => (bool) ($res['isError'] ?? false),
-                    'truncated' => (bool) ($res['truncated'] ?? false),
-                    'orchestrated' => true,
+        // Execute through ParallelToolExecutor for bounded concurrency, hard wall-clock deadlines, and transient retry
+        $batchResults = ParallelToolExecutor::executeBatch(
+            $batchCalls,
+            static fn (array $c): array => $nativeTools->callTool((string) $c['name'], (array) ($c['arguments'] ?? []), $perCallBudget),
+            $maxConcurrency,
+            $timeoutSeconds,
+            true
+        );
+
+        $executionMode = ParallelToolExecutor::MODE_SEQUENTIAL_BOUNDED;
+        foreach ($batchCalls as $idx => $c) {
+            $toolName = (string) $c['name'];
+            $toolArgs = (array) ($c['arguments'] ?? []);
+            $res = $batchResults[$idx] ?? ['text' => '', 'isError' => true, 'truncated' => false, 'duration_ms' => 0];
+            $ms = (int) ($res['duration_ms'] ?? 0);
+            $isErr = (bool) ($res['isError'] ?? false);
+            if (! empty($res['execution_mode'])) {
+                $executionMode = (string) $res['execution_mode'];
+            }
+
+            $toolsUsed[] = [
+                'name' => $toolName,
+                'arguments' => $toolArgs,
+                'duration_ms' => $ms,
+                'is_error' => $isErr,
+                'truncated' => (bool) ($res['truncated'] ?? false),
+                'orchestrated' => true,
+                'execution_mode' => $executionMode,
+            ];
+            $emit([
+                'type' => 'tool_done',
+                'tool' => $toolName,
+                'duration_ms' => $ms,
+                'is_error' => $isErr,
+            ]);
+
+            if (! $isErr && trim((string) ($res['text'] ?? '')) !== '') {
+                $processed = SecurityGuardService::processEvidenceOutput($toolName, (string) $res['text']);
+                $evidenceBlocks[] = [
+                    'tool' => $toolName,
+                    'args' => $toolArgs,
+                    'output' => $processed['sanitized'],
+                    'trust_class' => $processed['trust_class'],
+                    'injection_detected' => $processed['injection_detected'],
                 ];
-                $emit([
-                    'type' => 'tool_done',
-                    'tool' => $toolName,
-                    'duration_ms' => $ms,
-                    'is_error' => (bool) ($res['isError'] ?? false),
-                ]);
-
-                if (empty($res['isError']) && trim((string) ($res['text'] ?? '')) !== '') {
-                    $processed = SecurityGuardService::processEvidenceOutput($toolName, (string) $res['text']);
-                    $evidenceBlocks[] = [
-                        'tool' => $toolName,
-                        'args' => $toolArgs,
-                        'output' => $processed['sanitized'],
-                        'trust_class' => $processed['trust_class'],
-                        'injection_detected' => $processed['injection_detected'],
-                    ];
-                }
-            } catch (Throwable) {
-                // Non-fatal: let the LLM tool loop proceed normally
-                $ms = (int) round((microtime(true) - $t0) * 1000);
-                $emit([
-                    'type' => 'tool_done',
-                    'tool' => $toolName,
-                    'duration_ms' => $ms,
-                    'is_error' => true,
-                ]);
             }
         }
 
@@ -256,6 +272,7 @@ final class InvestigationOrchestrator
             'evidence_prompt' => self::buildEvidencePrompt($plan['intent'], $evidenceBlocks),
             'tools_used' => $toolsUsed,
             'collected_count' => count($evidenceBlocks),
+            'execution_mode' => $executionMode,
         ];
     }
 

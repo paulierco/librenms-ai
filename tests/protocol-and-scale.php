@@ -13,13 +13,17 @@ require_once __DIR__.'/../src/Services/LanPathTracer.php';
 require_once __DIR__.'/../src/Services/IncidentEngineService.php';
 require_once __DIR__.'/../src/Services/EnterpriseDbGuard.php';
 require_once __DIR__.'/../src/Services/PluginBridgeContract.php';
+require_once __DIR__.'/../src/Services/SecurityGuardService.php';
+require_once __DIR__.'/../src/Services/ToolExecutionException.php';
 require_once __DIR__.'/../src/Services/WriteActionManager.php';
+require_once __DIR__.'/../src/Services/ParallelToolExecutor.php';
 
 use LibreNMS\Plugins\Ai\Services\EnterpriseDbGuard;
 use LibreNMS\Plugins\Ai\Services\IncidentEngineService;
 use LibreNMS\Plugins\Ai\Services\LanPathTracer;
 use LibreNMS\Plugins\Ai\Services\LlmClient;
 use LibreNMS\Plugins\Ai\Services\McpClient;
+use LibreNMS\Plugins\Ai\Services\ParallelToolExecutor;
 use LibreNMS\Plugins\Ai\Services\PluginBridgeContract;
 use LibreNMS\Plugins\Ai\Services\SettingsStore;
 
@@ -114,4 +118,35 @@ $ex = EnterpriseDbGuard::smartConfigExcerpt($bigSwitchCfg, 'bgp', 2000);
 assert($ex['filtered'] === true && str_contains($ex['excerpt'], 'ip bgp neighbor 10.0.0.1') && strlen($ex['excerpt']) <= 2200);
 
 echo "PASS Fleet-scale performance tests (10k-node BFS: {$bfsMs}ms, 500-device incident consolidation: {$incMs}ms)\n";
+
+// 4. PHP-FPM Async HTTP Parallelism, Wall-Clock Deadlines & Orchestrator Wiring (P1 3.6)
+$caps = ParallelToolExecutor::capabilities();
+assert(isset($caps['sapi'], $caps['async_http_available'], $caps['cli_fork_available'], $caps['recommended_mode']));
+assert($caps['async_http_available'] === function_exists('curl_multi_init'));
+
+// Sequential path enforces hard batch wall-clock deadline (call 1 consumes 1.1s, call 2 skipped when batchTimeout=1s)
+$seqCalls = [
+    ['id' => 'c1', 'name' => 'slow_tool', 'arguments' => [], 'can_parallel' => false],
+    ['id' => 'c2', 'name' => 'queued_tool', 'arguments' => [], 'can_parallel' => false],
+];
+$seqRes = ParallelToolExecutor::executeBatch($seqCalls, static function (array $c): array {
+    usleep(1100000);
+
+    return ['text' => 'ok', 'images' => [], 'isError' => false, 'truncated' => false];
+}, 2, 1, false, 1);
+assert($seqRes[0]['execution_mode'] === ParallelToolExecutor::MODE_SEQUENTIAL_BOUNDED);
+assert($seqRes[0]['timed_out'] === true);
+assert($seqRes[1]['timed_out'] === true && str_contains($seqRes[1]['text'], 'batch wall-clock timeout'));
+
+// curl_multi async HTTP batch handles invalid/empty URLs gracefully & tags execution_mode
+$httpRes = ParallelToolExecutor::executeHttpBatch([
+    ['url' => '', 'method' => 'GET'],
+    ['url' => '', 'method' => 'POST'],
+], 2, 2);
+assert(count($httpRes) === 2 && $httpRes[0]['execution_mode'] === ParallelToolExecutor::MODE_CURL_MULTI && $httpRes[0]['ok'] === false);
+
+// Verify InvestigationOrchestrator::collect() delegates to ParallelToolExecutor
+$orchSrc = (string) file_get_contents(__DIR__.'/../src/Services/InvestigationOrchestrator.php');
+assert(str_contains($orchSrc, 'ParallelToolExecutor::executeBatch('));
+echo "PASS PHP-FPM curl_multi async HTTP, hard wall-clock deadlines & orchestrator parallel wiring\n";
 echo "All protocol & scale tests passed.\n";
