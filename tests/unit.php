@@ -1534,9 +1534,84 @@ $evalBoard = IncidentReplayService::evaluateModels([$r1], [
 ]);
 assert($evalBoard[0]['model'] === 'deepseek-flash' && $evalBoard[0]['root_cause_accuracy_pct'] === 100.0);
 assert($evalBoard[1]['model'] === 'small-local' && $evalBoard[1]['root_cause_accuracy_pct'] === 0.0);
-assert($rplSvc->impactSummary()['total_minutes_saved'] === 35.0);
+// 7.7 #3: Engineer acceptance / correction loop metric
+$revAcc = $rplSvc->recordEngineerReview($r1['replay_id'], 'accepted', '', 'neteng_alice');
+assert($revAcc !== null && $revAcc['engineer_verdict'] === 'accepted');
+$r2 = $rplSvc->recordResolvedIncident([
+    'original_question' => 'Why is port 1/1/12 flapping?',
+    'confirmed_root_cause' => 'Faulty patch cord',
+    'estimated_minutes_saved' => 15,
+]);
+$rplSvc->recordEngineerReview($r2['replay_id'], 'corrected', 'Was patch cord, not SFP', 'neteng_bob');
+$imp = $rplSvc->impactSummary();
+assert($imp['total_minutes_saved'] === 50.0 && $imp['engineer_reviewed_count'] === 2 && $imp['engineer_accepted_count'] === 1 && $imp['engineer_corrected_count'] === 1 && $imp['engineer_acceptance_rate_pct'] === 50.0);
 @array_map('unlink', glob($rplDir.'/*') ?: []);
 @rmdir($rplDir);
 echo "PASS Enterprise LAN Operations Suite v2.24.0 (6.1 correlation, 6.2 site scores, 6.3 vendor adapters, 6.4 10-step NAC, 6.5 plugin routing, 6.6 baseline anomalies, 6.7 incident replay)\n";
+
+// 48. AI Memory Governance v2.25.0 (Section 7.8: 5 classes, provenance, TTL, version history, review status, team permissions)
+$govDir = sys_get_temp_dir().'/lnms-ai-gov-'.bin2hex(random_bytes(4));
+$govKb = new KnowledgeStore($govDir);
+
+// 1. AI-generated hypothesis CANNOT become a trusted global fact directly
+$aiHyp = $govKb->addRule('10.99.0.1 is critical core router', 'global', 10, 'alice', 'ai_auto', [
+    'origin_conversation_id' => 'conv-42',
+    'evidence_tools' => ['device_get', 'links_list'],
+]);
+assert($aiHyp['memory_class'] === KnowledgeStore::CLASS_AI_HYPOTHESIS);
+assert($aiHyp['review_status'] === KnowledgeStore::REVIEW_UNVERIFIED);
+assert($aiHyp['scope'] === 'personal'); // Downgraded from global until human verification!
+assert($aiHyp['provenance']['author_type'] === 'ai' && $aiHyp['provenance']['origin_conversation_id'] === 'conv-42');
+assert($govKb->listGlobalRules() === []);
+
+// Another user does NOT see alice's unverified AI hypothesis; alice sees it prefixed [UNVERIFIED AI HYPOTHESIS]
+$mAlice = $govKb->matchForQuery(10, 'Check 10.99.0.1 core router');
+$mBob = $govKb->matchForQuery(20, 'Check 10.99.0.1 core router');
+assert(count($mAlice['rules']) === 1 && str_contains($mAlice['rules'][0], '[UNVERIFIED AI HYPOTHESIS]'));
+assert(count($mBob['rules']) === 0);
+
+// 2. Temporary incident fact expires automatically and is excluded from retrieval
+$tmpExpired = $govKb->addRule('Link to dist-02 on temporary bypass', 'global', 1, 'admin', 'manual', [
+    'memory_class' => KnowledgeStore::CLASS_TEMPORARY_INCIDENT,
+    'expires_at' => gmdate('c', time() - 3600),
+]);
+$tmpActive = $govKb->addRule('Site-04 maintenance bypass active until Friday', 'global', 1, 'admin', 'manual', [
+    'memory_class' => KnowledgeStore::CLASS_TEMPORARY_INCIDENT,
+    'ttl_hours' => 48,
+]);
+$mTmp = $govKb->matchForQuery(20, 'Check Site-04 dist-02 bypass');
+assert(count($mTmp['rules']) === 1 && str_contains($mTmp['rules'][0], '[TEMP FACT'));
+assert($govKb->pruneExpired('global') === 1);
+
+// 3. Team-level permissions isolate team rules
+$teamRule = $govKb->addRule('LAN-Core team uses VLAN 310 for corporate workstations', 'team', 10, 'alice', 'manual', [
+    'memory_class' => KnowledgeStore::CLASS_VALIDATED_INFRA,
+    'team' => 'lan-core',
+]);
+assert($teamRule['scope'] === 'team' && $teamRule['team'] === 'lan-core');
+assert(count($govKb->matchForQuery(20, 'corporate VLAN 310', 15, 3, ['lan-core'])['rules']) === 2);
+assert(count($govKb->matchForQuery(20, 'corporate VLAN 310', 15, 3, ['wan-ops'])['rules']) === 1);
+
+// 4. Version history + human review & promotion to global approved corporate standard (admin-only)
+$upd = $govKb->updateRule($aiHyp['id'], '10.99.0.1 is verified core-dist-01 (OS6900)', 'personal', 10, 'alice', 'Verified in Nautobot');
+assert($upd !== null && $upd['version'] === 2 && count($upd['history']) === 2);
+// Non-admin CANNOT promote to approved_corporate_standard
+assert($govKb->promoteToGlobal($aiHyp['id'], 10, 'alice', false, KnowledgeStore::CLASS_CORPORATE_STANDARD) === null);
+// Admin CAN promote to approved_corporate_standard
+$promoted = $govKb->promoteToGlobal($aiHyp['id'], 10, 'net_admin', true, KnowledgeStore::CLASS_CORPORATE_STANDARD, 'Approved in CAB');
+assert($promoted !== null && $promoted['scope'] === 'global' && $promoted['memory_class'] === KnowledgeStore::CLASS_CORPORATE_STANDARD && $promoted['review_status'] === KnowledgeStore::REVIEW_APPROVED && $promoted['version'] === 3);
+$mBobAfter = $govKb->matchForQuery(20, 'Check 10.99.0.1 core-dist-01');
+assert(str_contains($mBobAfter['rules'][0], '[APPROVED STANDARD]'));
+
+// 5. Personal preference can NEVER be promoted to global
+$pref = $govKb->addRule('Always show port speeds in Gbps', 'global', 10, 'alice', 'remember', [
+    'memory_class' => KnowledgeStore::CLASS_PERSONAL_PREFERENCE,
+]);
+assert($pref['scope'] === 'personal');
+assert($govKb->promoteToGlobal($pref['id'], 10, 'net_admin', true, KnowledgeStore::CLASS_VALIDATED_INFRA) === null);
+
+@array_map('unlink', glob($govDir.'/*') ?: []);
+@rmdir($govDir);
+echo "PASS AI Memory Governance v2.25.0 (5 classes, provenance, TTL expiration, version history, review/promotion & team permissions)\n";
 
 echo "All unit tests passed.\n";

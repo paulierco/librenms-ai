@@ -402,7 +402,11 @@ final class AiChatController extends Controller
             if ($memText === '') {
                 return response()->json(['ok' => false, 'error' => 'Memory text cannot be empty.'], 422);
             }
-            $saved = (new KnowledgeStore())->addRule($memText, 'global', $userId, $username, 'ai_auto');
+            $saved = (new KnowledgeStore())->addRule($memText, 'global', $userId, $username, 'ai_auto', [
+                'memory_class' => KnowledgeStore::CLASS_VALIDATED_INFRA,
+                'review_status' => KnowledgeStore::REVIEW_APPROVED,
+                'reviewed_by' => $username,
+            ]);
             $mgr->markCompleted($userId, $actionId, ['saved' => true, 'scope' => 'global'], $username);
             WriteActionManager::logAuditEvent($username, 'memory_save_global', ['text' => $memText], true);
 

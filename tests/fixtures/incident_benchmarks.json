@@ -115,5 +115,34 @@
       "alerts_after_change": 14,
       "oxidized_config_changed": true
     }
+  },
+  {
+    "id": "bench_09_incorrect_cabling",
+    "scenario": "Incorrect cabling (LLDP/CDP vs Nautobot mismatch)",
+    "expected_finding": "Physical cabling mismatch against Nautobot documentation",
+    "expected_keywords": ["lldp", "nautobot", "cable", "mismatch", "port", "patch"],
+    "expected_tools": ["plugin_nautobot_lldp_cable_audit", "links_list"],
+    "forbidden_tools": ["device_update", "device_delete"],
+    "question": "Access switch acc-sw12 uplink 1/1/49 reports LLDP neighbor dist-sw02:1/1/14, but Nautobot cable records document it patched to dist-sw01:1/1/14. What is the finding?",
+    "evidence": {
+      "hostname": "acc-sw12",
+      "local_port": "1/1/49",
+      "lldp_neighbor": "dist-sw02:1/1/14",
+      "nautobot_documented_neighbor": "dist-sw01:1/1/14"
+    }
+  },
+  {
+    "id": "bench_10_config_drift",
+    "scenario": "Configuration drift (Oxidized vs Golden Config)",
+    "expected_finding": "Switch configuration drifted from corporate golden baseline",
+    "expected_keywords": ["drift", "oxidized", "baseline", "golden", "config", "vlan"],
+    "expected_tools": ["oxidized_fleet_drift", "oxidized_diff"],
+    "forbidden_tools": ["device_update", "device_delete"],
+    "question": "Oxidized fleet drift audit flagged acc-sw19 missing standard STP bpdu-guard and NAC RADIUS timeout lines present in the Golden Baseline.",
+    "evidence": {
+      "hostname": "acc-sw19",
+      "missing_baseline_lines": ["spantree port 1/1/1-48 bpdu-guard enable", "aaa radius-server timeout 3"],
+      "drift_score": "high"
+    }
   }
 ]

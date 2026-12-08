@@ -155,19 +155,73 @@ final class IncidentReplayService
     }
 
     /**
-     * Summarizes engineering time saved and common false assumptions across recorded incidents.
+     * Records whether an engineer accepted, corrected, or rejected the AI's conclusion (Section 7.7 #3).
      *
-     * @return array{total_incidents: int, total_minutes_saved: float, total_hours_saved: float, false_assumption_incidents: int}
+     * @return array<string, mixed>|null
+     */
+    public function recordEngineerReview(string $replayId, string $verdict, string $correctionNote = '', string $reviewer = ''): ?array
+    {
+        $v = strtolower(trim($verdict));
+        if (! in_array($v, ['accepted', 'corrected', 'rejected'], true)) {
+            return null;
+        }
+
+        $items = $this->loadAll();
+        $updated = null;
+        foreach ($items as $idx => $it) {
+            if (strtoupper((string) ($it['replay_id'] ?? '')) === strtoupper(trim($replayId))) {
+                $it['engineer_verdict'] = $v;
+                $it['engineer_correction_note'] = trim($correctionNote);
+                $it['engineer_reviewer'] = trim($reviewer);
+                $it['engineer_reviewed_at'] = gmdate('c');
+                $items[$idx] = $it;
+                $updated = $it;
+                break;
+            }
+        }
+        if ($updated !== null) {
+            $this->saveAll($items);
+        }
+
+        return $updated;
+    }
+
+    /**
+     * Summarizes engineering time saved, engineer acceptance rate, and false assumptions across recorded incidents.
+     *
+     * @return array{
+     *   total_incidents: int,
+     *   total_minutes_saved: float,
+     *   total_hours_saved: float,
+     *   false_assumption_incidents: int,
+     *   engineer_reviewed_count: int,
+     *   engineer_accepted_count: int,
+     *   engineer_corrected_count: int,
+     *   engineer_acceptance_rate_pct: float
+     * }
      */
     public function impactSummary(): array
     {
         $items = $this->loadAll();
         $mins = 0.0;
         $falseAssump = 0;
+        $reviewed = 0;
+        $accepted = 0;
+        $corrected = 0;
+
         foreach ($items as $it) {
             $mins += (float) ($it['estimated_minutes_saved'] ?? 0.0);
             if (! empty($it['false_assumptions'])) {
                 $falseAssump++;
+            }
+            $ev = strtolower((string) ($it['engineer_verdict'] ?? ''));
+            if (in_array($ev, ['accepted', 'corrected', 'rejected'], true)) {
+                $reviewed++;
+                if ($ev === 'accepted') {
+                    $accepted++;
+                } elseif ($ev === 'corrected') {
+                    $corrected++;
+                }
             }
         }
 
@@ -176,6 +230,10 @@ final class IncidentReplayService
             'total_minutes_saved' => round($mins, 1),
             'total_hours_saved' => round($mins / 60.0, 2),
             'false_assumption_incidents' => $falseAssump,
+            'engineer_reviewed_count' => $reviewed,
+            'engineer_accepted_count' => $accepted,
+            'engineer_corrected_count' => $corrected,
+            'engineer_acceptance_rate_pct' => $reviewed > 0 ? round(($accepted / $reviewed) * 100.0, 1) : 0.0,
         ];
     }
 
