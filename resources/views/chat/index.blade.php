@@ -572,11 +572,21 @@
     }
 
     function renderMd(md) {
-        const src = String(md || '').replace(/\r\n/g, '\n');
+        let src = String(md || '').replace(/\r\n/g, '\n');
+        src = src.replace(/(^|\n)[ \t]*mermaid[ \t]*\n((?:flowchart|graph|sequenceDiagram|stateDiagram(?:-v2)?|classDiagram|erDiagram)\b[\s\S]*?)(?:\n[ \t]*```+[ \t]*(?=\n|$)|(?=\n[ \t]*(?:---|Legend:)|\n\n|$))/g, function (_, pre, body) {
+            return pre + '```mermaid\n' + body.trim() + '\n```';
+        });
         const codeBlocks = [];
-        const withPlaceholders = src.replace(/```([a-zA-Z0-9_-]*)\n([\s\S]*?)```/g, function (_, lang, code) {
+        const seenMermaid = {};
+        const withPlaceholders = src.replace(/```+[ \t]*([a-zA-Z0-9_-]*)[ \t]*\n([\s\S]*?)```+/g, function (_, lang, code) {
+            const normLang = (lang || '').toLowerCase();
+            if (normLang === 'mermaid') {
+                const key = code.trim().replace(/\s+/g, ' ');
+                if (seenMermaid[key]) return '\n';
+                seenMermaid[key] = true;
+            }
             const idx = codeBlocks.length;
-            codeBlocks.push({ lang: lang || '', code: code });
+            codeBlocks.push({ lang: normLang, code: code });
             return '\n%%CODEBLOCK_' + idx + '%%\n';
         });
 
@@ -1192,7 +1202,7 @@
             if (!window.mermaid) return;
             try {
                 if (!window.__lnmsAiMermaidInit) {
-                    window.mermaid.initialize({ startOnLoad: false, theme: 'default', securityLevel: 'strict' });
+                    window.mermaid.initialize({ startOnLoad: false, theme: 'default', securityLevel: 'antiscript', flowchart: { htmlLabels: true, useMaxWidth: true } });
                     window.__lnmsAiMermaidInit = true;
                 }
                 window.mermaid.run({ nodes: Array.from(nodes) });

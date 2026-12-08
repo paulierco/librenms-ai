@@ -67,7 +67,7 @@
                     <button type="button" class="btn btn-default btn-xs ai-dev-action" data-prompt="Check Nautobot details (site, rack, cables, circuits, custom fields, drift) and Akvorado top talkers for {{ $devHost }} (device_id={{ $devId }}).">
                         <i class="fa fa-database"></i> Nautobot &amp; Flows
                     </button>
-                    <button type="button" class="btn btn-default btn-xs ai-dev-action" data-prompt="Query LibreNMS LLDP/CDP neighbors and links for {{ $devHost }} (device_id={{ $devId }}) and draw a clean ```mermaid flowchart LR``` topology diagram showing connected devices, interface labels, and blast radius if {{ $devHost }} goes down.">
+                    <button type="button" class="btn btn-default btn-xs ai-dev-action" data-prompt="Query LibreNMS LLDP/CDP neighbors and links for {{ $devHost }} (device_id={{ $devId }}) and draw a single fenced mermaid flowchart LR topology diagram showing connected devices, interface labels, and blast radius if {{ $devHost }} goes down. Output the mermaid block only once and do not repeat raw mermaid code as plain text.">
                         <i class="fa fa-share-alt"></i> Topology Map
                     </button>
                     <button type="button" class="btn btn-default btn-xs ai-dev-action" data-prompt="Build a chronological T-minus Incident Root-Cause Timeline for {{ $devHost }} (device_id={{ $devId }}) over the last 24h by correlating LibreNMS eventlogs, syslogs, outages, alerts, Graylog errors, and Oxidized changes. Present a timestamped table and root-cause verdict.">
@@ -130,10 +130,21 @@
     }
 
     function renderMd(md) {
-        const src = String(md || '').replace(/\r\n/g, '\n');
+        let src = String(md || '').replace(/\r\n/g, '\n');
+        // Repair bare/malformed mermaid blocks missing opening backticks (e.g. "mermaid\nflowchart LR...\n```")
+        src = src.replace(/(^|\n)[ \t]*mermaid[ \t]*\n((?:flowchart|graph|sequenceDiagram|stateDiagram(?:-v2)?|classDiagram|erDiagram)\b[\s\S]*?)(?:\n[ \t]*```+[ \t]*(?=\n|$)|(?=\n[ \t]*(?:---|Legend:)|\n\n|$))/g, function (_, pre, body) {
+            return pre + '```mermaid\n' + body.trim() + '\n```';
+        });
         const cbs = [];
-        const ph = src.replace(/```([a-zA-Z0-9_-]*)\n([\s\S]*?)```/g, function (_, l, c) {
-            cbs.push({ lang: (l || '').toLowerCase(), code: c });
+        const seenMermaid = {};
+        const ph = src.replace(/```+[ \t]*([a-zA-Z0-9_-]*)[ \t]*\n([\s\S]*?)```+/g, function (_, l, c) {
+            const lang = (l || '').toLowerCase();
+            if (lang === 'mermaid') {
+                const key = c.trim().replace(/\s+/g, ' ');
+                if (seenMermaid[key]) return '\n';
+                seenMermaid[key] = true;
+            }
+            cbs.push({ lang: lang, code: c });
             return '\n%%CB_' + (cbs.length - 1) + '%%\n';
         });
         const lines = ph.split('\n');
@@ -502,7 +513,7 @@
             if (!window.mermaid) return;
             try {
                 if (!window.__lnmsAiMermaidInit) {
-                    window.mermaid.initialize({ startOnLoad: false, theme: 'default', securityLevel: 'strict' });
+                    window.mermaid.initialize({ startOnLoad: false, theme: 'default', securityLevel: 'antiscript', flowchart: { htmlLabels: true, useMaxWidth: true } });
                     window.__lnmsAiMermaidInit = true;
                 }
                 window.mermaid.run({ nodes: Array.from(nodes) });
