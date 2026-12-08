@@ -15,6 +15,7 @@ use LibreNMS\Plugins\Ai\AiServiceProvider;
 use LibreNMS\Plugins\Ai\Services\AiAgentService;
 use LibreNMS\Plugins\Ai\Services\AttachmentStore;
 use LibreNMS\Plugins\Ai\Services\AutonomousFeedStore;
+use LibreNMS\Plugins\Ai\Services\BackgroundInvestigationStore;
 use LibreNMS\Plugins\Ai\Services\ChatHistoryStore;
 use LibreNMS\Plugins\Ai\Services\DeviceSshService;
 use LibreNMS\Plugins\Ai\Services\DigestService;
@@ -1143,5 +1144,79 @@ final class AiChatController extends Controller
         WriteActionManager::logAuditEvent($username, 'device_note_append', ['device_id' => $deviceId], true);
 
         return response()->json(['ok' => true, 'device_id' => $deviceId]);
+    }
+
+    public function listBackgroundInvestigations(Request $request): JsonResponse
+    {
+        abort_unless(AiServiceProvider::isEnabled(), 404);
+        abort_unless(SettingsStore::canUserUseAi($request->user()), 403);
+
+        $user = $request->user();
+        $userId = $this->resolveUserId($user);
+        $isAdmin = SettingsStore::isAdminUser($user);
+
+        return response()->json([
+            'ok' => true,
+            'investigations' => (new BackgroundInvestigationStore())->listForUser($userId, $isAdmin),
+        ]);
+    }
+
+    public function queueBackgroundInvestigation(Request $request): JsonResponse
+    {
+        abort_unless(AiServiceProvider::isEnabled(), 404);
+        abort_unless(SettingsStore::canUserUseAi($request->user()), 403);
+
+        $validated = $request->validate([
+            'question' => ['required', 'string', 'min:3', 'max:6000'],
+            'priority' => ['nullable', 'string', 'in:live_incident,normal,scheduled_report'],
+            'page_context' => ['nullable', 'array'],
+            'model_profile' => ['nullable', 'string', 'max:64'],
+            'persona_id' => ['nullable', 'string', 'max:64'],
+        ]);
+
+        $user = $request->user();
+        $userId = $this->resolveUserId($user);
+        $username = (string) ($user?->username ?? ('user_'.$userId));
+
+        try {
+            $job = (new BackgroundInvestigationStore())->enqueue(
+                userId: $userId,
+                username: $username,
+                question: (string) $validated['question'],
+                pageContext: (array) ($validated['page_context'] ?? []),
+                priority: (string) ($validated['priority'] ?? BackgroundInvestigationStore::PRIORITY_NORMAL),
+                modelProfile: isset($validated['model_profile']) ? (string) $validated['model_profile'] : 'auto',
+                personaId: isset($validated['persona_id']) ? (string) $validated['persona_id'] : null,
+            );
+
+            return response()->json(['ok' => true, 'investigation' => $job]);
+        } catch (Throwable $e) {
+            return response()->json(['ok' => false, 'error' => $e->getMessage()], 429);
+        }
+    }
+
+    public function showBackgroundInvestigation(Request $request, string $jobId): JsonResponse
+    {
+        abort_unless(AiServiceProvider::isEnabled(), 404);
+        abort_unless(SettingsStore::canUserUseAi($request->user()), 403);
+
+        $user = $request->user();
+        $job = (new BackgroundInvestigationStore())->get($jobId, $this->resolveUserId($user), SettingsStore::isAdminUser($user));
+        if ($job === null) {
+            return response()->json(['ok' => false, 'error' => 'Background investigation not found.'], 404);
+        }
+
+        return response()->json(['ok' => true, 'investigation' => $job]);
+    }
+
+    public function cancelBackgroundInvestigation(Request $request, string $jobId): JsonResponse
+    {
+        abort_unless(AiServiceProvider::isEnabled(), 404);
+        abort_unless(SettingsStore::canUserUseAi($request->user()), 403);
+
+        $user = $request->user();
+        $ok = (new BackgroundInvestigationStore())->cancel($jobId, $this->resolveUserId($user), SettingsStore::isAdminUser($user));
+
+        return response()->json(['ok' => $ok], $ok ? 200 : 404);
     }
 }

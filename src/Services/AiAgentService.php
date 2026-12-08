@@ -115,12 +115,37 @@ final class AiAgentService
 
     public static function fromSettings(mixed $user = null, ?string $modelProfileId = null, array $userPrefs = [], ?string $personaId = null): self
     {
+        return self::fromSettingsForQuery($user, '', [], $modelProfileId, $userPrefs, $personaId);
+    }
+
+    /**
+     * Builds an AiAgentService with optional Automatic Model Routing (Section 4.3)
+     * when $modelProfileId === 'auto'.
+     *
+     * @param array<string, mixed> $pageContext
+     * @param array<string, mixed> $userPrefs
+     */
+    public static function fromSettingsForQuery(
+        mixed $user = null,
+        string $question = '',
+        array $pageContext = [],
+        ?string $modelProfileId = null,
+        array $userPrefs = [],
+        ?string $personaId = null
+    ): self {
         $persona = SettingsStore::findPersona($personaId);
-        $effectiveProfile = ($modelProfileId !== null && $modelProfileId !== '' && $modelProfileId !== 'default')
+        $rawProfile = ($modelProfileId !== null && $modelProfileId !== '' && $modelProfileId !== 'default')
             ? $modelProfileId
             : (($persona !== null && ! empty($persona['model_profile']))
                 ? (string) $persona['model_profile']
                 : (string) ($userPrefs['default_model_profile'] ?? 'default'));
+
+        $effectiveProfile = $rawProfile;
+        if ($rawProfile === 'auto' && trim($question) !== '') {
+            $allCfg = SettingsStore::all();
+            $routed = ModelRouterService::route($question, (array) ($allCfg['model_profiles'] ?? []), $pageContext);
+            $effectiveProfile = $routed['profile_id'] ?? 'default';
+        }
         $cfg = SettingsStore::resolveLlmConfig($effectiveProfile);
         $bridge = ! empty($cfg['enable_plugin_bridges']) ? new PluginBridgeManager($user) : null;
         $selfDiag = ! empty($cfg['enable_self_diagnostics']) ? new SelfDiagnosticsService($user) : null;
@@ -307,6 +332,17 @@ final class AiAgentService
                         'id' => ['type' => 'string', 'description' => 'Skill slug ID (e.g. "bgp-session-flap-investigation", "failing-sfp-optic-triage")'],
                     ],
                     'required' => ['id'],
+                ],
+            ],
+            [
+                'name' => 'discover_tools',
+                'description' => 'Dynamically discover and activate additional LibreNMS, plugin bridge, or MCP tools not in the current category subset (e.g. query="oxidized", "semaphore", "bgp", "mtr", "graylog", "nautobot").',
+                'inputSchema' => [
+                    'type' => 'object',
+                    'required' => ['query'],
+                    'properties' => [
+                        'query' => ['type' => 'string', 'description' => 'Keyword or capability to search across all available tools'],
+                    ],
                 ],
             ],
         ];
@@ -584,6 +620,36 @@ final class AiAgentService
                                 'truncated' => false,
                             ];
                         }
+                    } elseif ($toolName === 'discover_tools') {
+                        $dq = strtolower(trim((string) ($toolArgs['query'] ?? '')));
+                        $found = [];
+                        foreach ($allTools as $cand) {
+                            $cn = (string) ($cand['name'] ?? '');
+                            if ($cn === '' || $cn === 'discover_tools') {
+                                continue;
+                            }
+                            $hay = strtolower($cn.' '.(string) ($cand['description'] ?? ''));
+                            if ($dq === '' || str_contains($hay, $dq)) {
+                                if (! isset($advertisedToolSet[$cn])) {
+                                    $selectedTools[] = $cand;
+                                    $advertisedToolSet[$cn] = true;
+                                }
+                                $found[] = [
+                                    'name' => $cn,
+                                    'description' => substr((string) ($cand['description'] ?? ''), 0, 180),
+                                ];
+                                if (count($found) >= 8) {
+                                    break;
+                                }
+                            }
+                        }
+                        $encodedFound = json_encode(['activated_tools' => $found, 'count' => count($found)], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES);
+                        $result = [
+                            'text' => is_string($encodedFound) ? $encodedFound : '[]',
+                            'images' => [],
+                            'isError' => false,
+                            'truncated' => false,
+                        ];
                     } elseif ($toolName === 'knowledge_search_manuals') {
                         $hits = $manualStore->search(
                             query: (string) ($toolArgs['query'] ?? ''),
@@ -775,10 +841,15 @@ final class AiAgentService
 
         $extracted = self::extractFollowups($finalReply, $toolsUsed);
         $cleanReply = $extracted['reply'];
+        $evidenceLinks = EvidenceFormatter::buildEvidenceLinks($toolsUsed, $pageContext);
+        if ($cleanReply !== '' && $evidenceLinks !== [] && ! str_contains($cleanReply, 'Direct Evidence Links:')) {
+            $cleanReply .= EvidenceFormatter::renderLinksMarkdown($evidenceLinks);
+        }
 
         return [
             'reply' => $cleanReply !== '' ? $cleanReply : 'I could not generate a response from the configured LLM.',
             'tools_used' => $toolsUsed,
+            'evidence_links' => $evidenceLinks,
             'images' => $images,
             'followups' => $extracted['followups'],
             'matched_skills' => array_map(static fn (array $s): string => $s['id'], $matchedSkills),
@@ -800,6 +871,10 @@ final class AiAgentService
             $n === 'memory_save' => 'Saving to AI Memories…',
             $n === 'memory_list' => 'Reading AI Memories…',
             $n === 'skills_list' || $n === 'skill_get' => 'Consulting NOC Skills Library…',
+            $n === 'discover_tools' => 'Discovering additional relevant tools…',
+            $n === 'optical_predictive_analysis' => 'Analyzing optical transceiver degradation & asymmetry…',
+            str_starts_with($n, 'change_snapshot_') => 'Running pre/post-change validation engine…',
+            str_starts_with($n, 'incident_') => 'Querying persistent AI incident engine…',
             $n === 'correlate_active_alerts' => 'Correlating active alert storm & topology…',
             $n === 'alert_rule_coverage_gap' => 'Auditing alert rule coverage gaps…',
             $n === 'change_impact_correlation' => 'Correlating recent changes & regressions…',
@@ -846,7 +921,7 @@ final class AiAgentService
      * @param array<string, mixed> $pageContext
      * @return array<int, array<string, mixed>>
      */
-    public static function selectToolsForQuery(array $allTools, string $question, array $pageContext = [], int $limit = 48): array
+    public static function selectToolsForQuery(array $allTools, string $question, array $pageContext = [], int $limit = 28): array
     {
         if (count($allTools) <= $limit) {
             return $allTools;
@@ -869,7 +944,7 @@ final class AiAgentService
             $score = 0;
             if (
                 str_starts_with($name, 'knowledge_')
-                || in_array($name, ['web_search', 'device_ssh_show', 'memory_save', 'memory_list', 'skills_list', 'skill_get', 'net_ping', 'net_traceroute', 'net_dns_lookup'], true)
+                || in_array($name, ['web_search', 'device_ssh_show', 'memory_save', 'memory_list', 'skills_list', 'skill_get', 'discover_tools', 'net_ping', 'net_traceroute', 'net_dns_lookup'], true)
             ) {
                 $score += 110;
             } elseif (str_starts_with($name, 'plugin_') || str_starts_with($name, 'self_')) {
@@ -1015,6 +1090,7 @@ final class AiAgentService
                 : "\n\nAccess Mode: READ-WRITE (Direct). You may execute write actions when explicitly requested by the administrator; every write action is logged in LibreNMS Eventlog.";
         }
 
+        $prompt .= "\n\nEvidence-Backed Diagnosis Format: For every troubleshooting or root-cause analysis, clearly distinguish: 1) **Confirmed evidence** (verified facts from tools with exact device/port/metric references), 2) **Missing / unavailable information** (what could not be verified), 3) **Hypotheses / alternative explanations** (never state an unconfirmed hypothesis as fact), and 4) **Recommended actions** (concrete verification steps before replacing hardware).";
         $prompt .= "\n\nVisual Diagrams & RRD Graphs: When asked for a network topology, L2/L3 path trace, or blast-radius/impact map, include a clean fenced ```mermaid block (e.g. `flowchart LR`) using simple alphanumeric node IDs and quoted labels. When asked for traffic, error, CPU, memory, ping, or sensor graphs/charts, call `device_graph`, `port_graph`, or `sensor_graph` — the returned LibreNMS RRD images render inline automatically.";
         $prompt .= "\n\nFollow-Up Suggestions: At the very end of substantive answers, append a single hidden HTML comment `<!--FOLLOWUPS:[\"Short next question 1\",\"Short next question 2\",\"Short next question 3\"]-->` containing 2-3 specific, high-value follow-up questions the engineer can click.";
 

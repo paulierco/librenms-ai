@@ -54,7 +54,7 @@ final class WriteActionManager
         'incident_sync_and_list', 'incident_get', 'incident_link_ticket', 'incident_shift_handover',
         // Built-in safe agent tools
         'knowledge_search_manuals', 'web_search', 'device_ssh_show',
-        'memory_list', 'memory_save', 'skills_list', 'skill_get',
+        'memory_list', 'memory_save', 'skills_list', 'skill_get', 'discover_tools',
         'net_ping', 'net_traceroute', 'net_dns_lookup',
         // Plugin bridges (read-only + MTR trace)
         'plugin_list_installed',

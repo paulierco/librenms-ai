@@ -124,6 +124,21 @@ Route::middleware(['web', 'auth'])->prefix('plugin/ai')->name('ai_plugin.')->gro
     Route::post('/feedback', [AiChatController::class, 'submitFeedback'])
         ->name('feedback.submit');
 
+    // Background Investigations Queue (continue after browser closes, cancel, priority)
+    Route::get('/investigations', [AiChatController::class, 'listBackgroundInvestigations'])
+        ->name('investigations.index');
+
+    Route::post('/investigations/queue', [AiChatController::class, 'queueBackgroundInvestigation'])
+        ->name('investigations.queue');
+
+    Route::get('/investigations/{jobId}', [AiChatController::class, 'showBackgroundInvestigation'])
+        ->where('jobId', 'inv_[a-f0-9]{16}')
+        ->name('investigations.show');
+
+    Route::post('/investigations/{jobId}/cancel', [AiChatController::class, 'cancelBackgroundInvestigation'])
+        ->where('jobId', 'inv_[a-f0-9]{16}')
+        ->name('investigations.cancel');
+
     // Append AI RCA summary into LibreNMS native Device Notes (admin/write authorized)
     Route::post('/device/{deviceId}/notes', [AiChatController::class, 'appendDeviceNote'])
         ->whereNumber('deviceId')

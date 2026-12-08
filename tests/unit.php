@@ -33,14 +33,20 @@ require_once __DIR__.'/../src/Services/OpticalAnalysisService.php';
 require_once __DIR__.'/../src/Services/ChangeValidationService.php';
 require_once __DIR__.'/../src/Services/IncidentEngineService.php';
 require_once __DIR__.'/../src/Services/InvestigationOrchestrator.php';
+require_once __DIR__.'/../src/Services/ModelRouterService.php';
+require_once __DIR__.'/../src/Services/ParallelToolExecutor.php';
+require_once __DIR__.'/../src/Services/BackgroundInvestigationStore.php';
+require_once __DIR__.'/../src/Services/EvidenceFormatter.php';
 
 use LibreNMS\Plugins\Ai\Services\AiAgentService;
 use LibreNMS\Plugins\Ai\Services\AttachmentStore;
 use LibreNMS\Plugins\Ai\Services\AutonomousFeedStore;
+use LibreNMS\Plugins\Ai\Services\BackgroundInvestigationStore;
 use LibreNMS\Plugins\Ai\Services\ChangeValidationService;
 use LibreNMS\Plugins\Ai\Services\ChatHistoryStore;
 use LibreNMS\Plugins\Ai\Services\DeviceSshService;
 use LibreNMS\Plugins\Ai\Services\DigestService;
+use LibreNMS\Plugins\Ai\Services\EvidenceFormatter;
 use LibreNMS\Plugins\Ai\Services\FeedbackStore;
 use LibreNMS\Plugins\Ai\Services\IncidentEngineService;
 use LibreNMS\Plugins\Ai\Services\InvestigationOrchestrator;
@@ -50,9 +56,11 @@ use LibreNMS\Plugins\Ai\Services\LanPathTracer;
 use LibreNMS\Plugins\Ai\Services\LlmClient;
 use LibreNMS\Plugins\Ai\Services\ManualLibraryStore;
 use LibreNMS\Plugins\Ai\Services\McpClient;
+use LibreNMS\Plugins\Ai\Services\ModelRouterService;
 use LibreNMS\Plugins\Ai\Services\NativeLibreNmsToolset;
 use LibreNMS\Plugins\Ai\Services\NetworkDiagService;
 use LibreNMS\Plugins\Ai\Services\OpticalAnalysisService;
+use LibreNMS\Plugins\Ai\Services\ParallelToolExecutor;
 use LibreNMS\Plugins\Ai\Services\PersonaStore;
 use LibreNMS\Plugins\Ai\Services\PluginBridgeManager;
 use LibreNMS\Plugins\Ai\Services\ScheduledJobStore;
@@ -1003,5 +1011,75 @@ $evPrompt = InvestigationOrchestrator::buildEvidencePrompt('endpoint_diagnose', 
 ]);
 assert(str_contains($evPrompt, 'DETERMINISTIC STRUCTURED EVIDENCE BUNDLE') && str_contains($evPrompt, 'endpoint_diagnose'));
 echo "PASS Deterministic Investigation Orchestrator (intent routing, permission gate & structured evidence bundle)\n";
+
+// 39. Sections 4.2-4.5 & 5: Parallel Executor, Model Router, Background Queue, Dynamic Discovery & Evidence Links (v2.14.0)
+$profiles = [
+    ['id' => 'p_fast', 'label' => 'Local Fast 8B', 'model' => 'qwen2.5:8b'],
+    ['id' => 'p_long', 'label' => 'Long Context 200K', 'model' => 'claude-sonnet-4'],
+    ['id' => 'p_reason', 'label' => 'Strong Reasoning 70B', 'model' => 'deepseek-r1:70b'],
+];
+assert(ModelRouterService::route('Find device core-sw1', $profiles)['profile_id'] === 'p_fast');
+assert(ModelRouterService::route('Compare configurations across edge switches', $profiles)['profile_id'] === 'p_long');
+assert(ModelRouterService::route('Diagnose site outage and develop migration plan', $profiles)['profile_id'] === 'p_reason');
+
+// ParallelToolExecutor bounded batch + transient retry
+$retryTracker = 0;
+$batchRes = ParallelToolExecutor::executeBatch(
+    [
+        ['id' => 'c1', 'name' => 'device_get', 'arguments' => ['device_id' => 1], 'can_parallel' => true],
+        ['id' => 'c2', 'name' => 'alerts_get', 'arguments' => ['device_id' => 1], 'can_parallel' => true],
+    ],
+    static function (array $call) use (&$retryTracker): array {
+        if ($call['id'] === 'c2' && $retryTracker === 0) {
+            $retryTracker++;
+
+            return ['text' => 'Connection timed out (504)', 'images' => [], 'isError' => true, 'truncated' => false];
+        }
+
+        return ['text' => 'ok:'.$call['name'], 'images' => [], 'isError' => false, 'truncated' => false];
+    },
+    maxConcurrency: 2,
+    timeoutSeconds: 10,
+    retryTransient: true
+);
+assert(count($batchRes) === 2 && $batchRes[0]['text'] === 'ok:device_get' && $batchRes[1]['text'] === 'ok:alerts_get');
+
+// BackgroundInvestigationStore: priority ordering, per-user concurrency limit, cancel & resume interrupted
+$bgDir = sys_get_temp_dir().'/lnms-ai-bg-'.bin2hex(random_bytes(4));
+$bgStore = new BackgroundInvestigationStore($bgDir);
+$jSched = $bgStore->enqueue(10, 'alice', 'Weekly scheduled report', [], BackgroundInvestigationStore::PRIORITY_SCHEDULED);
+$jLive = $bgStore->enqueue(10, 'alice', 'Live site outage investigation', [], BackgroundInvestigationStore::PRIORITY_LIVE_INCIDENT);
+$limitHit = false;
+try {
+    $bgStore->enqueue(10, 'alice', 'Third concurrent job should be rejected');
+} catch (\RuntimeException $e) {
+    $limitHit = str_contains($e->getMessage(), 'Concurrency limit');
+}
+assert($limitHit === true);
+$claimed = $bgStore->claimNext();
+assert($claimed !== null && $claimed['id'] === $jLive['id']); // live_incident prioritized over scheduled_report
+$bgStore->markFailed($jLive['id'], 'LLM timeout', true); // interrupted (resumable)
+$resumed = $bgStore->claimNext();
+assert($resumed !== null && $resumed['id'] === $jLive['id']);
+$bgStore->markCompleted($jLive['id'], 'Root cause confirmed.');
+assert($bgStore->cancel($jSched['id'], 10) === true);
+@array_map('unlink', glob($bgDir.'/*') ?: []);
+@rmdir($bgDir);
+
+// EvidenceFormatter direct deep-links across all 7 source types
+$evLinks = EvidenceFormatter::buildEvidenceLinks([
+    ['name' => 'device_ports', 'arguments' => ['device_id' => 42, 'port_id' => 101], 'is_error' => false],
+    ['name' => 'port_graph', 'arguments' => ['device_id' => 42, 'port_id' => 101, 'type' => 'port_errors'], 'is_error' => false],
+    ['name' => 'plugin_graylog_device_logs', 'arguments' => ['device_id' => 42], 'is_error' => false],
+    ['name' => 'plugin_nautobot_device', 'arguments' => ['device_id' => 42], 'is_error' => false],
+    ['name' => 'oxidized_diff', 'arguments' => ['device_id' => 42], 'is_error' => false],
+    ['name' => 'device_ssh_show', 'arguments' => ['device_id' => 42, 'command' => 'show interfaces 1/1/1 ddm'], 'is_error' => false],
+    ['name' => 'knowledge_search_manuals', 'arguments' => ['query' => 'OS6860 DDM'], 'is_error' => false],
+]);
+$evMd = EvidenceFormatter::renderLinksMarkdown($evLinks);
+assert(count($evLinks) >= 7);
+assert(str_contains($evMd, '/device/device=42/') && str_contains($evMd, 'tab=port/port=101') && str_contains($evMd, 'tab=showconfig') && str_contains($evMd, 'section=graylog') && str_contains($evMd, 'tab=nautobot'));
+assert(WriteActionManager::isWriteTool('discover_tools') === false);
+echo "PASS v2.14.0 Architecture Suite (ParallelToolExecutor, ModelRouter, BackgroundQueue, Dynamic Discovery & Evidence Links)\n";
 
 echo "All unit tests passed.\n";
