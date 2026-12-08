@@ -28,6 +28,7 @@ require_once __DIR__.'/../src/Services/PersonaStore.php';
 require_once __DIR__.'/../src/Services/ScheduledJobStore.php';
 require_once __DIR__.'/../src/Services/NetworkDiagService.php';
 require_once __DIR__.'/../src/Services/LanPathTracer.php';
+require_once __DIR__.'/../src/Services/LanDiagnosticsService.php';
 
 use LibreNMS\Plugins\Ai\Services\AiAgentService;
 use LibreNMS\Plugins\Ai\Services\AttachmentStore;
@@ -37,6 +38,7 @@ use LibreNMS\Plugins\Ai\Services\DeviceSshService;
 use LibreNMS\Plugins\Ai\Services\DigestService;
 use LibreNMS\Plugins\Ai\Services\FeedbackStore;
 use LibreNMS\Plugins\Ai\Services\KnowledgeStore;
+use LibreNMS\Plugins\Ai\Services\LanDiagnosticsService;
 use LibreNMS\Plugins\Ai\Services\LanPathTracer;
 use LibreNMS\Plugins\Ai\Services\LlmClient;
 use LibreNMS\Plugins\Ai\Services\ManualLibraryStore;
@@ -374,7 +376,7 @@ assert(SettingsStore::normalizeDataBackend('mcp_only') === SettingsStore::BACKEN
 assert(SettingsStore::normalizeDataBackend('invalid') === SettingsStore::BACKEND_NATIVE_FIRST);
 $native = new NativeLibreNmsToolset();
 $nativeSchemas = $native->getTools();
-assert(count($nativeSchemas) === 40);
+assert(count($nativeSchemas) === 45);
 assert(NativeLibreNmsToolset::handlesTool('device_get') === true);
 assert(NativeLibreNmsToolset::handlesTool('device_ports') === true);
 assert(NativeLibreNmsToolset::handlesTool('oxidized_config_get') === true);
@@ -756,5 +758,34 @@ assert(NativeLibreNmsToolset::handlesTool('lan_path_trace') === true);
 assert(WriteActionManager::isWriteTool('lan_path_trace') === false);
 assert(in_array('/lan-trace', array_column(SettingsStore::allRunbooks(), 'command'), true));
 echo "PASS Deterministic LanPathTracer (BFS, VLAN consistency, LPM routing, Mermaid & /lan-trace)\n";
+
+// 34. Enterprise LAN Diagnostics Suite (v2.9.0: 2.2-2.6)
+$vNac = LanDiagnosticsService::buildEndpointVerdict([
+    'found' => true, 'oper_status' => 'up', 'mac_learned' => true, 'mac_flap_ports' => 1,
+    'nac_authc' => 'failed', 'nac_authz' => 'unauth', 'assigned_vlan' => 999, 'has_ip' => false, 'error_delta' => 0, 'discard_delta' => 0,
+]);
+assert($vNac['severity'] === 'critical' && str_contains($vNac['root_cause'], '999'));
+$vDhcp = LanDiagnosticsService::buildEndpointVerdict([
+    'found' => true, 'oper_status' => 'up', 'mac_learned' => true, 'mac_flap_ports' => 1,
+    'nac_authc' => 'success', 'nac_authz' => 'auth', 'assigned_vlan' => 310, 'has_ip' => false, 'error_delta' => 0, 'discard_delta' => 0,
+]);
+assert($vDhcp['severity'] === 'warning' && str_contains($vDhcp['root_cause'], 'ARP/DHCP'));
+
+$vDiff = LanDiagnosticsService::diffNeighborPortVlans(
+    [10 => 'untagged', 310 => 'tagged', 500 => 'tagged'],
+    [10 => 'tagged', 310 => 'tagged', 400 => 'tagged']
+);
+assert($vDiff['only_on_a'] === [500] && $vDiff['only_on_b'] === [400]);
+assert(count($vDiff['tagging_mismatches']) === 1 && $vDiff['tagging_mismatches'][0]['vlan'] === 10);
+
+foreach (['endpoint_diagnose', 'port_deep_diagnose', 'aos_vc_diagnose', 'vlan_consistency_audit', 'storm_loop_investigate'] as $lanTool) {
+    assert(NativeLibreNmsToolset::handlesTool($lanTool) === true);
+    assert(WriteActionManager::isWriteTool($lanTool) === false);
+}
+$rbLan = array_column(SettingsStore::allRunbooks(), 'command');
+foreach (['/endpoint-diagnose', '/port-diagnose', '/aos-diagnose', '/vlan-audit', '/storm-loop'] as $lanCmd) {
+    assert(in_array($lanCmd, $rbLan, true));
+}
+echo "PASS Enterprise LAN Diagnostics Suite (endpoint_diagnose, port_deep_diagnose, aos_vc_diagnose, vlan_consistency_audit, storm_loop_investigate)\n";
 
 echo "All unit tests passed.\n";

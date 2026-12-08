@@ -92,6 +92,11 @@ final class NativeLibreNmsToolset
             'oxidized_fleet_drift',
             'client_locate',
             'lan_path_trace',
+            'endpoint_diagnose',
+            'port_deep_diagnose',
+            'aos_vc_diagnose',
+            'vlan_consistency_audit',
+            'storm_loop_investigate',
         ];
     }
 
@@ -585,6 +590,65 @@ final class NativeLibreNmsToolset
                     'required' => ['source', 'destination'],
                 ],
             ],
+            [
+                'name' => 'endpoint_diagnose',
+                'description' => '7-Point Deterministic Endpoint Connectivity Troubleshooter: takes an IP, MAC, or 802.1X username and checks switch/port, physical link/speed/duplex, FDB MAC learning & flapping, 802.1X/MAB NAC status, assigned VLAN, IP/ARP presence, and interface error deltas — returning a deterministic probable root cause.',
+                'inputSchema' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'query' => ['type' => 'string', 'description' => 'Endpoint IPv4 address, MAC address, or 802.1X username'],
+                    ],
+                    'required' => ['query'],
+                ],
+            ],
+            [
+                'name' => 'port_deep_diagnose',
+                'description' => '10-Category Advanced Port Diagnostics (delta-focused): inspects speed/duplex/state, current bps & utilization %, error & discard deltas (vs cumulative), optical DDM & PoE sensors, active NAC sessions, VLANs/STP/LLDP/FDB, LACP/LAG members, and 7-day port flap/event history.',
+                'inputSchema' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'port_id' => ['type' => 'integer', 'description' => 'LibreNMS port_id'],
+                        'device_id' => ['type' => 'integer', 'description' => 'LibreNMS device_id (use with ifname if port_id unknown)'],
+                        'ifname' => ['type' => 'string', 'description' => 'Interface name (e.g. 1/1/17)'],
+                    ],
+                ],
+            ],
+            [
+                'name' => 'aos_vc_diagnose',
+                'description' => 'Alcatel-Lucent OmniSwitch AOS6/AOS8 Virtual Chassis Diagnostics: detects VC member failures, VFL link/error issues, inconsistent member firmware revisions, PSU/fan/optic threshold failures, recent takeover/split-brain/certified-vs-working events, and UNP/NAC failures even when the logical switch is UP.',
+                'inputSchema' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'device_id' => ['type' => 'integer', 'description' => 'LibreNMS device_id'],
+                        'hostname' => ['type' => 'string', 'description' => 'Device hostname'],
+                    ],
+                ],
+            ],
+            [
+                'name' => 'vlan_consistency_audit',
+                'description' => 'Deterministic VLAN Consistency & OT-Leak Auditor: compares ports_vlans across neighboring LLDP/CDP switch trunks to detect missing VLANs, native/tagged-vs-untagged mismatches, and optional OT VLANs leaking outside expected hostname segments.',
+                'inputSchema' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'device_id' => ['type' => 'integer', 'description' => 'Optional single device_id scope'],
+                        'hostname_contains' => ['type' => 'string', 'description' => 'Optional site/hostname substring filter'],
+                        'ot_vlans' => ['type' => 'array', 'items' => ['type' => 'integer'], 'description' => 'Optional list of OT VLAN IDs to audit for segment leakage'],
+                        'allowed_ot_hostname_pattern' => ['type' => 'string', 'description' => 'Optional hostname substring/regex where OT VLANs are permitted'],
+                    ],
+                ],
+            ],
+            [
+                'name' => 'storm_loop_investigate',
+                'description' => 'Broadcast Storm & Network Loop Probable Initiating-Port Investigator: correlates broadcast/multicast PPS, ingress congestion, error/discard bursts, STP transitions/blocking, high CPU, and loopback/MAC-flap syslogs to rank the probable initiating port(s).',
+                'inputSchema' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'hours' => ['type' => 'integer', 'description' => 'Lookback window in hours (default 6, max 48)'],
+                        'device_id' => ['type' => 'integer', 'description' => 'Optional single device_id filter'],
+                        'hostname_contains' => ['type' => 'string', 'description' => 'Optional site/hostname substring filter'],
+                    ],
+                ],
+            ],
         ];
     }
 
@@ -652,6 +716,11 @@ final class NativeLibreNmsToolset
                 (string) ($args['destination'] ?? ''),
                 isset($args['vlan']) && is_numeric($args['vlan']) ? (int) $args['vlan'] : null
             ),
+            'endpoint_diagnose' => (new LanDiagnosticsService($this->allowedDeviceIds()))->endpointDiagnose($args),
+            'port_deep_diagnose' => (new LanDiagnosticsService($this->allowedDeviceIds()))->portDeepDiagnose($args),
+            'aos_vc_diagnose' => (new LanDiagnosticsService($this->allowedDeviceIds()))->aosVcDiagnose($args),
+            'vlan_consistency_audit' => (new LanDiagnosticsService($this->allowedDeviceIds()))->vlanConsistencyAudit($args),
+            'storm_loop_investigate' => (new LanDiagnosticsService($this->allowedDeviceIds()))->stormLoopInvestigate($args),
             default => throw new RuntimeException("Unsupported native tool: {$toolName}"),
         };
 

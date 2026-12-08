@@ -72,8 +72,11 @@ final class AiAgentService
         'regression|change|reboot|upgrade|after change' => ['change_impact_correlation', 'oxidized_diff', 'oxidized_versions'],
         'drift|baseline|golden|inconsistent|standard' => ['oxidized_fleet_drift', 'oxidized_config_get'],
         'ping|traceroute|reachable|unreachable|dns|resolve|hop|latency' => ['net_ping', 'net_traceroute', 'net_dns_lookup'],
-        'locate|where is|find mac|find ip|endpoint|client|who is|switchport' => ['client_locate', 'lan_path_trace', 'nac_list', 'fdb_search', 'arp_search'],
-        'lan path|path trace|forwarding path|between|stp|lacp|tagged|untagged|vlan mismatch' => ['lan_path_trace', 'links_list', 'vlans_list'],
+        'locate|where is|find mac|find ip|endpoint|client|who is|switchport|forescout|bluecat|dhcp' => ['client_locate', 'endpoint_diagnose', 'lan_path_trace', 'nac_list', 'fdb_search', 'arp_search'],
+        'lan path|path trace|forwarding path|between|stp|lacp|tagged|untagged|vlan mismatch|vlan audit|ot vlan' => ['lan_path_trace', 'vlan_consistency_audit', 'links_list', 'vlans_list'],
+        'port diagnose|port-diagnose|poe|duplex|discard|flap|crc' => ['port_deep_diagnose', 'port_graph'],
+        'aos|aos6|aos8|omniswitch|virtual chassis|vfl|split-brain|certified|working|unp' => ['aos_vc_diagnose', 'oxidized_config_get', 'sensors_list'],
+        'broadcast|multicast|storm|loop|mac flap|topology change|bpdu' => ['storm_loop_investigate', 'log_pattern_cluster'],
     ];
 
     /**
@@ -782,6 +785,11 @@ final class AiAgentService
             $n === 'net_dns_lookup' => 'Resolving DNS record…',
             $n === 'client_locate' => 'Locating endpoint across ARP, FDB & NAC…',
             $n === 'lan_path_trace' => 'Tracing deterministic LAN forwarding path & L2/L3 checks…',
+            $n === 'endpoint_diagnose' => 'Running 7-point endpoint connectivity diagnosis…',
+            $n === 'port_deep_diagnose' => 'Running 10-category deep port diagnostics…',
+            $n === 'aos_vc_diagnose' => 'Diagnosing Alcatel-Lucent AOS Virtual Chassis…',
+            $n === 'vlan_consistency_audit' => 'Auditing inter-switch VLAN consistency & OT leaks…',
+            $n === 'storm_loop_investigate' => 'Correlating broadcast storm & loop initiating ports…',
             $n === 'web_search' => 'Searching the web…',
             $n === 'device_ssh_show' => 'Running read-only SSH command on device…',
             $n === 'knowledge_search_manuals' => 'Searching vendor manuals & release notes…',

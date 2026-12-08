@@ -804,6 +804,31 @@ PROMPT;
                 'prompt' => 'Run lan_path_trace between the two specified endpoints (source and destination IP, MAC, or hostname). Present the deterministic Mermaid flowchart returned by the tool, a hop-by-hop verification table (VLAN tagged/untagged consistency, LACP members, STP state, errors/discards, SFP dBm, MAC movement, L3 routing, Nautobot cables), and highlight every detected anomaly for:',
             ],
             [
+                'command' => '/endpoint-diagnose',
+                'label' => 'Endpoint Connectivity Troubleshooter (NAC, DHCP, ARP, FDB)',
+                'prompt' => 'Run endpoint_diagnose for the specified IP, MAC, or 802.1X username, then correlate Graylog RADIUS logs (plugin_graylog_device_logs), Nautobot port info (plugin_nautobot_port), and any external Forescout/BlueCat MCP tools if available. Present the 7-point status checklist and probable root cause for:',
+            ],
+            [
+                'command' => '/port-diagnose',
+                'label' => '10-Category Advanced Port Diagnostics (Delta-Focused)',
+                'prompt' => 'Run port_deep_diagnose, port_graph (port_bits and port_errors), and oxidized_config_get/oxidized_diff for the specified port. Present a structured 10-category diagnostic table (Interface, Traffic, Error/Discard Deltas, Optics, NAC, Layer 2, LACP, PoE, 7d Flap History, Config) focusing on counter deltas over time for:',
+            ],
+            [
+                'command' => '/aos-diagnose',
+                'label' => 'Alcatel-Lucent AOS6/AOS8 Virtual Chassis Diagnostics',
+                'prompt' => 'Run aos_vc_diagnose, oxidized_config_get, and plugin_graylog_device_logs (if enabled) for the target OmniSwitch. Check VC member failures, VFL links, primary/secondary takeovers, split-brain indicators, inconsistent member firmware, CERTIFIED vs WORKING sync, PSU/fan/optic health, and UNP/NAC issues for:',
+            ],
+            [
+                'command' => '/vlan-audit',
+                'label' => 'VLAN Consistency & OT-Leak Auditor',
+                'prompt' => 'Run vlan_consistency_audit across the specified site, switch, or OT VLAN list to identify missing VLANs between neighboring trunks, native/tagged-vs-untagged mismatches, and OT VLANs leaking outside expected segments for:',
+            ],
+            [
+                'command' => '/storm-loop',
+                'label' => 'Broadcast Storm & Network Loop Initiating-Port Investigator',
+                'prompt' => 'Run storm_loop_investigate and correlate with Akvorado Flow (plugin_akvorado_top_talkers) and Graylog (plugin_graylog_fleet_overview) if enabled. Rank the probable initiating port(s) — not just all affected switches — with exact evidence and immediate isolation steps for:',
+            ],
+            [
                 'command' => '/locate',
                 'label' => '1-Query Endpoint / Client Locator (IP, MAC, 802.1X)',
                 'prompt' => 'Run client_locate for the specified IP address, MAC address, or 802.1X username and report the exact edge access switch, switchport, VLAN, NAC auth status, and any port errors for:',
