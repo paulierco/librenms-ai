@@ -46,7 +46,7 @@ Separates deterministic PHP calculations (topology traversal, counter deltas, op
   - `log_pattern_cluster` — Normalizes and clusters noisy syslog/eventlog floods into unique templates.
   - `fleet_capacity_scan` — Preventive storage, mempool, interface saturation, and optical DDM margin scanner.
   - `fleet_security_scan` — Audits SNMPv1/v2c vs SNMPv3 exposure, firmware/OS version matrix for CVE matching, NAC posture, and security/DoS syslog talkers.
-- **Auto-Discovered Plugin Bridges & Self-Diagnostics:** Live bridges for **Graylog**, **Nautobot** (devices, ports, physical cable traces, LLDP-to-cable audits, fleet drift), **Akvorado Flow** (top talkers, LAG/period-comparison device traffic, exporter inventory), **Semaphore** (projects/templates, task execution logs/stdout, schedules & events), **MTR** (enriched hop-by-hop snapshots, fleet health & live traces), **WebSSH** (audit session transcripts, OS command snippets & jump hosts), plus **Dynamic Auto-Discovery** for any future plugin implementing `Services\AiToolBridge`, and admin-only LibreNMS **Self-Diagnostics** (poller health, MySQL slow queries/locks, disk/update status).
+- **Standardized Plugin Bridges (Contract v2.0) & Self-Diagnostics:** Live bridges for **Graylog** (Logs), **Nautobot** (Topology & Source of Truth), **Akvorado Flow** (Traffic), **Semaphore** (Changes & Ansible), **MTR** (Network Paths & SLA), and **WebSSH** (Live CLI & Audit Sessions) — all standardized via `PluginBridgeContract` v2.0 (bridge version & capabilities, explicit input/output schemas, RBAC permissions, read/write classification, connection health & latency, data freshness, per-bridge timeouts, pagination, and UTF-8/JSON-safe result-size limits), plus **Dynamic Auto-Discovery** for any future plugin implementing `Services\AiToolBridge`, and admin-only LibreNMS **Self-Diagnostics** (poller health, MySQL slow queries/locks, disk/update status).
 
 ### 3. Autonomous AI Memories, Editable NOC Skills & Editable Personas
 - **Autonomous AI Memories (`memory_save` & `memory_list`):** Tell the AI naturally in chat (*"Remember that port 1/1/7 on switch0-7 is a telemetry sink"* or *"Remember for the whole team that our primary WAN is ISP-A-DIA-0001"*) to persist Personal or Global Team Memories (admin-only), tagged `AI-saved` vs `Manual`, with global + per-user enable/disable toggles and live search in **💡 Memories**.
@@ -122,7 +122,7 @@ Run as the `librenms` user from `/opt/librenms`:
 
 ```bash
 composer config --global repositories.librenms-ai '{"type":"vcs","url":"https://github.com/paulierco/librenms-ai.git","no-api":true}'
-./lnms plugin:add community/librenms-ai 2.15.0
+./lnms plugin:add community/librenms-ai 2.16.0
 php artisan config:clear && php artisan view:clear && php artisan route:clear
 ```
 

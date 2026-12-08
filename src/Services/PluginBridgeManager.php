@@ -114,7 +114,17 @@ final class PluginBridgeManager
             }
         }
 
+        foreach ($bridges as $bKey => &$bInfo) {
+            $bInfo['contract'] = PluginBridgeContract::describeBridge(
+                (string) $bKey,
+                ! empty($bInfo['enabled']),
+                (array) ($bInfo['tools'] ?? [])
+            );
+        }
+        unset($bInfo);
+
         return [
+            'contract_version' => PluginBridgeContract::CONTRACT_VERSION,
             'active_plugins' => $activePlugins,
             'bridges' => $bridges,
             'other_active_plugins' => $otherActive,
@@ -416,7 +426,13 @@ final class PluginBridgeManager
             }
         }
 
-        return $tools;
+        return array_map(
+            static fn (array $t): array => PluginBridgeContract::decorateToolSchema(
+                $t,
+                PluginBridgeContract::bridgeKeyForTool((string) ($t['name'] ?? ''))
+            ),
+            $tools
+        );
     }
 
     public static function handlesTool(string $toolName): bool
@@ -432,6 +448,9 @@ final class PluginBridgeManager
      */
     public function callTool(string $name, array $arguments = [], int $maxChars = 14000): array
     {
+        $startedAt = microtime(true);
+        $bridgeKey = PluginBridgeContract::bridgeKeyForTool($name);
+
         try {
             $data = match ($name) {
                 'plugin_list_installed' => $this->discover(),
@@ -458,27 +477,12 @@ final class PluginBridgeManager
                 default => $this->callDynamicBridgeTool($name, $arguments),
             };
 
-            $encoded = json_encode($data, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES);
-            $text = is_string($encoded) ? $encoded : '(empty plugin response)';
-            $truncated = false;
-            if ($maxChars > 0 && strlen($text) > $maxChars) {
-                $text = substr($text, 0, $maxChars)."\n\n[Plugin output truncated at {$maxChars} characters]";
-                $truncated = true;
-            }
-
-            return [
-                'text' => $text,
-                'images' => [],
-                'isError' => isset($data['error']) && empty($data['ok']),
-                'truncated' => $truncated,
-            ];
+            return PluginBridgeContract::wrapResponse($bridgeKey, $name, is_array($data) ? $data : ['data' => $data], $startedAt, $maxChars);
         } catch (Throwable $e) {
-            return [
-                'text' => 'Plugin bridge error ('.$name.'): '.$e->getMessage(),
-                'images' => [],
-                'isError' => true,
-                'truncated' => false,
-            ];
+            return PluginBridgeContract::wrapResponse($bridgeKey, $name, [
+                'ok' => false,
+                'error' => 'Plugin bridge error ('.$name.'): '.$e->getMessage(),
+            ], $startedAt, $maxChars);
         }
     }
 

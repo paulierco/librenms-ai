@@ -8,6 +8,7 @@ require_once __DIR__.'/../src/Services/LlmClient.php';
 require_once __DIR__.'/../src/Services/AiAgentService.php';
 require_once __DIR__.'/../src/Services/ChatHistoryStore.php';
 require_once __DIR__.'/../src/Services/PluginBridgeManager.php';
+require_once __DIR__.'/../src/Services/PluginBridgeContract.php';
 require_once __DIR__.'/../src/Services/UserPreferencesStore.php';
 require_once __DIR__.'/../src/Services/TokenUsageStore.php';
 require_once __DIR__.'/../src/Services/KnowledgeStore.php';
@@ -64,6 +65,7 @@ use LibreNMS\Plugins\Ai\Services\NetworkDiagService;
 use LibreNMS\Plugins\Ai\Services\OpticalAnalysisService;
 use LibreNMS\Plugins\Ai\Services\ParallelToolExecutor;
 use LibreNMS\Plugins\Ai\Services\PersonaStore;
+use LibreNMS\Plugins\Ai\Services\PluginBridgeContract;
 use LibreNMS\Plugins\Ai\Services\PluginBridgeManager;
 use LibreNMS\Plugins\Ai\Services\ScheduledJobStore;
 use LibreNMS\Plugins\Ai\Services\SelfDiagnosticsService;
@@ -1143,5 +1145,33 @@ assert(count($adminHits) === 1 && $adminHits[0]['knowledge_tier'] === ManualLibr
 @array_map('unlink', glob($kmDir.'/*') ?: []);
 @rmdir($kmDir);
 echo "PASS Knowledge Management v2.15.0 (Hybrid RRF, Rerank, OS/Platform/Firmware Metadata, HTML, Versioning, Dedup & ACL)\n";
+
+// 41. Standardized Plugin Bridge Contract v2.0 (v2.16.0: Section 7)
+$bridgeDesc = PluginBridgeContract::describeBridge(PluginBridgeManager::BRIDGE_NAUTOBOT, true, ['plugin_nautobot_device', 'plugin_nautobot_trace_cable']);
+assert($bridgeDesc['contract_version'] === '2.0' && in_array('topology', $bridgeDesc['capabilities'], true));
+assert($bridgeDesc['access_mode'] === 'read' && in_array('device.read', $bridgeDesc['required_permissions'], true));
+assert($bridgeDesc['timeout_seconds'] === 20 && $bridgeDesc['result_size_limit_bytes'] === 14000 && $bridgeDesc['supports_pagination'] === true);
+assert($bridgeDesc['health']['status'] === 'healthy');
+
+$decTool = PluginBridgeContract::decorateToolSchema([
+    'name' => 'plugin_graylog_device_logs',
+    'description' => 'Search Graylog logs',
+    'inputSchema' => ['type' => 'object', 'properties' => []],
+], PluginBridgeManager::BRIDGE_GRAYLOG);
+assert(isset($decTool['outputSchema']['properties']['_health'], $decTool['x_bridge_contract']['required_permissions']));
+assert($decTool['x_bridge_contract']['access_mode'] === 'read');
+
+$pg = PluginBridgeContract::paginate([1, 2, 3, 4, 5], 2, 2);
+assert($pg['items'] === [3, 4] && $pg['pagination']['total'] === 5 && $pg['pagination']['has_more'] === true && $pg['pagination']['returned'] === 2);
+
+$wrapped = PluginBridgeContract::wrapResponse(PluginBridgeManager::BRIDGE_MTR, 'plugin_mtr_sla_report', ['ok' => true, 'rows' => array_fill(0, 50, str_repeat('X', 300))], microtime(true), 2000);
+assert($wrapped['isError'] === false && $wrapped['truncated'] === true);
+$wrappedJson = json_decode($wrapped['text'], true);
+assert(is_array($wrappedJson) && isset($wrappedJson['_bridge']['contract_version'], $wrappedJson['_health']['latency_ms'], $wrappedJson['_freshness']['fetched_at']));
+
+$discContract = (new PluginBridgeManager())->discover();
+assert(($discContract['contract_version'] ?? '') === '2.0');
+assert(isset($discContract['bridges']['graylog']['contract']['capabilities'], $discContract['bridges']['webssh']['contract']['timeout_seconds']));
+echo "PASS Standardized Plugin Bridge Contract v2.0 (capabilities, schemas, permissions, health, freshness, timeouts, pagination & size limits)\n";
 
 echo "All unit tests passed.\n";
