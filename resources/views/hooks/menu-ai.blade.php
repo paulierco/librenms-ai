@@ -41,6 +41,7 @@
 
     function inlineFormat(s) {
         let out = escapeHtml(s);
+        out = out.replace(/\[([^\]]+)\]\(((?:\/|https?:\/\/)[^)\s]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer" style="text-decoration:underline;">$1</a>');
         out = out.replace(/`([^`]+)`/g, '<code style="background:rgba(128,128,128,0.16);padding:1px 4px;border-radius:4px;font-size:12px;">$1</code>');
         out = out.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
         out = out.replace(/\*([^*]+)\*/g, '<em>$1</em>');
@@ -685,7 +686,7 @@
                 if (!window.mermaid) return;
                 try {
                     if (!window.__lnmsAiMermaidInit) {
-                        window.mermaid.initialize({ startOnLoad: false, theme: 'default', securityLevel: 'antiscript', flowchart: { htmlLabels: true, useMaxWidth: true } });
+                        window.mermaid.initialize({ startOnLoad: false, theme: 'default', securityLevel: 'antiscript', flowchart: { htmlLabels: false, useMaxWidth: true, padding: 14, nodeSpacing: 40, rankSpacing: 50 } });
                         window.__lnmsAiMermaidInit = true;
                     }
                     window.mermaid.run({ nodes: Array.from(nodes) });

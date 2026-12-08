@@ -600,12 +600,19 @@ final class ChangeValidationService
         $portsByDev = [];
         $portByIfIndex = [];
         $portById = [];
+        $hasDiscards = EnterpriseDbGuard::hasColumn('ports', 'ifInDiscards')
+            && EnterpriseDbGuard::hasColumn('ports', 'ifOutDiscards');
+        $portCols = [
+            'port_id', 'device_id', 'ifIndex', 'ifName', 'ifDescr',
+            'ifAdminStatus', 'ifOperStatus', 'ifSpeed',
+            'ifInErrors', 'ifOutErrors',
+        ];
+        if ($hasDiscards) {
+            $portCols[] = 'ifInDiscards';
+            $portCols[] = 'ifOutDiscards';
+        }
         $portRows = DB::table('ports')
-            ->select([
-                'port_id', 'device_id', 'ifIndex', 'ifName', 'ifDescr',
-                'ifAdminStatus', 'ifOperStatus', 'ifSpeed',
-                'ifInErrors', 'ifOutErrors', 'ifInDiscards', 'ifOutDiscards',
-            ])
+            ->select($portCols)
             ->whereIn('device_id', $devIds)
             ->where('deleted', 0)
             ->get();

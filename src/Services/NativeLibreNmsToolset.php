@@ -1113,26 +1113,36 @@ final class NativeLibreNmsToolset
         $limit = max(1, min(300, (int) ($args['limit'] ?? 100)));
         $onlyIssues = ! empty($args['only_issues']);
 
+        $hasDiscards = EnterpriseDbGuard::hasColumn('ports', 'ifInDiscards')
+            && EnterpriseDbGuard::hasColumn('ports', 'ifOutDiscards');
+        $cols = [
+            'port_id', 'ifIndex', 'ifName', 'ifDescr', 'ifAlias', 'ifAdminStatus', 'ifOperStatus',
+            'ifSpeed', 'ifInErrors', 'ifOutErrors', 'ifInErrors_delta', 'ifOutErrors_delta',
+            'ifInOctets_rate', 'ifOutOctets_rate', 'ifVlan', 'ignore', 'disabled',
+        ];
+        if ($hasDiscards) {
+            $cols[] = 'ifInDiscards';
+            $cols[] = 'ifOutDiscards';
+        }
+
         $qb = DB::table('ports')
-            ->select([
-                'port_id', 'ifIndex', 'ifName', 'ifDescr', 'ifAlias', 'ifAdminStatus', 'ifOperStatus',
-                'ifSpeed', 'ifInErrors', 'ifOutErrors', 'ifInErrors_delta', 'ifOutErrors_delta',
-                'ifInDiscards', 'ifOutDiscards', 'ifInOctets_rate', 'ifOutOctets_rate', 'ifVlan', 'ignore', 'disabled',
-            ])
+            ->select($cols)
             ->where('device_id', $deviceId)
             ->where('deleted', 0);
 
         if ($onlyIssues) {
-            $qb->where(static function ($w): void {
+            $qb->where(static function ($w) use ($hasDiscards): void {
                 $w->where(static function ($w2): void {
                     $w2->where('ifAdminStatus', 'up')->where('ifOperStatus', '!=', 'up');
                 })
                     ->orWhere('ifInErrors_delta', '>', 0)
                     ->orWhere('ifOutErrors_delta', '>', 0)
                     ->orWhere('ifInErrors', '>', 100)
-                    ->orWhere('ifOutErrors', '>', 100)
-                    ->orWhere('ifInDiscards', '>', 100)
-                    ->orWhere('ifOutDiscards', '>', 100);
+                    ->orWhere('ifOutErrors', '>', 100);
+                if ($hasDiscards) {
+                    $w->orWhere('ifInDiscards', '>', 100)
+                        ->orWhere('ifOutDiscards', '>', 100);
+                }
             });
         }
 

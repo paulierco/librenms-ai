@@ -124,6 +124,7 @@
 
     function inlineFmt(s) {
         return esc(s)
+            .replace(/\[([^\]]+)\]\(((?:\/|https?:\/\/)[^)\s]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer" style="text-decoration:underline;">$1</a>')
             .replace(/`([^`]+)`/g, '<code>$1</code>')
             .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
             .replace(/\*([^*]+)\*/g, '<em>$1</em>');
@@ -175,6 +176,7 @@
                 out.push(t + '</tbody></table></div>');
                 continue;
             }
+            if (/^\s*(?:---+|\*\*\*+|___+)\s*$/.test(line)) { out.push('<hr style="margin:10px 0;border:0;border-top:1px solid rgba(128,128,128,0.3);">'); i++; continue; }
             if (/^#{1,3}\s+/.test(line)) { out.push('<h5 style="margin:8px 0 4px;font-weight:700;">' + inlineFmt(line.replace(/^#{1,3}\s+/, '')) + '</h5>'); i++; continue; }
             if (/^\s*[-*]\s+/.test(line)) {
                 const items = [];
@@ -256,8 +258,8 @@
                     const src = im.data ? ('data:' + (im.mimeType || 'image/png') + ';base64,' + im.data) : (im.url || '');
                     return src ? '<img src="' + src + '" style="max-width:48%;margin:4px;border:1px solid #ddd;">' : '';
                 }).join('');
-                win.document.write('<!doctype html><html><head><title>LibreNMS AI — ' + esc(DEV_HOST) + '</title>' +
-                    '<style>body{font-family:system-ui,-apple-system,sans-serif;padding:24px;color:#111;line-height:1.5;max-width:900px;margin:0 auto;}pre{background:#f5f5f5;padding:10px;border-radius:4px;overflow-x:auto;}code{background:#f0f0f0;padding:1px 4px;border-radius:3px;}table{border-collapse:collapse;width:100%;margin:10px 0;}th,td{border:1px solid #ccc;padding:5px 8px;font-size:12px;text-align:left;}h1,h2,h3{margin-top:16px;}</style></head><body>' +
+                win.document.write('<!doctype html><html><head><base href="' + esc(window.location.origin + '/') + '"><title>LibreNMS AI — ' + esc(DEV_HOST) + '</title>' +
+                    '<style>body{font-family:system-ui,-apple-system,sans-serif;padding:24px;color:#111;line-height:1.5;max-width:900px;margin:0 auto;}pre{background:#f5f5f5;padding:10px;border-radius:4px;overflow-x:auto;}code{background:#f0f0f0;padding:1px 4px;border-radius:3px;}table{border-collapse:collapse;width:100%;margin:10px 0;}th,td{border:1px solid #ccc;padding:5px 8px;font-size:12px;text-align:left;}h1,h2,h3{margin-top:16px;}svg{max-width:100%;height:auto;}a{color:#2563eb;text-decoration:underline;}</style></head><body>' +
                     '<h2 style="margin-top:0;">LibreNMS AI Investigation — ' + esc(DEV_HOST) + '</h2>' +
                     '<div style="font-size:12px;color:#666;margin-bottom:14px;">Generated ' + esc(new Date().toLocaleString()) + '</div>' +
                     (imgHtml ? '<div style="margin-bottom:12px;">' + imgHtml + '</div>' : '') +
@@ -513,7 +515,7 @@
             if (!window.mermaid) return;
             try {
                 if (!window.__lnmsAiMermaidInit) {
-                    window.mermaid.initialize({ startOnLoad: false, theme: 'default', securityLevel: 'antiscript', flowchart: { htmlLabels: true, useMaxWidth: true } });
+                    window.mermaid.initialize({ startOnLoad: false, theme: 'default', securityLevel: 'antiscript', flowchart: { htmlLabels: false, useMaxWidth: true, padding: 14, nodeSpacing: 40, rankSpacing: 50 } });
                     window.__lnmsAiMermaidInit = true;
                 }
                 window.mermaid.run({ nodes: Array.from(nodes) });
