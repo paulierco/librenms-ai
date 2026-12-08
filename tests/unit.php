@@ -666,4 +666,52 @@ assert(in_array('plugin_akvorado_exporter_inventory', $discMtr['bridges'][Plugin
 assert(array_key_exists('other_active_plugins', $discMtr));
 echo "PASS NetworkDiagService, client_locate, MTR/WebSSH/Nautobot/Semaphore/Akvorado bridges & dynamic auto-discovery\n";
 
+// 32. Security Hardening Regression Tests (v2.7.0 review findings)
+// P0 #1: Atomic approval consumption & idempotency keys
+$waDir = sys_get_temp_dir().'/ai-wa-sec-'.bin2hex(random_bytes(4));
+$wa = new WriteActionManager($waDir);
+$q1 = $wa->queue(10, 'alert_ack', ['alert_id' => 55]);
+$q2 = $wa->queue(10, 'alert_ack', ['alert_id' => 55]);
+assert($q1['id'] === $q2['id'] && ! empty($q1['idempotency_key']));
+$c1 = $wa->consume(10, $q1['id']);
+$c2 = $wa->consume(10, $q1['id']);
+assert($c1 !== null && $c2 === null);
+@array_map('unlink', glob($waDir.'/*') ?: []);
+@rmdir($waDir);
+
+// P0 #2: Deny-by-default permission registry for unknown tools
+assert(WriteActionManager::isWriteTool('unknown_mystery_tool') === true);
+assert(WriteActionManager::isWriteTool('ext_foo__arbitrary_op') === true);
+assert(WriteActionManager::isWriteTool('devices_list') === false);
+assert(WriteActionManager::isWriteTool('ext_foo__inventory_get') === false);
+
+// P0 #5: SSH Host-Key TOFU pinning & MITM mismatch rejection
+$khFile = tempnam(sys_get_temp_dir(), 'ai-kh-');
+@unlink($khFile);
+$hk1 = DeviceSshService::verifyOrPinHostKey('192.0.2.50', 22, 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAITESTKEY1', $khFile);
+assert($hk1['ok'] === true && $hk1['status'] === 'pinned_tofu');
+$hk2 = DeviceSshService::verifyOrPinHostKey('192.0.2.50', 22, 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAITESTKEY1', $khFile);
+assert($hk2['ok'] === true && $hk2['status'] === 'verified');
+$hk3 = DeviceSshService::verifyOrPinHostKey('192.0.2.50', 22, 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMITMKEY2', $khFile);
+assert($hk3['ok'] === false && $hk3['status'] === 'mismatch');
+@unlink($khFile);
+
+// P1 #6: Vendor-specific SSH command allowlist & blocked risky subcommands
+assert(DeviceSshService::validateReadOnlyCommand('show tech-support')['ok'] === false);
+assert(DeviceSshService::validateReadOnlyCommand('display version', 'vrp')['ok'] === true);
+assert(DeviceSshService::validateReadOnlyCommand('display version', 'routeros')['ok'] === false);
+assert(DeviceSshService::validateReadOnlyCommand('/interface print', 'routeros')['ok'] === true);
+
+// P1 #8: UTF-8 & JSON-safe structured truncation
+$bigUtf8 = ['items' => range(1, 30), 'note' => str_repeat('é', 1500)];
+$trimmed = NativeLibreNmsToolset::truncateArrayForBudget($bigUtf8, 4000);
+$reJson = json_encode($trimmed, JSON_UNESCAPED_UNICODE);
+assert(is_string($reJson) && mb_check_encoding($reJson, 'UTF-8') && count($trimmed['items']) === 12);
+
+// P2 #10: README native tool count consistency check
+$readmeContent = (string) file_get_contents(__DIR__.'/../README.md');
+assert(str_contains($readmeContent, count($nativeSchemas).' native'));
+assert(! str_contains($readmeContent, '37 native'));
+echo "PASS v2.7.0 Security Hardening (atomic lock/idempotency, deny-by-default tools, SSH TOFU host-key pinning, OS allowlist, UTF-8 JSON truncation, README consistency)\n";
+
 echo "All unit tests passed.\n";

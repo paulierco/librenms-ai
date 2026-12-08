@@ -335,6 +335,14 @@ final class AiAgentService
             ? $allTools
             : self::selectToolsForQuery($allTools, $question, $pageContext);
 
+        // Strict allowlist of tools advertised to the LLM in this session (prevents unadvertised tool dispatch)
+        $advertisedToolSet = [];
+        foreach ($selectedTools as $st) {
+            if (! empty($st['name'])) {
+                $advertisedToolSet[(string) $st['name']] = true;
+            }
+        }
+
         $knowledgeStore = new KnowledgeStore();
         $learned = $memoriesActive
             ? $knowledgeStore->matchForQuery($this->userId, $question)
@@ -397,7 +405,14 @@ final class AiAgentService
                 ]);
 
                 try {
-                    if (WriteActionManager::isWriteTool($toolName)) {
+                    if (! isset($advertisedToolSet[$toolName])) {
+                        $result = [
+                            'text' => "Blocked: tool '{$toolName}' is not in the advertised toolset for this session.",
+                            'images' => [],
+                            'isError' => true,
+                            'truncated' => false,
+                        ];
+                    } elseif (WriteActionManager::isWriteTool($toolName)) {
                         if (! $this->canWrite) {
                             $result = [
                                 'text' => "Blocked: '{$toolName}' is a write action and LibreNMS AI is currently in Read-Only mode.",
@@ -445,7 +460,6 @@ final class AiAgentService
                         } else {
                             $memText = trim((string) ($toolArgs['text'] ?? ''));
                             $reqScope = strtolower(trim((string) ($toolArgs['scope'] ?? 'personal')));
-                            $effScope = ($reqScope === 'global' && $this->isAdmin) ? 'global' : 'personal';
                             if ($memText === '') {
                                 $result = [
                                     'text' => 'Error: memory text cannot be empty.',
@@ -453,7 +467,18 @@ final class AiAgentService
                                     'isError' => true,
                                     'truncated' => false,
                                 ];
+                            } elseif ($reqScope === 'global' && $this->isAdmin && $this->requireWriteConfirmation) {
+                                // Require explicit human confirmation before writing to shared Global Team Memories
+                                $queued = $writeMgr->queue($this->userId, 'memory_save', ['text' => $memText, 'scope' => 'global'], null, null);
+                                $pendingActions[] = $queued;
+                                $result = [
+                                    'text' => "Global Team Memory save queued for administrator approval (action_id={$queued['id']}). Ask the administrator to click Approve in the UI to commit this shared memory.",
+                                    'images' => [],
+                                    'isError' => false,
+                                    'truncated' => false,
+                                ];
                             } else {
+                                $effScope = ($reqScope === 'global' && $this->isAdmin) ? 'global' : 'personal';
                                 $saved = $knowledgeStore->addRule($memText, $effScope, $this->userId, $this->username, 'ai_auto');
                                 $note = ($reqScope === 'global' && ! $this->isAdmin)
                                     ? ' (Saved as Personal Memory because Global Team Memories require administrator privileges.)'
@@ -581,7 +606,9 @@ final class AiAgentService
                             $result = $this->nativeTools->callTool($toolName, $toolArgs, $this->maxToolChars);
                         } catch (Throwable $nativeErr) {
                             $isGraph = in_array($toolName, ['device_graph', 'port_graph', 'sensor_graph'], true);
-                            if (! $isGraph && $this->mcp !== null && $this->dataBackend === SettingsStore::BACKEND_NATIVE_FIRST) {
+                            $isAuthDenied = $nativeErr->getCode() === 403 || stripos($nativeErr->getMessage(), 'access denied') !== false;
+                            // NEVER fall back to MCP on RBAC/authorization failures
+                            if (! $isGraph && ! $isAuthDenied && $this->mcp !== null && $this->dataBackend === SettingsStore::BACKEND_NATIVE_FIRST) {
                                 $result = $this->mcp->callTool($toolName, $toolArgs, $this->maxToolChars);
                             } else {
                                 throw $nativeErr;

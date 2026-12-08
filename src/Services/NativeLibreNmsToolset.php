@@ -642,8 +642,16 @@ final class NativeLibreNmsToolset
 
         $truncated = false;
         if (strlen($text) > $maxChars) {
-            $text = substr($text, 0, $maxChars)."\n...[truncated at {$maxChars} chars]";
             $truncated = true;
+            if (is_array($data)) {
+                $trimmed = self::truncateArrayForBudget($data, $maxChars);
+                $reEncoded = json_encode($trimmed, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+                $text = (is_string($reEncoded) && strlen($reEncoded) <= $maxChars)
+                    ? $reEncoded
+                    : (mb_strcut($text, 0, max(200, $maxChars - 40), 'UTF-8')."\n...[truncated at {$maxChars} bytes]");
+            } else {
+                $text = mb_strcut($text, 0, max(200, $maxChars - 40), 'UTF-8')."\n...[truncated at {$maxChars} bytes]";
+            }
         }
 
         return [
@@ -690,8 +698,31 @@ final class NativeLibreNmsToolset
     {
         $allowed = $this->allowedDeviceIds();
         if ($allowed !== null && ! in_array($deviceId, $allowed, true)) {
-            throw new RuntimeException("Access denied to device_id={$deviceId}.");
+            throw new RuntimeException("Access denied to device_id={$deviceId}.", 403);
         }
+    }
+
+    /**
+     * Truncates structured array payloads by trimming list items and long string values
+     * cleanly before JSON serialization so UTF-8 and JSON structure stay valid.
+     *
+     * @param array<string|int, mixed> $data
+     * @return array<string|int, mixed>
+     */
+    public static function truncateArrayForBudget(array $data, int $maxBytes): array
+    {
+        $copy = $data;
+        foreach ($copy as $k => $v) {
+            if (is_string($v) && strlen($v) > 2000) {
+                $copy[$k] = mb_strcut($v, 0, 2000, 'UTF-8').'…[truncated]';
+            } elseif (is_array($v) && count($v) > 12) {
+                $copy[$k] = array_slice($v, 0, 12);
+                $copy['_truncated_note'] = "Trimmed '{$k}' to fit {$maxBytes}-byte tool budget.";
+            }
+        }
+        $copy['_truncated'] = true;
+
+        return $copy;
     }
 
     /** @param mixed $qb */

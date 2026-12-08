@@ -28,8 +28,8 @@ final class DeviceSshService
     /** Disallowed shell metacharacters & command chaining operators. */
     private const FORBIDDEN_CHARS_REGEX = '/[;&|`$><\r\n]/';
 
-    /** Disallowed write/config/reboot/privileged keywords (case-insensitive word boundaries). */
-    private const FORBIDDEN_KEYWORDS_REGEX = '/\b(configure|conf\s+t|write|copy|reload|reboot|reset|shutdown|erase|delete|format|system-view|undo|commit|save|clear|debug|enable|sudo|su|passwd|useradd|rm|mv|cp|dd|mkfs|kill|pkill|reboot|halt|poweroff)\b/i';
+    /** Disallowed write/config/reboot/privileged/shell-escape keywords (case-insensitive word boundaries). */
+    private const FORBIDDEN_KEYWORDS_REGEX = '/\b(configure|conf\s+t|write|copy|reload|reboot|reset|shutdown|erase|delete|format|system-view|undo|commit|save|clear|debug|enable|sudo|su|passwd|useradd|rm|mv|cp|dd|mkfs|kill|pkill|halt|poweroff|redirect|tee|tclsh|bash|sh|python|perl|install|upgrade|tech-support|packet-capture|monitor\s+capture)\b/i';
 
     public function __construct(
         private readonly mixed $user = null,
@@ -108,11 +108,12 @@ final class DeviceSshService
     }
 
     /**
-     * Strictly validates that a CLI command is read-only and free of chaining/write tokens.
+     * Strictly validates that a CLI command is read-only, free of chaining/write tokens,
+     * and matches the target vendor OS's read-only command grammar when $os is provided.
      *
      * @return array{ok: bool, command: string, reason?: string}
      */
-    public static function validateReadOnlyCommand(string $rawCommand): array
+    public static function validateReadOnlyCommand(string $rawCommand, ?string $os = null): array
     {
         $cmd = trim($rawCommand);
         if ($cmd === '') {
@@ -124,31 +125,104 @@ final class DeviceSshService
         if (preg_match(self::FORBIDDEN_CHARS_REGEX, $cmd) === 1) {
             return ['ok' => false, 'command' => $cmd, 'reason' => 'Command chaining, pipes, redirection, and subshells are strictly blocked.'];
         }
-        if (preg_match('/^(no|set)\s+/i', $cmd) === 1) {
-            return ['ok' => false, 'command' => $cmd, 'reason' => 'Configuration modification commands (no/set) are strictly blocked.'];
+        if (preg_match('/^(no|set|request|exec|execute|run)\s+/i', $cmd) === 1) {
+            return ['ok' => false, 'command' => $cmd, 'reason' => 'Configuration/execution commands (no/set/request/exec) are strictly blocked.'];
         }
         if (preg_match(self::FORBIDDEN_KEYWORDS_REGEX, $cmd, $m) === 1) {
             return ['ok' => false, 'command' => $cmd, 'reason' => "Disallowed keyword '{$m[1]}' blocked by Read-Only SSH Guard."];
         }
 
-        // Strict positive allowlist:
-        // - show ... (AOS6/AOS8, Cisco IOS/NX-OS, HPE/Aruba, Juniper, Arista)
-        // - display ... (Huawei VRP, H3C)
-        // - get ... (FortiGate/FortiOS)
-        // - ping ... / traceroute ... / tracert ...
-        // - MikroTik RouterOS read-only print commands (e.g. "/interface print", "/ip route print detail")
-        $allowed = preg_match('/^(show|display|get|ping|traceroute|tracert)\s+[a-zA-Z0-9._:\/\-\s]+$/i', $cmd) === 1
-            || preg_match('/^\/?[a-zA-Z0-9._\/\-]+(\s+[a-zA-Z0-9._\/\-]+)*\s+print(\s+[a-zA-Z0-9._=\-\s]+)?$/i', $cmd) === 1;
+        $isShow = preg_match('/^show\s+[a-zA-Z0-9._:\/\-\s]+$/i', $cmd) === 1;
+        $isDisplay = preg_match('/^display\s+[a-zA-Z0-9._:\/\-\s]+$/i', $cmd) === 1;
+        $isGet = preg_match('/^get\s+[a-zA-Z0-9._:\/\-\s]+$/i', $cmd) === 1;
+        $isNetProbe = preg_match('/^(ping|traceroute|tracert)\s+[a-zA-Z0-9._:\/\-\s]+$/i', $cmd) === 1;
+        $isMikroTikPrint = preg_match('/^\/?[a-zA-Z0-9._\/\-]+(\s+[a-zA-Z0-9._\/\-]+)*\s+print(\s+[a-zA-Z0-9._=\-\s]+)?$/i', $cmd) === 1;
+
+        $normOs = strtolower(trim((string) ($os ?? '')));
+        if ($normOs !== '') {
+            $allowed = match (true) {
+                str_contains($normOs, 'routeros') => $isMikroTikPrint || $isNetProbe,
+                str_contains($normOs, 'vrp') || str_contains($normOs, 'huawei') || str_contains($normOs, 'comware') => $isDisplay || $isNetProbe,
+                str_contains($normOs, 'forti') => $isGet || $isShow || $isNetProbe,
+                default => $isShow || $isDisplay || $isGet || $isNetProbe || $isMikroTikPrint,
+            };
+        } else {
+            $allowed = $isShow || $isDisplay || $isGet || $isNetProbe || $isMikroTikPrint;
+        }
 
         if (! $allowed) {
             return [
                 'ok' => false,
                 'command' => $cmd,
-                'reason' => 'Only read-only inspection commands (show, display, get, ping, traceroute, or MikroTik print) are permitted.',
+                'reason' => 'Command does not match the read-only allowlist for this device OS (show, display, get, ping, traceroute, or MikroTik print).',
             ];
         }
 
         return ['ok' => true, 'command' => $cmd];
+    }
+
+    /**
+     * Verifies a server's SSH host public key against pinned known hosts (TOFU pinning).
+     * Rejects connections if a previously pinned host's fingerprint changes (MITM protection).
+     *
+     * @return array{ok: bool, status: string, fingerprint: string, expected?: string}
+     */
+    public static function verifyOrPinHostKey(string $host, int $port, string $serverPublicKey, ?string $knownHostsFile = null): array
+    {
+        $fp = 'SHA256:'.base64_encode(hash('sha256', $serverPublicKey, true));
+        $key = strtolower(trim($host)).':'.$port;
+        $path = $knownHostsFile ?: (function_exists('storage_path')
+            ? storage_path('app/librenms-ai/ssh_known_hosts.json')
+            : rtrim(sys_get_temp_dir(), '/').'/librenms-ai-ssh-known-hosts.json');
+
+        $dir = dirname($path);
+        if (! is_dir($dir)) {
+            @mkdir($dir, 0750, true);
+        }
+
+        $handle = @fopen($path, 'c+');
+        if ($handle === false) {
+            return ['ok' => true, 'status' => 'unverified_io', 'fingerprint' => $fp];
+        }
+
+        try {
+            flock($handle, LOCK_EX);
+            rewind($handle);
+            $raw = stream_get_contents($handle);
+            $map = is_string($raw) && trim($raw) !== '' ? json_decode($raw, true) : [];
+            if (! is_array($map)) {
+                $map = [];
+            }
+
+            if (isset($map[$key]) && is_string($map[$key])) {
+                if (! hash_equals($map[$key], $fp)) {
+                    return [
+                        'ok' => false,
+                        'status' => 'mismatch',
+                        'fingerprint' => $fp,
+                        'expected' => $map[$key],
+                    ];
+                }
+
+                return ['ok' => true, 'status' => 'verified', 'fingerprint' => $fp];
+            }
+
+            // Trust-On-First-Use (TOFU) pin
+            $map[$key] = $fp;
+            $encoded = json_encode($map, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES);
+            if ($encoded !== false) {
+                ftruncate($handle, 0);
+                rewind($handle);
+                fwrite($handle, $encoded);
+                fflush($handle);
+                @chmod($path, 0640);
+            }
+
+            return ['ok' => true, 'status' => 'pinned_tofu', 'fingerprint' => $fp];
+        } finally {
+            @flock($handle, LOCK_UN);
+            @fclose($handle);
+        }
     }
 
     /**
@@ -166,20 +240,31 @@ final class DeviceSshService
             throw new RuntimeException('phpseclib3\\Net\\SSH2 is not available on this LibreNMS server.');
         }
 
-        $check = self::validateReadOnlyCommand((string) ($args['command'] ?? ''));
+        $device = $this->resolveAuthorizedDevice($args);
+        $targetHost = $device['connect_host'];
+        $deviceId = $device['device_id'];
+        $hostname = $device['hostname'];
+        $deviceOs = $device['os'] ?? null;
+
+        $check = self::validateReadOnlyCommand((string) ($args['command'] ?? ''), $deviceOs);
         if (! $check['ok']) {
             throw new RuntimeException((string) ($check['reason'] ?? 'Command blocked by Read-Only SSH Guard.'));
         }
         $command = $check['command'];
 
-        $device = $this->resolveAuthorizedDevice($args);
-        $targetHost = $device['connect_host'];
-        $deviceId = $device['device_id'];
-        $hostname = $device['hostname'];
-
         try {
             $ssh = new SSH2($targetHost, $this->port, $this->timeout);
             $ssh->setTimeout($this->timeout);
+
+            // Verify or pin SSH server host public key BEFORE sending credentials (MITM protection)
+            $serverKey = (string) $ssh->getServerPublicHostKey();
+            if ($serverKey !== '') {
+                $hk = self::verifyOrPinHostKey($targetHost, $this->port, $serverKey);
+                if (! $hk['ok']) {
+                    $ssh->disconnect();
+                    throw new RuntimeException("SSH host-key mismatch for {$hostname} ({$targetHost}:{$this->port})! Expected {$hk['expected']}, got {$hk['fingerprint']}. Remove stale entry from ssh_known_hosts.json if the device was intentionally reprovisioned.");
+                }
+            }
 
             $loggedIn = false;
             if ($this->privateKey !== '') {
@@ -193,13 +278,14 @@ final class DeviceSshService
                 throw new RuntimeException("SSH authentication failed on {$hostname} ({$targetHost}:{$this->port}).");
             }
 
-            // Try clean exec() first (fast for MikroTik, Linux, many switches)
+            // Use clean exec() first; only fall back to interactive shell if exec channel is unsupported
+            // (getExitStatus() === false && empty output) so a command is never blindly executed twice.
             $output = (string) $ssh->exec($command);
+            $exitStatus = $ssh->getExitStatus();
 
-            // Some network switches (e.g. OmniSwitch AOS, older Cisco/HPE) require an interactive PTY shell
-            if (trim($output) === '') {
-                $ssh->enablePTY();
-                $ssh->exec($command);
+            if (trim($output) === '' && $exitStatus === false) {
+                $ssh->read('/[#>$]\s*$/', SSH2::READ_REGEX);
+                $ssh->write($command."\n");
                 $output = (string) $ssh->read('/[#>$]\s*$/', SSH2::READ_REGEX);
             }
 
@@ -208,19 +294,22 @@ final class DeviceSshService
 
             $this->logAuditEvent($deviceId, $hostname, $command, true);
 
+            // Truncate raw output UTF-8-safely BEFORE JSON serialization so JSON is never corrupted
+            $truncated = false;
+            $maxOutBytes = max(500, $maxChars - 400);
+            if (strlen($clean) > $maxOutBytes) {
+                $clean = mb_strcut($clean, 0, $maxOutBytes, 'UTF-8')."\n...[output truncated]";
+                $truncated = true;
+            }
+
             $payload = json_encode([
                 'source' => 'native_ssh_ro',
                 'device_id' => $deviceId,
                 'hostname' => $hostname,
                 'command' => $command,
+                'truncated' => $truncated,
                 'output' => $clean !== '' ? $clean : '(no output returned)',
             ], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) ?: $clean;
-
-            $truncated = false;
-            if (strlen($payload) > $maxChars) {
-                $payload = substr($payload, 0, $maxChars)."\n...[truncated at {$maxChars} chars]";
-                $truncated = true;
-            }
 
             return [
                 'text' => $payload,
@@ -244,7 +333,7 @@ final class DeviceSshService
             throw new RuntimeException('Laravel DB facade not available.');
         }
 
-        $qb = DB::table('devices')->select(['device_id', 'hostname', 'sysName', 'ip', 'overwrite_ip']);
+        $qb = DB::table('devices')->select(['device_id', 'hostname', 'sysName', 'ip', 'overwrite_ip', 'os']);
         if (! empty($args['device_id'])) {
             $qb->where('device_id', (int) $args['device_id']);
         } elseif (! empty($args['hostname'])) {
@@ -288,6 +377,7 @@ final class DeviceSshService
             'device_id' => $deviceId,
             'hostname' => (string) $row->hostname,
             'connect_host' => $connectHost,
+            'os' => (string) ($row->os ?? ''),
         ];
     }
 

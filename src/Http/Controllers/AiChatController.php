@@ -387,6 +387,23 @@ final class AiChatController extends Controller
         $toolName = (string) ($action['tool'] ?? '');
         $toolArgs = is_array($action['arguments'] ?? null) ? $action['arguments'] : [];
 
+        // Global Team Memory approval (admin-only, does not require Read-Write mode)
+        if ($toolName === 'memory_save') {
+            abort_unless(SettingsStore::isAdminUser($user), 403, 'Administrator privileges required to save Global Team Memories.');
+            $memText = trim((string) ($toolArgs['text'] ?? ''));
+            if ($memText === '') {
+                return response()->json(['ok' => false, 'error' => 'Memory text cannot be empty.'], 422);
+            }
+            $saved = (new KnowledgeStore())->addRule($memText, 'global', $userId, $username, 'ai_auto');
+            WriteActionManager::logAuditEvent($username, 'memory_save_global', ['text' => $memText], true);
+
+            return response()->json([
+                'ok' => true,
+                'tool' => $toolName,
+                'output' => json_encode(['saved' => true, 'scope' => 'global', 'memory' => $saved], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES),
+            ]);
+        }
+
         // Read-only SSH runner approvals do not require Read-Write mode
         if ($toolName === 'device_ssh_show') {
             abort_unless((bool) SettingsStore::get('enable_ssh_runner', false), 403, 'Read-Only SSH Runner is disabled.');
