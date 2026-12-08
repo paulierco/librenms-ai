@@ -110,7 +110,8 @@ final class AiAgentService
         'lan path|path trace|forwarding path|between|stp|lacp|tagged|untagged|vlan mismatch|vlan audit|ot vlan' => ['lan_path_trace', 'vlan_consistency_audit', 'links_list', 'vlans_list'],
         'port diagnose|port-diagnose|poe|duplex|discard|flap|crc' => ['port_deep_diagnose', 'port_graph'],
         'aos|aos6|aos8|omniswitch|virtual chassis|vfl|split-brain|certified|working|unp' => ['aos_vc_diagnose', 'oxidized_config_get', 'sensors_list'],
-        'broadcast|multicast|storm|loop|mac flap|topology change|bpdu' => ['storm_loop_investigate', 'log_pattern_cluster'],
+        'broadcast|multicast|storm|loop|mac flap|topology change|bpdu' => ['storm_loop_investigate', 'mac_flapping_audit', 'stp_topology_audit', 'log_pattern_cluster'],
+        'site-health|site health|stp-audit|stp|root bridge|lacp-audit|lacp|poe-audit|poe|find-similar' => ['site_health_audit', 'stp_topology_audit', 'lacp_consistency_audit', 'poe_fleet_audit', 'incident_find_similar'],
         'optic|sfp|qsfp|transceiver|dbm|fiber|deteriorat|predictive|attenuation|fluctuat' => ['optical_predictive_analysis', 'sensors_list', 'sensor_graph'],
     ];
 

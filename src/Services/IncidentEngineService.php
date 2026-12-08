@@ -518,6 +518,56 @@ final class IncidentEngineService
     }
 
     /**
+     * Finds previously resolved incidents similar to a query, hostname, or symptom (`/find-similar`).
+     *
+     * @return array<string, mixed>
+     */
+    public function findSimilar(string $query, int $limit = 10): array
+    {
+        $limit = max(1, min(25, $limit));
+        $tokens = array_values(array_unique(array_filter(
+            preg_split('/[^a-z0-9._-]+/', strtolower(trim($query))) ?: [],
+            static fn (string $t): bool => strlen($t) >= 2
+        )));
+
+        $store = $this->readStoreUnsafe();
+        $visible = $this->filterIncidentsForUser($store['incidents'], 'resolved', self::MAX_INCIDENTS);
+
+        $scored = [];
+        foreach ($visible as $inc) {
+            $haystack = strtolower(
+                (string) ($inc['title'] ?? '').' '
+                .(string) ($inc['root_hostname'] ?? '').' '
+                .(string) ($inc['probable_root_cause'] ?? '').' '
+                .(string) ($inc['category'] ?? '').' '
+                .implode(' ', (array) ($inc['supporting_evidence'] ?? [])).' '
+                .implode(' ', (array) ($inc['locations'] ?? []))
+            );
+            $score = 0;
+            foreach ($tokens as $tok) {
+                if (str_contains($haystack, $tok)) {
+                    $score += 10;
+                }
+            }
+            if ($tokens === [] || $score > 0) {
+                $card = self::toCardSummary($inc);
+                $card['similarity_score'] = $score;
+                $card['recommended_action'] = (string) ($inc['recommended_action'] ?? '');
+                $scored[] = $card;
+            }
+        }
+
+        usort($scored, static fn (array $a, array $b): int => ($b['similarity_score'] ?? 0) <=> ($a['similarity_score'] ?? 0));
+
+        return [
+            'source' => 'native_db',
+            'query' => $query,
+            'matches_count' => count($scored),
+            'similar_incidents' => array_slice($scored, 0, $limit),
+        ];
+    }
+
+    /**
      * Generates a complete Markdown Post-Incident Report (PIR) when an incident resolves.
      *
      * @param array<string, mixed> $inc

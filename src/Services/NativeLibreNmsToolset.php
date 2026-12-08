@@ -105,6 +105,12 @@ final class NativeLibreNmsToolset
             'incident_get',
             'incident_link_ticket',
             'incident_shift_handover',
+            'incident_find_similar',
+            'site_health_audit',
+            'stp_topology_audit',
+            'lacp_consistency_audit',
+            'mac_flapping_audit',
+            'poe_fleet_audit',
         ];
     }
 
@@ -759,6 +765,78 @@ final class NativeLibreNmsToolset
                     ],
                 ],
             ],
+            [
+                'name' => 'incident_find_similar',
+                'description' => 'Search previously resolved INC-AI incidents matching a device, site, or symptom to surface proven root causes, MTTR, and Post-Incident Report fixes (/find-similar).',
+                'inputSchema' => [
+                    'type' => 'object',
+                    'required' => ['query'],
+                    'properties' => [
+                        'query' => ['type' => 'string', 'description' => 'Symptom, hostname, location, or alert keyword'],
+                        'limit' => ['type' => 'integer', 'description' => 'Max similar incidents to return (default 10)'],
+                    ],
+                ],
+            ],
+            [
+                'name' => 'site_health_audit',
+                'description' => 'Complete Site LAN Health Report (/site-health): deterministically scores site availability, active alerts, interface error deltas, low-margin optics, and high-CPU switches.',
+                'inputSchema' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'hostname_contains' => ['type' => 'string', 'description' => 'Site/hostname prefix or substring filter'],
+                        'location' => ['type' => 'string', 'description' => 'LibreNMS location substring filter'],
+                        'device_id' => ['type' => 'integer', 'description' => 'Optional single device_id scope'],
+                    ],
+                ],
+            ],
+            [
+                'name' => 'stp_topology_audit',
+                'description' => 'STP Topology & Unexpected Root Bridge Auditor (/stp-audit): detects multiple or access-tier STP root bridges, high topology-change counts, and blocking/discarding ports.',
+                'inputSchema' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'hostname_contains' => ['type' => 'string', 'description' => 'Optional site/hostname filter'],
+                        'location' => ['type' => 'string', 'description' => 'Optional location filter'],
+                        'device_id' => ['type' => 'integer', 'description' => 'Optional single device_id scope'],
+                    ],
+                ],
+            ],
+            [
+                'name' => 'lacp_consistency_audit',
+                'description' => 'LACP / Link Aggregation Consistency Auditor (/lacp-audit): detects down LAG member ports, speed mismatches across bundle members, and asymmetric error deltas.',
+                'inputSchema' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'hostname_contains' => ['type' => 'string', 'description' => 'Optional site/hostname filter'],
+                        'location' => ['type' => 'string', 'description' => 'Optional location filter'],
+                        'device_id' => ['type' => 'integer', 'description' => 'Optional single device_id scope'],
+                    ],
+                ],
+            ],
+            [
+                'name' => 'mac_flapping_audit',
+                'description' => 'MAC Address Movement & Flapping Auditor (/mac-flapping): detects MAC addresses learned on multiple ports per switch and correlates recent MAC-move/flap syslogs.',
+                'inputSchema' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'hostname_contains' => ['type' => 'string', 'description' => 'Optional site/hostname filter'],
+                        'hours' => ['type' => 'integer', 'description' => 'Syslog lookback window in hours (default 6, max 48)'],
+                        'device_id' => ['type' => 'integer', 'description' => 'Optional single device_id scope'],
+                    ],
+                ],
+            ],
+            [
+                'name' => 'poe_fleet_audit',
+                'description' => 'PoE Consumption, Budget & Failure Auditor (/poe-audit): identifies switches nearing PoE power budget limits (>= 75%) and recent PoE fault/overload/denied syslogs.',
+                'inputSchema' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'hostname_contains' => ['type' => 'string', 'description' => 'Optional site/hostname filter'],
+                        'location' => ['type' => 'string', 'description' => 'Optional location filter'],
+                        'device_id' => ['type' => 'integer', 'description' => 'Optional single device_id scope'],
+                    ],
+                ],
+            ],
         ];
     }
 
@@ -847,6 +925,12 @@ final class NativeLibreNmsToolset
                 ! empty($args['auto_create'])
             ),
             'incident_shift_handover' => (new IncidentEngineService($this->allowedDeviceIds()))->buildShiftHandover((int) ($args['hours'] ?? 12)),
+            'incident_find_similar' => (new IncidentEngineService($this->allowedDeviceIds()))->findSimilar((string) ($args['query'] ?? ''), (int) ($args['limit'] ?? 10)),
+            'site_health_audit' => (new RunbookDiagnosticsService($this->allowedDeviceIds()))->siteHealthAudit($args),
+            'stp_topology_audit' => (new RunbookDiagnosticsService($this->allowedDeviceIds()))->stpTopologyAudit($args),
+            'lacp_consistency_audit' => (new RunbookDiagnosticsService($this->allowedDeviceIds()))->lacpConsistencyAudit($args),
+            'mac_flapping_audit' => (new RunbookDiagnosticsService($this->allowedDeviceIds()))->macFlappingAudit($args),
+            'poe_fleet_audit' => (new RunbookDiagnosticsService($this->allowedDeviceIds()))->poeFleetAudit($args),
             default => throw new RuntimeException("Unsupported native tool: {$toolName}"),
         };
 

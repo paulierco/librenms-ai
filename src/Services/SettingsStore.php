@@ -849,6 +849,71 @@ PROMPT;
                 'prompt' => 'Run incident_sync_and_list(status="all") and incident_shift_handover(hours=12) to produce a complete NOC Shift Handover Report covering open INC-AI incidents, recently resolved incidents with MTTR & Post-Incident Reports, recurring hotspots, and critical incidents missing ServiceNow tickets.',
             ],
             [
+                'command' => '/site-health',
+                'label' => 'Complete Site LAN Health Report',
+                'prompt' => 'Run site_health_audit (plus stp_topology_audit and lacp_consistency_audit if anomalies appear) to produce a complete deterministic LAN Health Report (availability, alerts, port error deltas, optics margin, CPU hotspots) for:',
+            ],
+            [
+                'command' => '/stp-audit',
+                'label' => 'STP Topology & Unexpected Root Bridge Audit',
+                'prompt' => 'Run stp_topology_audit to identify all STP root bridges, detect unexpected access-tier or multiple root bridges, high topology-change switches, and blocking/discarding ports for:',
+            ],
+            [
+                'command' => '/lacp-audit',
+                'label' => 'LACP & Link Aggregation Consistency Audit',
+                'prompt' => 'Run lacp_consistency_audit to detect down LAG member ports, speed mismatches across active members, and asymmetric error deltas across bundles for:',
+            ],
+            [
+                'command' => '/optics-health',
+                'label' => 'Optical Transceiver Degradation & Asymmetry',
+                'prompt' => 'Run optical_predictive_analysis (and sensor_graph for the top suspect) to identify gradually deteriorating fibers, intermittent fluctuations, bidirectional link asymmetry, temperature correlation, and CRC error correlation for:',
+            ],
+            [
+                'command' => '/broadcast-storm',
+                'label' => 'Broadcast Storm Source Investigation',
+                'prompt' => 'Run storm_loop_investigate (and mac_flapping_audit) to rank the probable initiating port(s) of the broadcast storm or switching loop with immediate isolation steps for:',
+            ],
+            [
+                'command' => '/mac-flapping',
+                'label' => 'MAC Address Movement & Flapping Audit',
+                'prompt' => 'Run mac_flapping_audit to detect MAC addresses learned on multiple switchports simultaneously and correlate MAC-move/flap syslog events for:',
+            ],
+            [
+                'command' => '/vc-health',
+                'label' => 'Alcatel-Lucent Virtual Chassis Health',
+                'prompt' => 'Run aos_vc_diagnose to verify Virtual Chassis members, VFL links, split-brain indicators, member firmware consistency, CERTIFIED vs WORKING sync, PSU/fan health, and UNP/NAC state for:',
+            ],
+            [
+                'command' => '/poe-audit',
+                'label' => 'PoE Consumption, Budget & Failures Audit',
+                'prompt' => 'Run poe_fleet_audit to identify switches approaching PoE power budget limits (>= 75%) and recent PoE fault/overload/denied events for:',
+            ],
+            [
+                'command' => '/pre-change',
+                'label' => 'Capture Pre-Change Network State Baseline',
+                'prompt' => 'Run change_snapshot_capture(phase="pre") to capture and persist an 8-domain baseline (ports, VLANs/LACP, BGP/OSPF, NAC, availability, CPU/mem, LLDP, Oxidized config hash) before the Semaphore change and return the snapshot_id for:',
+            ],
+            [
+                'command' => '/post-change',
+                'label' => 'Detect Post-Change Network Regressions',
+                'prompt' => 'Run change_snapshot_compare against the pre_snapshot_id (auto-capturing live post-change state and correlating the Semaphore task) and report the PASS / WARNING / FAIL verdict with every detected regression for:',
+            ],
+            [
+                'command' => '/poller-health',
+                'label' => 'Distributed Poller & MySQL Investigation',
+                'prompt' => 'Run self_poller_health and self_mysql_diagnostics to investigate distributed poller lag, overdue devices, slow queries, and InnoDB bottlenecks.',
+            ],
+            [
+                'command' => '/find-similar',
+                'label' => 'Search Previously Resolved Incidents',
+                'prompt' => 'Run incident_find_similar to search previously resolved INC-AI incidents for matching devices, sites, or symptoms and summarize proven root causes, MTTR, and remediation steps for:',
+            ],
+            [
+                'command' => '/evidence',
+                'label' => 'Export Structured Supporting Evidence',
+                'prompt' => 'Compile all verified deterministic evidence from this investigation into a structured summary (Confirmed evidence, Missing info, Hypotheses, Recommended actions) with direct links to LibreNMS devices, interfaces, RRD graphs, Graylog, Nautobot, and Oxidized, and remind the engineer they can click Evidence JSON to download the raw machine-readable bundle.',
+            ],
+            [
                 'command' => '/locate',
                 'label' => '1-Query Endpoint / Client Locator (IP, MAC, 802.1X)',
                 'prompt' => 'Run client_locate for the specified IP address, MAC address, or 802.1X username and report the exact edge access switch, switchport, VLAN, NAC auth status, and any port errors for:',

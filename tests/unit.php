@@ -42,6 +42,7 @@ require_once __DIR__.'/../src/Services/EmbeddingService.php';
 require_once __DIR__.'/../src/Services/EnterpriseDbGuard.php';
 require_once __DIR__.'/../src/Services/PluginStorageDriver.php';
 require_once __DIR__.'/../src/Services/SecurityGuardService.php';
+require_once __DIR__.'/../src/Services/RunbookDiagnosticsService.php';
 
 use LibreNMS\Plugins\Ai\Services\AiAgentService;
 use LibreNMS\Plugins\Ai\Services\AttachmentStore;
@@ -72,6 +73,7 @@ use LibreNMS\Plugins\Ai\Services\PersonaStore;
 use LibreNMS\Plugins\Ai\Services\PluginBridgeContract;
 use LibreNMS\Plugins\Ai\Services\PluginBridgeManager;
 use LibreNMS\Plugins\Ai\Services\PluginStorageDriver;
+use LibreNMS\Plugins\Ai\Services\RunbookDiagnosticsService;
 use LibreNMS\Plugins\Ai\Services\ScheduledJobStore;
 use LibreNMS\Plugins\Ai\Services\SecurityGuardService;
 use LibreNMS\Plugins\Ai\Services\SelfDiagnosticsService;
@@ -402,7 +404,7 @@ assert(SettingsStore::normalizeDataBackend('mcp_only') === SettingsStore::BACKEN
 assert(SettingsStore::normalizeDataBackend('invalid') === SettingsStore::BACKEND_NATIVE_FIRST);
 $native = new NativeLibreNmsToolset();
 $nativeSchemas = $native->getTools();
-assert(count($nativeSchemas) === 53);
+assert(count($nativeSchemas) === 59);
 assert(NativeLibreNmsToolset::handlesTool('device_get') === true);
 assert(NativeLibreNmsToolset::handlesTool('device_ports') === true);
 assert(NativeLibreNmsToolset::handlesTool('oxidized_config_get') === true);
@@ -1300,5 +1302,53 @@ $mDeep = AiAgentService::resolveInvestigationMode('deep');
 assert($mDeep['mode'] === 'deep' && $mDeep['max_steps'] === 12 && $mDeep['label'] === 'Deep Analysis');
 assert(is_file(__DIR__.'/../resources/views/partials/ai-shared-js.blade.php'));
 echo "PASS UI Improvements v2.19.0 (3 Investigation Modes, Shared JS Partial, Cancel, Evidence JSON & Regenerate)\n";
+
+// 45. 16 Deterministic NOC Runbooks & Tool Engines (v2.20.0)
+$shCrit = RunbookDiagnosticsService::computeSiteHealthScore(50, 2, 10, 4, 2, 1);
+assert($shCrit['status'] === 'CRITICAL' && $shCrit['score'] < 60);
+$shOk = RunbookDiagnosticsService::computeSiteHealthScore(50, 0, 0, 0, 0, 0);
+assert($shOk['status'] === 'HEALTHY' && $shOk['score'] === 100);
+
+$stpFindings = RunbookDiagnosticsService::evaluateStpFindings(
+    [['hostname' => 'core-sw1'], ['hostname' => 'access-floor2']],
+    [['hostname' => 'dist-sw1', 'topology_changes' => 240]],
+    [['hostname' => 'acc-sw3', 'ifName' => '1/1/2', 'stp_state' => 'blocking']]
+);
+assert(count($stpFindings) === 4);
+
+$lacpIssues = RunbookDiagnosticsService::evaluateLacpBundles([
+    [
+        'device_id' => 1, 'hostname' => 'dist-sw1', 'lag_name' => 'LAG10',
+        'members' => [
+            ['ifName' => '1/1/1', 'oper_status' => 'up', 'speed' => 10_000_000_000, 'error_delta' => 0],
+            ['ifName' => '1/1/2', 'oper_status' => 'up', 'speed' => 1_000_000_000, 'error_delta' => 12],
+            ['ifName' => '1/1/3', 'oper_status' => 'down', 'speed' => 0, 'error_delta' => 0],
+        ],
+    ],
+]);
+assert(count($lacpIssues) === 1 && count($lacpIssues[0]['problems']) === 3);
+
+$allRbCmds = array_column(SettingsStore::allRunbooks(), 'command');
+foreach ([
+    '/site-health', '/port-diagnose', '/endpoint-diagnose', '/vlan-audit',
+    '/stp-audit', '/lacp-audit', '/optics-health', '/broadcast-storm',
+    '/mac-flapping', '/vc-health', '/poe-audit', '/pre-change',
+    '/post-change', '/poller-health', '/find-similar', '/evidence',
+] as $reqCmd) {
+    assert(in_array($reqCmd, $allRbCmds, true));
+}
+foreach (['site_health_audit', 'stp_topology_audit', 'lacp_consistency_audit', 'mac_flapping_audit', 'poe_fleet_audit', 'incident_find_similar'] as $rbTool) {
+    assert(NativeLibreNmsToolset::handlesTool($rbTool) === true);
+    assert(WriteActionManager::isWriteTool($rbTool) === false);
+}
+
+$allAdv2 = array_fill_keys(NativeLibreNmsToolset::toolNames(), true);
+assert(InvestigationOrchestrator::plan('/site-health site-a', [], $allAdv2)['intent'] === 'site_health_audit');
+assert(InvestigationOrchestrator::plan('/stp-audit', [], $allAdv2)['intent'] === 'stp_topology_audit');
+assert(InvestigationOrchestrator::plan('/lacp-audit', [], $allAdv2)['intent'] === 'lacp_consistency_audit');
+assert(InvestigationOrchestrator::plan('/mac-flapping', [], $allAdv2)['intent'] === 'mac_flapping_audit');
+assert(InvestigationOrchestrator::plan('/poe-audit', [], $allAdv2)['intent'] === 'poe_fleet_audit');
+assert(InvestigationOrchestrator::plan('/find-similar dist-sw1', [], $allAdv2)['intent'] === 'incident_find_similar');
+echo "PASS 16 Deterministic NOC Runbooks & Tool Engines (site-health, stp, lacp, mac-flapping, poe, find-similar)\n";
 
 echo "All unit tests passed.\n";

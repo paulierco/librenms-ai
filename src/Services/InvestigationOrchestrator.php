@@ -78,6 +78,7 @@ final class InvestigationOrchestrator
         // 4. Alcatel-Lucent AOS6/AOS8 Virtual Chassis diagnostics
         elseif (
             str_contains($lower, '/aos-diagnose')
+            || str_contains($lower, '/vc-health')
             || preg_match('/\b(aos6|aos8|omniswitch|virtual\s+chassis|vfl|split[\s-]?brain|certified\s+vs\s+working)\b/', $lower) === 1
         ) {
             $intent = 'aos_vc_diagnose';
@@ -87,6 +88,7 @@ final class InvestigationOrchestrator
         // 5. Predictive optical transceiver analysis
         elseif (
             str_contains($lower, '/optics-predict')
+            || str_contains($lower, '/optics-health')
             || preg_match('/\b(predictive\s+optic|deteriorat\w*\s+fiber|optical\s+fluctuat|fiber\s+asymmetr|sfp\s+degrad|transceiver\s+predict)\b/', $lower) === 1
         ) {
             $intent = 'optical_predictive_analysis';
@@ -105,11 +107,32 @@ final class InvestigationOrchestrator
         // 7. Broadcast storm & network loop investigation
         elseif (
             str_contains($lower, '/storm-loop')
-            || preg_match('/\b(broadcast\s+storm|network\s+loop|switching\s+loop|mac\s+flap|initiating\s+port)\b/', $lower) === 1
+            || str_contains($lower, '/broadcast-storm')
+            || preg_match('/\b(broadcast\s+storm|network\s+loop|switching\s+loop|initiating\s+port)\b/', $lower) === 1
         ) {
             $intent = 'storm_loop_investigate';
             $args = $deviceId > 0 ? ['device_id' => $deviceId] : [];
             $calls[] = ['tool' => 'storm_loop_investigate', 'args' => $args];
+        }
+        // 7b. Deterministic runbooks: /site-health, /stp-audit, /lacp-audit, /mac-flapping, /poe-audit, /find-similar
+        elseif (str_contains($lower, '/site-health')) {
+            $intent = 'site_health_audit';
+            $calls[] = ['tool' => 'site_health_audit', 'args' => $deviceId > 0 ? ['device_id' => $deviceId] : []];
+        } elseif (str_contains($lower, '/stp-audit') || preg_match('/\b(stp\s+audit|unexpected\s+root\s+bridge|stp\s+root)\b/', $lower) === 1) {
+            $intent = 'stp_topology_audit';
+            $calls[] = ['tool' => 'stp_topology_audit', 'args' => $deviceId > 0 ? ['device_id' => $deviceId] : []];
+        } elseif (str_contains($lower, '/lacp-audit') || preg_match('/\b(lacp\s+audit|lag\s+inconsisten)\b/', $lower) === 1) {
+            $intent = 'lacp_consistency_audit';
+            $calls[] = ['tool' => 'lacp_consistency_audit', 'args' => $deviceId > 0 ? ['device_id' => $deviceId] : []];
+        } elseif (str_contains($lower, '/mac-flapping') || preg_match('/\b(mac\s+flap|mac\s+movement)\b/', $lower) === 1) {
+            $intent = 'mac_flapping_audit';
+            $calls[] = ['tool' => 'mac_flapping_audit', 'args' => $deviceId > 0 ? ['device_id' => $deviceId] : []];
+        } elseif (str_contains($lower, '/poe-audit') || preg_match('/\b(poe\s+audit|poe\s+budget|poe\s+overload)\b/', $lower) === 1) {
+            $intent = 'poe_fleet_audit';
+            $calls[] = ['tool' => 'poe_fleet_audit', 'args' => $deviceId > 0 ? ['device_id' => $deviceId] : []];
+        } elseif (str_contains($lower, '/find-similar')) {
+            $intent = 'incident_find_similar';
+            $calls[] = ['tool' => 'incident_find_similar', 'args' => ['query' => trim(str_ireplace('/find-similar', '', $q)) ?: 'outage']];
         }
         // 8. Persistent consolidated incidents
         elseif (
