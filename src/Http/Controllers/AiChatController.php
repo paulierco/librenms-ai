@@ -23,6 +23,7 @@ use LibreNMS\Plugins\Ai\Services\FeedbackStore;
 use LibreNMS\Plugins\Ai\Services\KnowledgeStore;
 use LibreNMS\Plugins\Ai\Services\LlmClient;
 use LibreNMS\Plugins\Ai\Services\McpClient;
+use LibreNMS\Plugins\Ai\Services\ProactiveHealthService;
 use LibreNMS\Plugins\Ai\Services\SecurityGuardService;
 use LibreNMS\Plugins\Ai\Services\SettingsStore;
 use LibreNMS\Plugins\Ai\Services\SharedInvestigationStore;
@@ -1293,5 +1294,31 @@ final class AiChatController extends Controller
         } catch (Throwable $e) {
             return response()->json(['ok' => false, 'error' => $e->getMessage()], 500);
         }
+    }
+
+    public function proactiveDashboard(Request $request): View
+    {
+        abort_unless(AiServiceProvider::isEnabled(), 404);
+        abort_unless(SettingsStore::canUserUseAi($request->user()), 403);
+
+        $force = $request->boolean('refresh');
+        $snapshot = ProactiveHealthService::forUser($request->user())->snapshot($force);
+
+        return view('ai_plugin::dashboard.proactive', [
+            'snapshot' => $snapshot,
+        ]);
+    }
+
+    public function proactiveDashboardData(Request $request): JsonResponse
+    {
+        abort_unless(AiServiceProvider::isEnabled(), 404);
+        abort_unless(SettingsStore::canUserUseAi($request->user()), 403);
+
+        $force = $request->boolean('refresh');
+
+        return response()->json([
+            'ok' => true,
+            'snapshot' => ProactiveHealthService::forUser($request->user())->snapshot($force),
+        ]);
     }
 }

@@ -24,6 +24,13 @@ Route::middleware(['web', 'auth'])->prefix('plugin/ai')->name('ai_plugin.')->gro
     Route::get('/', [AiChatController::class, 'index'])
         ->name('index');
 
+    // Proactive Network Health Dashboard (Section 13)
+    Route::get('/health-dashboard', [AiChatController::class, 'proactiveDashboard'])
+        ->name('health_dashboard');
+
+    Route::get('/health-dashboard/data', [AiChatController::class, 'proactiveDashboardData'])
+        ->name('health_dashboard.data');
+
     // Chat API endpoints (standard JSON + live SSE progress stream)
     Route::post('/chat', [AiChatController::class, 'chat'])
         ->name('chat');

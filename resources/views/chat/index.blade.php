@@ -27,6 +27,9 @@
             </h3>
         </div>
         <div class="col-md-6 text-right">
+            <a href="{{ route('ai_plugin.health_dashboard') }}" class="btn btn-default btn-sm" title="Open Proactive Network Health Dashboard (optics, drift, loops, NAC, aging HW & incidents)">
+                <i class="fa fa-heartbeat text-danger"></i> Proactive Health
+            </a>
             @if(!empty($features['export'] ?? true))
                 <button type="button" id="ai-report-btn" class="btn btn-success btn-sm" title="Generate a structured NOC Findings Report from this chat" @if(!$isConfigured) disabled @endif>
                     <i class="fa fa-file-text-o"></i> Findings Report

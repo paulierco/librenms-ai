@@ -43,6 +43,7 @@ require_once __DIR__.'/../src/Services/EnterpriseDbGuard.php';
 require_once __DIR__.'/../src/Services/PluginStorageDriver.php';
 require_once __DIR__.'/../src/Services/SecurityGuardService.php';
 require_once __DIR__.'/../src/Services/RunbookDiagnosticsService.php';
+require_once __DIR__.'/../src/Services/ProactiveHealthService.php';
 
 use LibreNMS\Plugins\Ai\Services\AiAgentService;
 use LibreNMS\Plugins\Ai\Services\AttachmentStore;
@@ -73,6 +74,7 @@ use LibreNMS\Plugins\Ai\Services\PersonaStore;
 use LibreNMS\Plugins\Ai\Services\PluginBridgeContract;
 use LibreNMS\Plugins\Ai\Services\PluginBridgeManager;
 use LibreNMS\Plugins\Ai\Services\PluginStorageDriver;
+use LibreNMS\Plugins\Ai\Services\ProactiveHealthService;
 use LibreNMS\Plugins\Ai\Services\RunbookDiagnosticsService;
 use LibreNMS\Plugins\Ai\Services\ScheduledJobStore;
 use LibreNMS\Plugins\Ai\Services\SecurityGuardService;
@@ -1350,5 +1352,22 @@ assert(InvestigationOrchestrator::plan('/mac-flapping', [], $allAdv2)['intent'] 
 assert(InvestigationOrchestrator::plan('/poe-audit', [], $allAdv2)['intent'] === 'poe_fleet_audit');
 assert(InvestigationOrchestrator::plan('/find-similar dist-sw1', [], $allAdv2)['intent'] === 'incident_find_similar');
 echo "PASS 16 Deterministic NOC Runbooks & Tool Engines (site-health, stp, lacp, mac-flapping, poe, find-similar)\n";
+
+// 46. Proactive Network Health Dashboard (v2.22.0: Section 13)
+$recs = ProactiveHealthService::buildRecommendedInvestigations([
+    'degrading_optical_links' => 12,
+    'configuration_drift' => 23,
+    'suspected_network_loops' => 2,
+    'unstable_nac_ports' => 47,
+    'aging_hardware' => 89,
+    'correlated_incidents' => 3,
+], [
+    ['incident_id' => 'INC-AI-0042', 'severity' => 'critical', 'title' => 'Distribution switch failure', 'affected_devices_count' => 45],
+]);
+assert(count($recs) === 6);
+assert($recs[0]['severity'] === 'Critical' && str_contains($recs[0]['title'], 'Layer 2 loop'));
+assert($recs[1]['severity'] === 'Critical' && str_contains($recs[1]['title'], 'INC-AI-0042'));
+assert(is_file(__DIR__.'/../resources/views/dashboard/proactive.blade.php'));
+echo "PASS Proactive Network Health Dashboard v2.22.0 (6 LAN KPIs, Recommended Investigations & Blade view)\n";
 
 echo "All unit tests passed.\n";

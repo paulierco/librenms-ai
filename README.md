@@ -30,6 +30,7 @@ A native LibreNMS v2 Composer plugin (`community/librenms-ai`) bringing **autono
 - **Full-Page AI Workspace (`/plugin/ai`):** **3 Investigation Modes** (⚡ **Quick Ask**, 🔍 **Investigate**, 🧠 **Deep Analysis**), **Cancel** active investigation (`AbortController`), **Compare 2 Devices/Ports**, **Export Raw Evidence (`.json`)**, **Regenerate Explanation** without repeating data collection, **Source Freshness & Execution Time** badges, shared front-end JS partial (`partials/ai-shared-js.blade.php`), live RBAC-scoped **Active Alerts** sidebar, per-user private **Chat History** (search, pin, delete), **Auto Feed** inbox (`ai:watch`, `ai:digest` & scheduled jobs), **💡 Memories** manager, **My Prefs**, **AI Persona** & **Model Profile** selectors, **`@device`** hostname autocomplete, file/PDF attachments, clickable **Follow-Up Chips**, **Mermaid.js** topology diagrams, compact click-to-zoom **inline RRD graphs**, downloadable code-block scripts (`.yml`/`.sh`/`.cfg`), and progressive streaming replies.
 - **Native Device AI Tab (`/device/{id}/ai`):** 1-click **Diagnose**, **Timeline**, **Topology Map**, **Upgrade Check**, **Save to Notes** (appends timestamped RCA to LibreNMS `devices.notes`), and full **Copy / PDF / `.md` / Save Pattern / Remember / Share / 👍 / 👎** action bar.
 - **Native Port-Page AI Tab:** Port-focused AI troubleshooting right on any interface page with inline `port_bits`/`port_errors` RRD graphs and **Copy / PDF / `.md`** export.
+- **Proactive Network Health Dashboard (`/plugin/ai/health-dashboard`):** Unified live NOC dashboard surfacing **6 Proactive LAN Health KPIs** (Degrading optical links, Configuration drift, Suspected network loops, Unstable NAC ports, Aging hardware, Correlated `INC-AI` incidents), prioritized 1-click **Recommended Investigations**, **Autonomous Investigations & PIR Feed**, and **Scheduled Scans**.
 - **Native Dashboard Widget:** Click **Add Widgets → LibreNMS AI Assistant** on any LibreNMS Dashboard for 1-click Morning Briefings, Alert Correlation, Self-Health checks, and Quick Ask.
 
 ### 2. Native Direct Engine (59 Tools) + Investigation Orchestrator + Parallel Execution + Dynamic Discovery
@@ -123,7 +124,7 @@ Run as the `librenms` user from `/opt/librenms`:
 
 ```bash
 composer config --global repositories.librenms-ai '{"type":"vcs","url":"https://github.com/paulierco/librenms-ai.git","no-api":true}'
-./lnms plugin:add community/librenms-ai 2.21.0
+./lnms plugin:add community/librenms-ai 2.22.0
 php artisan config:clear && php artisan view:clear && php artisan route:clear
 ```
 
