@@ -105,13 +105,26 @@ final class BackgroundInvestigationStore
     }
 
     /**
-     * Claims the highest-priority `queued` (or `interrupted`) job for execution.
+     * Claims the highest-priority `queued` (or `interrupted`) job for execution,
+     * enforcing a global simultaneous running-job cap across all engineers.
      *
      * @return array<string, mixed>|null
      */
-    public function claimNext(): ?array
+    public function claimNext(int $maxGlobalRunning = 4): ?array
     {
-        return $this->withLock(static function (array $jobs): array {
+        $maxGlobalRunning = max(1, min(20, $maxGlobalRunning));
+
+        return $this->withLock(static function (array $jobs) use ($maxGlobalRunning): array {
+            $runningGlobal = 0;
+            foreach ($jobs as $j) {
+                if (($j['status'] ?? '') === 'running') {
+                    $runningGlobal++;
+                }
+            }
+            if ($runningGlobal >= $maxGlobalRunning) {
+                return ['jobs' => $jobs, 'result' => null];
+            }
+
             $bestIdx = null;
             $bestWeight = -1;
             $bestCreated = PHP_INT_MAX;

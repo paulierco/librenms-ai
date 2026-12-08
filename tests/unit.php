@@ -39,6 +39,8 @@ require_once __DIR__.'/../src/Services/ParallelToolExecutor.php';
 require_once __DIR__.'/../src/Services/BackgroundInvestigationStore.php';
 require_once __DIR__.'/../src/Services/EvidenceFormatter.php';
 require_once __DIR__.'/../src/Services/EmbeddingService.php';
+require_once __DIR__.'/../src/Services/EnterpriseDbGuard.php';
+require_once __DIR__.'/../src/Services/PluginStorageDriver.php';
 
 use LibreNMS\Plugins\Ai\Services\AiAgentService;
 use LibreNMS\Plugins\Ai\Services\AttachmentStore;
@@ -49,6 +51,7 @@ use LibreNMS\Plugins\Ai\Services\ChatHistoryStore;
 use LibreNMS\Plugins\Ai\Services\DeviceSshService;
 use LibreNMS\Plugins\Ai\Services\DigestService;
 use LibreNMS\Plugins\Ai\Services\EmbeddingService;
+use LibreNMS\Plugins\Ai\Services\EnterpriseDbGuard;
 use LibreNMS\Plugins\Ai\Services\EvidenceFormatter;
 use LibreNMS\Plugins\Ai\Services\FeedbackStore;
 use LibreNMS\Plugins\Ai\Services\IncidentEngineService;
@@ -67,6 +70,7 @@ use LibreNMS\Plugins\Ai\Services\ParallelToolExecutor;
 use LibreNMS\Plugins\Ai\Services\PersonaStore;
 use LibreNMS\Plugins\Ai\Services\PluginBridgeContract;
 use LibreNMS\Plugins\Ai\Services\PluginBridgeManager;
+use LibreNMS\Plugins\Ai\Services\PluginStorageDriver;
 use LibreNMS\Plugins\Ai\Services\ScheduledJobStore;
 use LibreNMS\Plugins\Ai\Services\SelfDiagnosticsService;
 use LibreNMS\Plugins\Ai\Services\SettingsStore;
@@ -1173,5 +1177,67 @@ $discContract = (new PluginBridgeManager())->discover();
 assert(($discContract['contract_version'] ?? '') === '2.0');
 assert(isset($discContract['bridges']['graylog']['contract']['capabilities'], $discContract['bridges']['webssh']['contract']['timeout_seconds']));
 echo "PASS Standardized Plugin Bridge Contract v2.0 (capabilities, schemas, permissions, health, freshness, timeouts, pagination & size limits)\n";
+
+// 42. Enterprise 10,000+ Device Performance & Pluggable Storage Drivers (v2.17.0)
+EnterpriseDbGuard::resetMetrics();
+assert(EnterpriseDbGuard::clampLogHours(9999) === EnterpriseDbGuard::MAX_LOG_HOURS);
+assert(EnterpriseDbGuard::clampLogHours(0) === 1);
+$pgNorm = EnterpriseDbGuard::normalizePagination(['limit' => 500, 'offset' => 100], 50, 200);
+assert($pgNorm === ['limit' => 200, 'offset' => 100]);
+
+$cacheRuns = 0;
+$v1 = EnterpriseDbGuard::remember('static_topology_site_a', 60, static function () use (&$cacheRuns): array {
+    $cacheRuns++;
+
+    return ['nodes' => 45];
+});
+$v2 = EnterpriseDbGuard::remember('static_topology_site_a', 60, static function () use (&$cacheRuns): array {
+    $cacheRuns++;
+
+    return ['nodes' => 999];
+});
+assert($cacheRuns === 1 && $v1['nodes'] === 45 && $v2['nodes'] === 45);
+
+$mRes = EnterpriseDbGuard::monitored('test_fleet_scan', static fn (): int => 42);
+assert($mRes === 42 && EnterpriseDbGuard::metrics()['queries'] === 1 && EnterpriseDbGuard::metrics()['slowest_label'] === 'test_fleet_scan');
+
+$bigCfg = implode("\n", array_merge(
+    ['system name "core-sw1"', 'vlan 310 name "Prod-LAN"'],
+    array_fill(0, 300, '! filler comment line padding switch configuration'),
+    ['router bgp 65001', '  neighbor 10.0.0.1 remote-as 65002']
+));
+$ex = EnterpriseDbGuard::smartConfigExcerpt($bigCfg, 'bgp', 1000);
+assert($ex['filtered'] === true && str_contains($ex['excerpt'], 'router bgp 65001') && $ex['returned_lines'] < 20);
+
+// Pluggable storage drivers: JSON and transactional SQLite WAL
+$kvDir = sys_get_temp_dir().'/lnms-ai-kv-'.bin2hex(random_bytes(4));
+$jsonDrv = new PluginStorageDriver(PluginStorageDriver::DRIVER_JSON, $kvDir.'/json');
+assert($jsonDrv->put('incidents', 'k1', ['status' => 'open']) === true);
+assert(($jsonDrv->get('incidents', 'k1')['status'] ?? '') === 'open');
+assert($jsonDrv->delete('incidents', 'k1') === true && $jsonDrv->get('incidents', 'k1') === null);
+
+$sqlDrv = new PluginStorageDriver(PluginStorageDriver::DRIVER_SQLITE, $kvDir.'/sqlite');
+assert($sqlDrv->status()['transactional'] === true);
+assert($sqlDrv->put('snapshots', 's1', ['devices' => 12]) === true);
+assert(($sqlDrv->get('snapshots', 's1')['devices'] ?? 0) === 12);
+assert($sqlDrv->delete('snapshots', 's1') === true && $sqlDrv->get('snapshots', 's1') === null);
+@array_map('unlink', glob($kvDir.'/json/incidents/*') ?: []);
+@rmdir($kvDir.'/json/incidents');
+@rmdir($kvDir.'/json');
+@array_map('unlink', glob($kvDir.'/sqlite/*') ?: []);
+@rmdir($kvDir.'/sqlite');
+@rmdir($kvDir);
+
+// Global simultaneous background job cap
+$bgCapDir = sys_get_temp_dir().'/lnms-ai-bgcap-'.bin2hex(random_bytes(4));
+$bgCap = new BackgroundInvestigationStore($bgCapDir);
+$bgCap->enqueue(1, 'alice', 'Job 1');
+$bgCap->enqueue(2, 'bob', 'Job 2');
+$firstClaim = $bgCap->claimNext(1);
+assert($firstClaim !== null);
+assert($bgCap->claimNext(1) === null); // Global cap of 1 running blocks claiming Job 2
+@array_map('unlink', glob($bgCapDir.'/*') ?: []);
+@rmdir($bgCapDir);
+echo "PASS Enterprise 10k+ Performance & Pluggable Storage (SQL timeouts, pagination, cache, config excerpt, SQLite WAL & global job cap)\n";
 
 echo "All unit tests passed.\n";

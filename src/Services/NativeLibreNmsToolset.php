@@ -126,6 +126,7 @@ final class NativeLibreNmsToolset
                         'os' => ['type' => 'string', 'description' => 'Exact or partial OS filter (e.g. aos7, aos8, routeros, ios).'],
                         'status' => ['type' => 'integer', 'description' => '0 for down devices, 1 for up devices.'],
                         'limit' => ['type' => 'integer', 'description' => 'Max devices to return (default 50, max 200).'],
+                        'offset' => ['type' => 'integer', 'description' => 'Pagination offset for large fleets (default 0).'],
                     ],
                 ],
             ],
@@ -775,6 +776,8 @@ final class NativeLibreNmsToolset
             throw new RuntimeException('Laravel DB facade not available for native LibreNMS query.');
         }
 
+        EnterpriseDbGuard::applyQueryTimeout((int) SettingsStore::get('sql_timeout_seconds', EnterpriseDbGuard::DEFAULT_SQL_TIMEOUT_SEC));
+
         if (in_array($toolName, ['device_graph', 'port_graph', 'sensor_graph'], true)) {
             return match ($toolName) {
                 'device_graph' => $this->deviceGraph($args),
@@ -952,7 +955,7 @@ final class NativeLibreNmsToolset
     /** @return array<string, mixed> */
     private function devicesList(array $args): array
     {
-        $limit = max(1, min(200, (int) ($args['limit'] ?? 50)));
+        $pg = EnterpriseDbGuard::normalizePagination($args, 50, 200);
         $qb = DB::table('devices')->select(self::SAFE_DEVICE_COLS);
         $this->scopeByDevice($qb, 'device_id');
 
@@ -973,9 +976,14 @@ final class NativeLibreNmsToolset
             $qb->where('status', (int) $args['status']);
         }
 
-        $rows = $qb->orderBy('hostname')->limit($limit)->get()->map(static fn ($r) => self::formatDeviceRow((array) $r))->all();
+        $rows = EnterpriseDbGuard::monitored('devices_list', static fn () => $qb->orderBy('hostname')->offset($pg['offset'])->limit($pg['limit'])->get()->map(static fn ($r) => self::formatDeviceRow((array) $r))->all());
 
-        return ['source' => 'native_db', 'count' => count($rows), 'devices' => $rows];
+        return [
+            'source' => 'native_db',
+            'count' => count($rows),
+            'pagination' => ['limit' => $pg['limit'], 'offset' => $pg['offset'], 'has_more' => count($rows) === $pg['limit']],
+            'devices' => $rows,
+        ];
     }
 
     /** @return array<string, mixed> */
@@ -1576,6 +1584,7 @@ final class NativeLibreNmsToolset
             throw new RuntimeException('oxidized_config_get requires device_id or hostname.');
         }
 
+        $rawCfg = '';
         // Try direct fetch; if Oxidized groups nodes, resolve full_name via /node/show/<host>?format=json
         try {
             $infoJson = $this->httpGet($baseUrl.'/node/show/'.rawurlencode($hostname).'?format=json');
@@ -1583,14 +1592,22 @@ final class NativeLibreNmsToolset
             if (is_array($info) && ! empty($info['full_name'])) {
                 $cfg = $this->httpGet($baseUrl.'/node/fetch/'.str_replace('%2F', '/', rawurlencode((string) $info['full_name'])));
                 if (trim($cfg) !== '') {
-                    return $cfg;
+                    $rawCfg = $cfg;
                 }
             }
         } catch (Throwable) {
             // Fall through to direct /node/fetch/<hostname>
         }
 
-        return $this->httpGet($baseUrl.'/node/fetch/'.rawurlencode($hostname));
+        if ($rawCfg === '') {
+            $rawCfg = $this->httpGet($baseUrl.'/node/fetch/'.rawurlencode($hostname));
+        }
+
+        // Avoid sending entire multi-thousand-line switch configs to the LLM
+        $focus = trim((string) ($args['section'] ?? ($args['focus'] ?? '')));
+        $excerpt = EnterpriseDbGuard::smartConfigExcerpt($rawCfg, $focus, 9000);
+
+        return $excerpt['excerpt'];
     }
 
     /** @return array<string, mixed> */
