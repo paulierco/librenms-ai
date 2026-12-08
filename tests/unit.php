@@ -1023,7 +1023,7 @@ assert(InvestigationOrchestrator::plan('Explain how OSPF LSA Type 5 works', [], 
 $evPrompt = InvestigationOrchestrator::buildEvidencePrompt('endpoint_diagnose', [
     ['tool' => 'endpoint_diagnose', 'args' => ['query' => '10.50.31.123'], 'output' => '{"verdict":"critical"}'],
 ]);
-assert(str_contains($evPrompt, 'DETERMINISTIC STRUCTURED EVIDENCE BUNDLE') && str_contains($evPrompt, 'endpoint_diagnose'));
+assert(str_contains($evPrompt, 'STRUCTURED EVIDENCE BUNDLE') && str_contains($evPrompt, '<untrusted_telemetry_data>') && str_contains($evPrompt, 'endpoint_diagnose'));
 echo "PASS Deterministic Investigation Orchestrator (intent routing, permission gate & structured evidence bundle)\n";
 
 // 39. Sections 4.2-4.5 & 5: Parallel Executor, Model Router, Background Queue, Dynamic Discovery & Evidence Links (v2.14.0)

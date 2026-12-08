@@ -474,7 +474,13 @@ final class AiAgentService
                     $toolsUsed[] = $tu;
                 }
                 if ($collected['evidence_prompt'] !== '') {
-                    $system .= "\n\n".$collected['evidence_prompt'];
+                    // Inject sanitized evidence into user-level data context (NEVER into privileged system prompt)
+                    $lastIdx = count($messages) - 1;
+                    if ($lastIdx >= 0 && ($messages[$lastIdx]['role'] ?? '') === 'user') {
+                        $messages[$lastIdx]['content'] .= "\n\n".$collected['evidence_prompt'];
+                    } else {
+                        $messages[] = ['role' => 'user', 'content' => $collected['evidence_prompt']];
+                    }
                 }
             }
         }
@@ -776,11 +782,10 @@ final class AiAgentService
                     }
                     $durationMs = (int) round((microtime(true) - $t0) * 1000);
 
-                    // Credential redaction & prompt-injection neutralization on every tool output
+                    // Single unified evidence-processing pipeline: secret redaction + normalization + injection guard
                     if (isset($result['text']) && is_string($result['text']) && $result['text'] !== '') {
-                        $redacted = SecurityGuardService::redactSecrets($result['text']);
-                        $san = SecurityGuardService::sanitizeUntrustedContent($redacted);
-                        $result['text'] = $san['sanitized'];
+                        $processed = SecurityGuardService::processEvidenceOutput($toolName, $result['text']);
+                        $result['text'] = $processed['sanitized'];
                     }
 
                     foreach ($result['images'] as $img) {
@@ -817,11 +822,10 @@ final class AiAgentService
                 } catch (Throwable $e) {
                     $durationMs = (int) round((microtime(true) - $t0) * 1000);
 
-                    // Credential redaction & prompt-injection neutralization on every tool output
+                    // Single unified evidence-processing pipeline: secret redaction + normalization + injection guard
                     if (isset($result['text']) && is_string($result['text']) && $result['text'] !== '') {
-                        $redacted = SecurityGuardService::redactSecrets($result['text']);
-                        $san = SecurityGuardService::sanitizeUntrustedContent($redacted);
-                        $result['text'] = $san['sanitized'];
+                        $processed = SecurityGuardService::processEvidenceOutput($toolName, $result['text']);
+                        $result['text'] = $processed['sanitized'];
                     }
                     $errText = 'Tool execution error: '.$e->getMessage();
 
@@ -915,7 +919,7 @@ final class AiAgentService
         }
 
         $extracted = self::extractFollowups($finalReply, $toolsUsed);
-        $cleanReply = $extracted['reply'];
+        $cleanReply = SecurityGuardService::validateFinalResponse($extracted['reply']);
         $evidenceLinks = EvidenceFormatter::buildEvidenceLinks($toolsUsed, $pageContext);
         if ($cleanReply !== '' && $evidenceLinks !== [] && ! str_contains($cleanReply, 'Direct Evidence Links:')) {
             $cleanReply .= EvidenceFormatter::renderLinksMarkdown($evidenceLinks);

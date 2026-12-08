@@ -229,6 +229,61 @@ final class SecurityGuardService
     }
 
     /**
+     * Single Unified Evidence-Processing Pipeline (v2.22.3 — P0 3.3).
+     * Used identically by InvestigationOrchestrator, interactive chat, scheduled jobs,
+     * and background workers:
+     *   1. Secret redaction
+     *   2. Data normalization (control chars) & indirect prompt-injection neutralization
+     *   3. Evidence classification (trusted deterministic calculations vs untrusted device/log strings)
+     *
+     * @return array{
+     *   sanitized: string,
+     *   secrets_redacted: bool,
+     *   injection_detected: bool,
+     *   trust_class: string
+     * }
+     */
+    public static function processEvidenceOutput(string $toolName, string $rawOutput): array
+    {
+        // 1. Secret redaction
+        $redacted = self::redactSecrets($rawOutput);
+        $secretsRedacted = $redacted !== $rawOutput;
+
+        // 2. Data normalization (strip non-printable control chars except \n, \r, \t)
+        $normalized = (string) preg_replace('/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/', '', $redacted);
+
+        // 3. Indirect prompt-injection neutralization
+        $inj = self::sanitizeUntrustedContent($normalized);
+
+        // 4. Evidence classification
+        $n = strtolower(trim($toolName));
+        $trustClass = in_array($n, [
+            'lan_path_trace', 'endpoint_diagnose', 'port_deep_diagnose', 'aos_vc_diagnose',
+            'vlan_consistency_audit', 'storm_loop_investigate', 'optical_predictive_analysis',
+            'change_snapshot_capture', 'change_snapshot_compare', 'site_health_audit',
+            'stp_topology_audit', 'lacp_consistency_audit', 'mac_flapping_audit', 'poe_fleet_audit',
+        ], true)
+            ? 'deterministic_with_untrusted_device_fields'
+            : 'untrusted_telemetry_data';
+
+        return [
+            'sanitized' => $inj['sanitized'],
+            'secrets_redacted' => $secretsRedacted,
+            'injection_detected' => $inj['injection_detected'],
+            'trust_class' => $trustClass,
+        ];
+    }
+
+    /**
+     * Final policy validation pass before delivering an LLM response to the user:
+     * ensures no secrets/credentials leaked into the final output.
+     */
+    public static function validateFinalResponse(string $reply): string
+    {
+        return self::redactSecrets($reply);
+    }
+
+    /**
      * Sanitizes a web search query before transmitting to external search providers:
      * strips RFC1918 private IPs, internal corporate FQDNs, MAC addresses, and secrets.
      *
