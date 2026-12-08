@@ -149,4 +149,57 @@ assert(DeviceSshService::revokeHostKey('10.1.1.1', 22, 'netadmin', $khPath) === 
 @array_map('unlink', glob($sshKhDir.'/*') ?: []);
 @rmdir($sshKhDir);
 echo "PASS Fail-closed SSH host-key verification & admin enrollment/replacement workflow\n";
+
+// 6. Fail-Closed WriteActionManager Persistence & Full Action Lifecycle (v2.22.2 P0)
+$unwritableMgr = new WriteActionManager('/proc/nonexistent-approval-store');
+$threwIo = false;
+try {
+    $unwritableMgr->queue(1, 'alert_ack', ['alert_id' => 1]);
+} catch (\RuntimeException $e) {
+    $threwIo = true;
+}
+assert($threwIo === true); // Must NEVER report success without persistence
+
+$lcDir = sys_get_temp_dir().'/lnms-ai-lc-'.bin2hex(random_bytes(4));
+@mkdir($lcDir, 0750, true);
+file_put_contents($lcDir.'/user_7.json', '{corrupted');
+$corruptMgr = new WriteActionManager($lcDir);
+$threwCorrupt = false;
+try {
+    $corruptMgr->queue(7, 'alert_ack', ['alert_id' => 2]);
+} catch (\RuntimeException $e) {
+    $threwCorrupt = str_contains($e->getMessage(), 'corrupted');
+}
+assert($threwCorrupt === true);
+@unlink($lcDir.'/user_7.json');
+
+// Full lifecycle: pending_approval -> approved -> execution_claimed -> executing -> completed
+$act = $corruptMgr->queue(7, 'alert_ack', ['alert_id' => 101], null, null, 'alice');
+assert($act['state'] === WriteActionManager::STATE_PENDING && $act['requesting_user'] === 'alice');
+$claimed = $corruptMgr->claimForExecution(7, $act['id'], 'bob_admin');
+assert($claimed !== null && $claimed['state'] === WriteActionManager::STATE_EXECUTING && $claimed['approving_user'] === 'bob_admin');
+assert($corruptMgr->claimForExecution(7, $act['id'], 'bob_admin') === null); // Double-claim blocked
+$done = $corruptMgr->markCompleted(7, $act['id'], ['acked' => true], 'bob_admin');
+assert($done !== null && $done['state'] === WriteActionManager::STATE_COMPLETED && count($done['audit_history']) === 5);
+
+// Rejected lifecycle
+$actRej = $corruptMgr->queue(7, 'device_update', ['device_id' => 5], null, null, 'alice');
+$rej = $corruptMgr->reject(7, $actRej['id'], 'bob_admin', 'Not approved in CAB');
+assert($rej !== null && $rej['state'] === WriteActionManager::STATE_REJECTED);
+assert($corruptMgr->claimForExecution(7, $actRej['id'], 'bob_admin') === null);
+
+// Failed & outcome_unknown lifecycles
+$actFail = $corruptMgr->queue(7, 'alert_ack', ['alert_id' => 102], null, null, 'alice');
+$corruptMgr->claimForExecution(7, $actFail['id'], 'bob_admin');
+$failed = $corruptMgr->markFailed(7, $actFail['id'], 'MCP 502 Bad Gateway', 'bob_admin');
+assert($failed !== null && $failed['state'] === WriteActionManager::STATE_FAILED);
+
+$actUnk = $corruptMgr->queue(7, 'alert_ack', ['alert_id' => 103], null, null, 'alice');
+$corruptMgr->claimForExecution(7, $actUnk['id'], 'bob_admin');
+$unk = $corruptMgr->markOutcomeUnknown(7, $actUnk['id'], 'Worker process killed mid-request');
+assert($unk !== null && $unk['state'] === WriteActionManager::STATE_OUTCOME_UNKNOWN);
+
+@array_map('unlink', glob($lcDir.'/*') ?: []);
+@rmdir($lcDir);
+echo "PASS Fail-closed WriteActionManager persistence & full action lifecycle (pending -> executing -> completed/failed/rejected/outcome_unknown)\n";
 echo "All security & concurrency tests passed.\n";

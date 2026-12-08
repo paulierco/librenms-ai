@@ -383,9 +383,13 @@ final class AiChatController extends Controller
         $userId = $this->resolveUserId($user);
         $username = (string) ($user?->username ?? ('user_'.$userId));
         $mgr = new WriteActionManager();
-        $action = $mgr->consume($userId, $actionId);
+        try {
+            $action = $mgr->claimForExecution($userId, $actionId, $username);
+        } catch (Throwable $e) {
+            return response()->json(['ok' => false, 'error' => 'Approval persistence error: '.$e->getMessage()], 503);
+        }
         if ($action === null) {
-            return response()->json(['ok' => false, 'error' => 'Pending action not found or expired (15m TTL).'], 404);
+            return response()->json(['ok' => false, 'error' => 'Pending action not found, already claimed, or expired (15m TTL).'], 404);
         }
 
         $toolName = (string) ($action['tool'] ?? '');
@@ -399,6 +403,7 @@ final class AiChatController extends Controller
                 return response()->json(['ok' => false, 'error' => 'Memory text cannot be empty.'], 422);
             }
             $saved = (new KnowledgeStore())->addRule($memText, 'global', $userId, $username, 'ai_auto');
+            $mgr->markCompleted($userId, $actionId, ['saved' => true, 'scope' => 'global'], $username);
             WriteActionManager::logAuditEvent($username, 'memory_save_global', ['text' => $memText], true);
 
             return response()->json([
@@ -415,6 +420,11 @@ final class AiChatController extends Controller
                 $cfg = SettingsStore::all();
                 $maxChars = (int) ($cfg['max_tool_chars'] ?? 14000);
                 $res = DeviceSshService::fromSettings($user, $cfg)->runShowCommand($toolArgs, $maxChars);
+                if (empty($res['isError'])) {
+                    $mgr->markCompleted($userId, $actionId, ['tool' => $toolName], $username);
+                } else {
+                    $mgr->markFailed($userId, $actionId, (string) ($res['text'] ?? 'SSH command error'), $username);
+                }
 
                 return response()->json([
                     'ok' => empty($res['isError']),
@@ -422,6 +432,8 @@ final class AiChatController extends Controller
                     'output' => $res['text'],
                 ]);
             } catch (Throwable $e) {
+                $mgr->markFailed($userId, $actionId, $e->getMessage(), $username);
+
                 return response()->json(['ok' => false, 'error' => $e->getMessage()], 422);
             }
         }
@@ -462,6 +474,11 @@ final class AiChatController extends Controller
             }
 
             $ok = empty($res['isError']);
+            if ($ok) {
+                $mgr->markCompleted($userId, $actionId, mb_strcut((string) ($res['text'] ?? ''), 0, 1000, 'UTF-8'), $username);
+            } else {
+                $mgr->markFailed($userId, $actionId, mb_strcut((string) ($res['text'] ?? 'Tool error'), 0, 500, 'UTF-8'), $username);
+            }
             WriteActionManager::logAuditEvent($username, $toolName, $toolArgs, $ok);
 
             return response()->json([
@@ -470,6 +487,7 @@ final class AiChatController extends Controller
                 'output' => $res['text'],
             ], $ok ? 200 : 422);
         } catch (Throwable $e) {
+            $mgr->markFailed($userId, $actionId, $e->getMessage(), $username);
             WriteActionManager::logAuditEvent($username, $toolName, $toolArgs, false);
 
             return response()->json(['ok' => false, 'error' => $e->getMessage()], 500);
@@ -479,8 +497,10 @@ final class AiChatController extends Controller
     public function cancelAction(Request $request, string $actionId): JsonResponse
     {
         abort_unless(AiServiceProvider::isEnabled(), 404);
-        $userId = $this->resolveUserId($request->user());
-        (new WriteActionManager())->consume($userId, $actionId);
+        $user = $request->user();
+        $userId = $this->resolveUserId($user);
+        $username = (string) ($user?->username ?? ('user_'.$userId));
+        (new WriteActionManager())->reject($userId, $actionId, $username, 'Cancelled by operator.');
 
         return response()->json(['ok' => true]);
     }
