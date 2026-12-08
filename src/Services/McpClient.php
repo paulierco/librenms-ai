@@ -152,12 +152,20 @@ final class McpClient
             $truncated = true;
         }
 
-        return [
+        $result = [
             'text' => $text !== '' ? $text : '(empty tool response)',
             'images' => $images,
             'isError' => ! empty($res['isError']),
             'truncated' => $truncated,
         ];
+
+        // Even on HTTP 200, inspect MCP payload for embedded authorization failures (UNAUTHORIZED / FORBIDDEN)
+        $embeddedAuthErr = ToolExecutionException::inspectToolResult($result);
+        if ($embeddedAuthErr !== null && $embeddedAuthErr->isAuthorizationError()) {
+            throw $embeddedAuthErr;
+        }
+
+        return $result;
     }
 
     /**
@@ -242,10 +250,10 @@ final class McpClient
         $decoded = self::parseRpcBody($resp['content_type'], $resp['body']);
 
         if (isset($decoded['error'])) {
-            $errMsg = is_array($decoded['error'])
-                ? (string) ($decoded['error']['message'] ?? json_encode($decoded['error']))
-                : (string) $decoded['error'];
-            throw new RuntimeException('MCP error ('.$method.'): '.$errMsg);
+            $errObj = is_array($decoded['error'])
+                ? $decoded['error']
+                : ['message' => (string) $decoded['error']];
+            throw ToolExecutionException::fromMcpError($errObj, $method);
         }
 
         $result = $decoded['result'] ?? null;
@@ -323,7 +331,10 @@ final class McpClient
         curl_close($ch);
 
         if ($errno !== 0 || $raw === false) {
-            throw new RuntimeException('MCP connection failed: '.$error);
+            if ($errno === CURLE_OPERATION_TIMEDOUT) {
+                throw ToolExecutionException::timeout('MCP request timed out: '.$error);
+            }
+            throw ToolExecutionException::toolUnavailable('MCP connection failed: '.$error);
         }
 
         if (! empty($respHeaders['mcp-session-id'])) {
@@ -332,7 +343,7 @@ final class McpClient
 
         if ($status >= 400) {
             $snippet = substr(trim((string) $raw), 0, 300);
-            throw new RuntimeException("MCP server returned HTTP {$status}: {$snippet}");
+            throw ToolExecutionException::fromHttpStatus($status, "MCP server returned HTTP {$status}: {$snippet}");
         }
 
         return [

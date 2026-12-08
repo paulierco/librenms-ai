@@ -851,7 +851,7 @@ final class NativeLibreNmsToolset
     public function callTool(string $toolName, array $args = [], int $maxChars = 14000): array
     {
         if (! class_exists(DB::class)) {
-            throw new RuntimeException('Laravel DB facade not available for native LibreNMS query.');
+            throw ToolExecutionException::toolUnavailable('Laravel DB facade not available for native LibreNMS query.');
         }
 
         EnterpriseDbGuard::applyQueryTimeout((int) SettingsStore::get('sql_timeout_seconds', EnterpriseDbGuard::DEFAULT_SQL_TIMEOUT_SEC));
@@ -931,7 +931,7 @@ final class NativeLibreNmsToolset
             'lacp_consistency_audit' => (new RunbookDiagnosticsService($this->allowedDeviceIds()))->lacpConsistencyAudit($args),
             'mac_flapping_audit' => (new RunbookDiagnosticsService($this->allowedDeviceIds()))->macFlappingAudit($args),
             'poe_fleet_audit' => (new RunbookDiagnosticsService($this->allowedDeviceIds()))->poeFleetAudit($args),
-            default => throw new RuntimeException("Unsupported native tool: {$toolName}"),
+            default => throw ToolExecutionException::toolUnavailable("Unsupported native tool: {$toolName}"),
         };
 
         $text = is_string($data)
@@ -996,7 +996,7 @@ final class NativeLibreNmsToolset
     {
         $allowed = $this->allowedDeviceIds();
         if ($allowed !== null && ! in_array($deviceId, $allowed, true)) {
-            throw new RuntimeException("Access denied to device_id={$deviceId}.", 403);
+            throw ToolExecutionException::forbidden("Access denied to device_id={$deviceId}.");
         }
     }
 

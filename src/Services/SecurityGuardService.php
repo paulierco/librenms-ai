@@ -20,10 +20,124 @@ use RuntimeException;
  */
 final class SecurityGuardService
 {
-    public const TIER_NETWORK_READ = 'network_read';
-    public const TIER_APP_WRITE = 'app_write';
-    public const TIER_EXTERNAL_TICKET = 'external_ticket';
-    public const TIER_NETWORK_CHANGE = 'network_change';
+    // 5-Category Capability-Based Permission Model (v2.22.4 — P1 3.4)
+    public const CATEGORY_NETWORK_READ = 'network_read';
+    public const CATEGORY_APPLICATION_READ = 'application_read';
+    public const CATEGORY_APPLICATION_WRITE = 'application_write';
+    public const CATEGORY_EXTERNAL_WRITE = 'external_write';
+    public const CATEGORY_NETWORK_WRITE = 'network_write';
+
+    // Backward-compatible tier aliases
+    public const TIER_NETWORK_READ = self::CATEGORY_NETWORK_READ;
+    public const TIER_APP_WRITE = self::CATEGORY_APPLICATION_WRITE;
+    public const TIER_EXTERNAL_TICKET = self::CATEGORY_EXTERNAL_WRITE;
+    public const TIER_NETWORK_CHANGE = self::CATEGORY_NETWORK_WRITE;
+
+    /**
+     * Explicit capability registry keyed by registered tool identity (NOT name/suffix guessing).
+     *
+     * @var array<string, string>
+     */
+    private const TOOL_CAPABILITY_REGISTRY = [
+        // 1. Network read (Default: Allow)
+        'devices_list' => self::CATEGORY_NETWORK_READ,
+        'device_get' => self::CATEGORY_NETWORK_READ,
+        'device_ports' => self::CATEGORY_NETWORK_READ,
+        'port_get' => self::CATEGORY_NETWORK_READ,
+        'ports_search' => self::CATEGORY_NETWORK_READ,
+        'alerts_get' => self::CATEGORY_NETWORK_READ,
+        'alert_get_by_id' => self::CATEGORY_NETWORK_READ,
+        'alert_rules_list' => self::CATEGORY_NETWORK_READ,
+        'alert_rule_get' => self::CATEGORY_NETWORK_READ,
+        'logs_eventlog' => self::CATEGORY_NETWORK_READ,
+        'logs_syslog' => self::CATEGORY_NETWORK_READ,
+        'logs_alertlog' => self::CATEGORY_NETWORK_READ,
+        'sensors_list' => self::CATEGORY_NETWORK_READ,
+        'bgp_list' => self::CATEGORY_NETWORK_READ,
+        'ospf_list' => self::CATEGORY_NETWORK_READ,
+        'links_list' => self::CATEGORY_NETWORK_READ,
+        'fdb_search' => self::CATEGORY_NETWORK_READ,
+        'arp_search' => self::CATEGORY_NETWORK_READ,
+        'vlans_list' => self::CATEGORY_NETWORK_READ,
+        'nac_list' => self::CATEGORY_NETWORK_READ,
+        'device_outages' => self::CATEGORY_NETWORK_READ,
+        'device_availability' => self::CATEGORY_NETWORK_READ,
+        'device_maintenance_status' => self::CATEGORY_NETWORK_READ,
+        'oxidized_list' => self::CATEGORY_NETWORK_READ,
+        'oxidized_config_get' => self::CATEGORY_NETWORK_READ,
+        'oxidized_config_search' => self::CATEGORY_NETWORK_READ,
+        'oxidized_versions' => self::CATEGORY_NETWORK_READ,
+        'oxidized_diff' => self::CATEGORY_NETWORK_READ,
+        'oxidized_fleet_drift' => self::CATEGORY_NETWORK_READ,
+        'device_graph' => self::CATEGORY_NETWORK_READ,
+        'port_graph' => self::CATEGORY_NETWORK_READ,
+        'sensor_graph' => self::CATEGORY_NETWORK_READ,
+        'fleet_capacity_scan' => self::CATEGORY_NETWORK_READ,
+        'alert_noise_audit' => self::CATEGORY_NETWORK_READ,
+        'log_pattern_cluster' => self::CATEGORY_NETWORK_READ,
+        'blast_radius' => self::CATEGORY_NETWORK_READ,
+        'fleet_security_scan' => self::CATEGORY_NETWORK_READ,
+        'correlate_active_alerts' => self::CATEGORY_NETWORK_READ,
+        'alert_rule_coverage_gap' => self::CATEGORY_NETWORK_READ,
+        'change_impact_correlation' => self::CATEGORY_NETWORK_READ,
+        'client_locate' => self::CATEGORY_NETWORK_READ,
+        'lan_path_trace' => self::CATEGORY_NETWORK_READ,
+        'endpoint_diagnose' => self::CATEGORY_NETWORK_READ,
+        'port_deep_diagnose' => self::CATEGORY_NETWORK_READ,
+        'aos_vc_diagnose' => self::CATEGORY_NETWORK_READ,
+        'vlan_consistency_audit' => self::CATEGORY_NETWORK_READ,
+        'storm_loop_investigate' => self::CATEGORY_NETWORK_READ,
+        'optical_predictive_analysis' => self::CATEGORY_NETWORK_READ,
+        'site_health_audit' => self::CATEGORY_NETWORK_READ,
+        'stp_topology_audit' => self::CATEGORY_NETWORK_READ,
+        'lacp_consistency_audit' => self::CATEGORY_NETWORK_READ,
+        'mac_flapping_audit' => self::CATEGORY_NETWORK_READ,
+        'poe_fleet_audit' => self::CATEGORY_NETWORK_READ,
+        'device_ssh_show' => self::CATEGORY_NETWORK_READ,
+        'net_ping' => self::CATEGORY_NETWORK_READ,
+        'net_traceroute' => self::CATEGORY_NETWORK_READ,
+        'net_dns_lookup' => self::CATEGORY_NETWORK_READ,
+        'plugin_graylog_device_logs' => self::CATEGORY_NETWORK_READ,
+        'plugin_graylog_fleet_overview' => self::CATEGORY_NETWORK_READ,
+        'plugin_nautobot_device' => self::CATEGORY_NETWORK_READ,
+        'plugin_nautobot_port' => self::CATEGORY_NETWORK_READ,
+        'plugin_nautobot_trace_cable' => self::CATEGORY_NETWORK_READ,
+        'plugin_nautobot_lldp_cable_audit' => self::CATEGORY_NETWORK_READ,
+        'plugin_nautobot_fleet_overview' => self::CATEGORY_NETWORK_READ,
+        'plugin_akvorado_top_talkers' => self::CATEGORY_NETWORK_READ,
+        'plugin_akvorado_device_traffic' => self::CATEGORY_NETWORK_READ,
+        'plugin_akvorado_exporter_inventory' => self::CATEGORY_NETWORK_READ,
+        'plugin_semaphore_overview' => self::CATEGORY_NETWORK_READ,
+        'plugin_semaphore_task_output' => self::CATEGORY_NETWORK_READ,
+        'plugin_semaphore_schedules_and_events' => self::CATEGORY_NETWORK_READ,
+        'plugin_mtr_device_history' => self::CATEGORY_NETWORK_READ,
+        'plugin_mtr_fleet_overview' => self::CATEGORY_NETWORK_READ,
+        'plugin_mtr_run_trace' => self::CATEGORY_NETWORK_READ,
+        'plugin_mtr_sla_report' => self::CATEGORY_NETWORK_READ,
+        'plugin_mtr_mesh_matrix' => self::CATEGORY_NETWORK_READ,
+        'plugin_webssh_audit_sessions' => self::CATEGORY_NETWORK_READ,
+        'plugin_webssh_snippets_and_jumps' => self::CATEGORY_NETWORK_READ,
+
+        // 2. Application read (Default: Allow)
+        'knowledge_search_manuals' => self::CATEGORY_APPLICATION_READ,
+        'web_search' => self::CATEGORY_APPLICATION_READ,
+        'memory_list' => self::CATEGORY_APPLICATION_READ,
+        'skills_list' => self::CATEGORY_APPLICATION_READ,
+        'skill_get' => self::CATEGORY_APPLICATION_READ,
+        'discover_tools' => self::CATEGORY_APPLICATION_READ,
+        'plugin_list_installed' => self::CATEGORY_APPLICATION_READ,
+        'change_snapshot_compare' => self::CATEGORY_APPLICATION_READ,
+        'change_snapshot_list' => self::CATEGORY_APPLICATION_READ,
+        'incident_get' => self::CATEGORY_APPLICATION_READ,
+        'incident_shift_handover' => self::CATEGORY_APPLICATION_READ,
+        'incident_find_similar' => self::CATEGORY_APPLICATION_READ,
+
+        // 3. Application write (Default: User policy — state-changing local ops, NOT safe reads)
+        'memory_save' => self::CATEGORY_APPLICATION_WRITE,
+        'change_snapshot_capture' => self::CATEGORY_APPLICATION_WRITE,
+        'incident_sync_and_list' => self::CATEGORY_APPLICATION_WRITE,
+        'incident_link_ticket' => self::CATEGORY_APPLICATION_WRITE,
+    ];
 
     /**
      * Enforces local-LLM-only operation: returns ['ok' => true] only if $baseUrl points to
@@ -96,67 +210,186 @@ final class SecurityGuardService
     }
 
     /**
-     * Separates every tool into 4 distinct security tiers:
-     *   - network_read    : Read-only inspection
-     *   - app_write       : Local plugin/app state writes (memories, snapshots, notes)
-     *   - external_ticket : External ServiceNow / Jira / GLPI ticket creation
-     *   - network_change  : Actual network/device/automation mutations
+     * Classifies a tool into one of 5 explicit permission categories based on its
+     * registered tool identity and declared capabilities (NEVER by name/suffix guessing):
+     *   - network_read      : Read-only network/device telemetry (Default: Allow)
+     *   - application_read  : Read-only plugin/app state (Default: Allow)
+     *   - application_write : Local plugin/app state mutations (Default: User policy)
+     *   - external_write    : External ITSM/ticketing/webhook writes (Default: Approval)
+     *   - network_write     : Network/device/infrastructure mutations or unknown tools (Default: Block)
+     *
+     * @param array<string, mixed> $args
+     * @param array<string, mixed> $toolMeta Optional declared metadata (`category`, `annotations`, `capabilities`)
      */
-    public static function classifyActionTier(string $toolName, array $args = []): string
+    public static function classifyToolCategory(string $toolName, array $args = [], array $toolMeta = []): string
     {
         $n = strtolower(trim($toolName));
+        if ($n === '') {
+            return self::CATEGORY_NETWORK_WRITE;
+        }
 
+        // Context-aware escalation: incident_link_ticket with auto_create writes to an external ITSM system
         if ($n === 'incident_link_ticket' && ! empty($args['auto_create'])) {
-            return self::TIER_EXTERNAL_TICKET;
-        }
-        if (in_array($n, ['memory_save', 'change_snapshot_capture', 'incident_link_ticket'], true)) {
-            return self::TIER_APP_WRITE;
-        }
-        if (str_contains($n, 'ticket') || str_contains($n, 'servicenow') || str_contains($n, 'jira') || str_contains($n, 'glpi')) {
-            return self::TIER_EXTERNAL_TICKET;
-        }
-        if (WriteActionManager::isWriteTool($n)) {
-            return self::TIER_NETWORK_CHANGE;
+            return self::CATEGORY_EXTERNAL_WRITE;
         }
 
-        return self::TIER_NETWORK_READ;
+        // 1. Explicit registered built-in/native/plugin tool identity
+        if (isset(self::TOOL_CAPABILITY_REGISTRY[$n])) {
+            return self::TOOL_CAPABILITY_REGISTRY[$n];
+        }
+        if (str_starts_with($n, 'self_')) {
+            return self::CATEGORY_APPLICATION_READ;
+        }
+
+        // 2. Explicit declared category in tool metadata (MCP server capability or admin registry)
+        $validCategories = [
+            self::CATEGORY_NETWORK_READ,
+            self::CATEGORY_APPLICATION_READ,
+            self::CATEGORY_APPLICATION_WRITE,
+            self::CATEGORY_EXTERNAL_WRITE,
+            self::CATEGORY_NETWORK_WRITE,
+        ];
+        $declaredCategory = strtolower(trim((string) ($toolMeta['category'] ?? $toolMeta['permission_category'] ?? '')));
+        if (in_array($declaredCategory, $validCategories, true)) {
+            return $declaredCategory;
+        }
+
+        // 3. MCP Tool Annotations / Capability declarations (strict: requires explicit readOnlyHint=true & non-destructive)
+        $annotations = is_array($toolMeta['annotations'] ?? null) ? $toolMeta['annotations'] : [];
+        if (! empty($annotations['destructiveHint'])) {
+            return self::CATEGORY_NETWORK_WRITE;
+        }
+        if (($annotations['readOnlyHint'] ?? false) === true && empty($annotations['destructiveHint'])) {
+            return ! empty($annotations['openWorldHint'])
+                ? self::CATEGORY_APPLICATION_READ
+                : self::CATEGORY_NETWORK_READ;
+        }
+
+        // Explicit external write capability tag (e.g. ServiceNow/Jira/GLPI MCP server capability)
+        $caps = array_map('strtolower', array_map('strval', (array) ($toolMeta['capabilities'] ?? [])));
+        if (in_array('external_write', $caps, true) || in_array('ticket_write', $caps, true)) {
+            return self::CATEGORY_EXTERNAL_WRITE;
+        }
+        if (in_array('application_write', $caps, true)) {
+            return self::CATEGORY_APPLICATION_WRITE;
+        }
+
+        // 4. Fail-closed: any unregistered or undeclared tool (including external MCP tools regardless of name/suffix)
+        // is classified as network_write (blocked by default until explicitly approved/declared).
+        return self::CATEGORY_NETWORK_WRITE;
     }
 
     /**
-     * Per-tool RBAC + MCP tool authorization check.
+     * Backward-compatible alias for classifyToolCategory().
      *
-     * @param array<string, mixed> $policy Optional: allow_app_writes, allow_tickets, allow_network_changes, mcp_allowlist, denied_tools
-     * @return array{allowed: bool, tier: string, reason: string}
+     * @param array<string, mixed> $args
+     * @param array<string, mixed> $toolMeta
      */
-    public static function authorizeTool(string $toolName, bool $isAdmin, array $args = [], array $policy = []): array
+    public static function classifyActionTier(string $toolName, array $args = [], array $toolMeta = []): string
+    {
+        return self::classifyToolCategory($toolName, $args, $toolMeta);
+    }
+
+    /**
+     * Returns the default enforcement policy for a permission category.
+     */
+    public static function defaultPolicyForCategory(string $category): string
+    {
+        return match ($category) {
+            self::CATEGORY_NETWORK_READ, self::CATEGORY_APPLICATION_READ => 'allow',
+            self::CATEGORY_APPLICATION_WRITE => 'user_policy',
+            self::CATEGORY_EXTERNAL_WRITE => 'approval',
+            default => 'block',
+        };
+    }
+
+    /**
+     * Per-tool RBAC + capability-based MCP tool authorization check.
+     *
+     * @param array<string, mixed> $args
+     * @param array<string, mixed> $policy Optional: allow_app_writes, allow_tickets, allow_network_changes, mcp_allowlist, mcp_tool_categories, denied_tools
+     * @param array<string, mixed> $toolMeta Optional declared tool metadata/annotations
+     * @return array{allowed: bool, tier: string, category: string, default_policy: string, requires_approval: bool, reason: string}
+     */
+    public static function authorizeTool(string $toolName, bool $isAdmin, array $args = [], array $policy = [], array $toolMeta = []): array
     {
         $n = strtolower(trim($toolName));
-        $tier = self::classifyActionTier($n, $args);
+
+        // Allow admin-configured per-tool category overrides for external MCP servers
+        if ($toolMeta === [] && ! empty($policy['mcp_tool_categories'][$n]) && is_string($policy['mcp_tool_categories'][$n])) {
+            $toolMeta = ['category' => $policy['mcp_tool_categories'][$n]];
+        }
+
+        $category = self::classifyToolCategory($n, $args, $toolMeta);
+        $defaultPolicy = self::defaultPolicyForCategory($category);
+        $requiresApproval = in_array($category, [self::CATEGORY_EXTERNAL_WRITE, self::CATEGORY_NETWORK_WRITE], true);
 
         $denied = array_map('strtolower', (array) ($policy['denied_tools'] ?? []));
         if (in_array($n, $denied, true)) {
-            return ['allowed' => false, 'tier' => $tier, 'reason' => "Tool '{$n}' is explicitly denied by corporate RBAC policy."];
+            return [
+                'allowed' => false,
+                'tier' => $category,
+                'category' => $category,
+                'default_policy' => $defaultPolicy,
+                'requires_approval' => $requiresApproval,
+                'reason' => "Tool '{$n}' is explicitly denied by corporate RBAC policy.",
+            ];
         }
 
         // External MCP tool allowlist enforcement
         if (str_starts_with($n, 'ext_') && ! empty($policy['mcp_allowlist']) && is_array($policy['mcp_allowlist'])) {
             $allow = array_map('strtolower', $policy['mcp_allowlist']);
             if (! in_array($n, $allow, true)) {
-                return ['allowed' => false, 'tier' => $tier, 'reason' => "External MCP tool '{$n}' is not in the approved MCP tool allowlist."];
+                return [
+                    'allowed' => false,
+                    'tier' => $category,
+                    'category' => $category,
+                    'default_policy' => $defaultPolicy,
+                    'requires_approval' => $requiresApproval,
+                    'reason' => "External MCP tool '{$n}' is not in the approved MCP tool allowlist.",
+                ];
             }
         }
 
-        if ($tier === self::TIER_NETWORK_CHANGE && (! $isAdmin || empty($policy['allow_network_changes']))) {
-            return ['allowed' => false, 'tier' => $tier, 'reason' => 'Network configuration changes require Administrator role and explicit network-change authorization.'];
+        if ($category === self::CATEGORY_NETWORK_WRITE && (! $isAdmin || empty($policy['allow_network_changes']))) {
+            return [
+                'allowed' => false,
+                'tier' => $category,
+                'category' => $category,
+                'default_policy' => $defaultPolicy,
+                'requires_approval' => true,
+                'reason' => 'Network writes and undeclared external tools are blocked by default (require Administrator role and explicit network-change authorization).',
+            ];
         }
-        if ($tier === self::TIER_EXTERNAL_TICKET && array_key_exists('allow_tickets', $policy) && ! $policy['allow_tickets']) {
-            return ['allowed' => false, 'tier' => $tier, 'reason' => 'External ticket creation is disabled by policy.'];
+        if ($category === self::CATEGORY_EXTERNAL_WRITE && array_key_exists('allow_tickets', $policy) && ! $policy['allow_tickets']) {
+            return [
+                'allowed' => false,
+                'tier' => $category,
+                'category' => $category,
+                'default_policy' => $defaultPolicy,
+                'requires_approval' => true,
+                'reason' => 'External writes (ticket/ITSM creation) are disabled by policy.',
+            ];
         }
-        if ($tier === self::TIER_APP_WRITE && array_key_exists('allow_app_writes', $policy) && ! $policy['allow_app_writes']) {
-            return ['allowed' => false, 'tier' => $tier, 'reason' => 'Application state writes are disabled by policy.'];
+        if ($category === self::CATEGORY_APPLICATION_WRITE && array_key_exists('allow_app_writes', $policy) && ! $policy['allow_app_writes']) {
+            return [
+                'allowed' => false,
+                'tier' => $category,
+                'category' => $category,
+                'default_policy' => $defaultPolicy,
+                'requires_approval' => false,
+                'reason' => 'Application state writes are disabled by user/corporate policy.',
+            ];
         }
 
-        return ['allowed' => true, 'tier' => $tier, 'reason' => 'Authorized.'];
+        return [
+            'allowed' => true,
+            'tier' => $category,
+            'category' => $category,
+            'default_policy' => $defaultPolicy,
+            'requires_approval' => $requiresApproval,
+            'reason' => 'Authorized.',
+        ];
     }
 
     /**

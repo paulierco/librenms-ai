@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 require_once __DIR__.'/../src/Services/SettingsStore.php';
+require_once __DIR__.'/../src/Services/ToolExecutionException.php';
 require_once __DIR__.'/../src/Services/McpClient.php';
 require_once __DIR__.'/../src/Services/LlmClient.php';
 require_once __DIR__.'/../src/Services/AiAgentService.php';
@@ -713,11 +714,12 @@ assert($c1 !== null && $c2 === null);
 @array_map('unlink', glob($waDir.'/*') ?: []);
 @rmdir($waDir);
 
-// P0 #2: Deny-by-default permission registry for unknown tools
+// P0 #2 & P1 3.4: Deny-by-default capability registry (no suffix guessing for external MCP tools)
 assert(WriteActionManager::isWriteTool('unknown_mystery_tool') === true);
 assert(WriteActionManager::isWriteTool('ext_foo__arbitrary_op') === true);
 assert(WriteActionManager::isWriteTool('devices_list') === false);
-assert(WriteActionManager::isWriteTool('ext_foo__inventory_get') === false);
+assert(WriteActionManager::isWriteTool('ext_foo__inventory_get') === true); // Undeclared external MCP tool fails closed even with _get suffix
+assert(WriteActionManager::isWriteTool('ext_foo__inventory_get', ['annotations' => ['readOnlyHint' => true]]) === false); // Declared read-only capability allowed
 
 // P0 #5: SSH Host-Key TOFU pinning & MITM mismatch rejection
 $khFile = tempnam(sys_get_temp_dir(), 'ai-kh-');
@@ -918,8 +920,9 @@ foreach (['availability', 'ports', 'vlans_and_lacp', 'routing_neighbors', 'nac_s
 }
 foreach (['change_snapshot_capture', 'change_snapshot_compare', 'change_snapshot_list'] as $chgTool) {
     assert(NativeLibreNmsToolset::handlesTool($chgTool) === true);
-    assert(WriteActionManager::isWriteTool($chgTool) === false);
 }
+assert(WriteActionManager::isWriteTool('change_snapshot_capture') === true && WriteActionManager::isApplicationWriteTool('change_snapshot_capture') === true);
+assert(WriteActionManager::isWriteTool('change_snapshot_compare') === false && WriteActionManager::isWriteTool('change_snapshot_list') === false);
 assert(in_array('/change-validate', array_column(SettingsStore::allRunbooks(), 'command'), true));
 echo "PASS Pre-Change & Post-Change Validation (8-domain diff, Semaphore integration & /change-validate)\n";
 
@@ -978,8 +981,10 @@ assert(count($handover['open_incidents']) === 1 && count($handover['recently_res
 
 foreach (['incident_sync_and_list', 'incident_get', 'incident_link_ticket', 'incident_shift_handover'] as $incTool) {
     assert(NativeLibreNmsToolset::handlesTool($incTool) === true);
-    assert(WriteActionManager::isWriteTool($incTool) === false);
 }
+assert(WriteActionManager::isWriteTool('incident_sync_and_list') === true && WriteActionManager::isApplicationWriteTool('incident_sync_and_list') === true);
+assert(WriteActionManager::isWriteTool('incident_link_ticket') === true && WriteActionManager::isApplicationWriteTool('incident_link_ticket') === true);
+assert(WriteActionManager::isWriteTool('incident_get') === false && WriteActionManager::isWriteTool('incident_shift_handover') === false);
 $rbInc = array_column(SettingsStore::allRunbooks(), 'command');
 assert(in_array('/incidents', $rbInc, true) && in_array('/incident-handover', $rbInc, true));
 echo "PASS Persistent AI Incident Investigation Engine (dedup, maintenance, ServiceNow, recovery PIR, recurring, handover)\n";
@@ -1009,7 +1014,7 @@ $pStorm = InvestigationOrchestrator::plan('Investigate broadcast storm and MAC f
 assert($pStorm !== null && $pStorm['intent'] === 'storm_loop_investigate');
 
 $pInc = InvestigationOrchestrator::plan('Show all open incidents (INC-AI)', [], $allAdv);
-assert($pInc !== null && $pInc['intent'] === 'incident_sync_and_list');
+assert($pInc !== null && $pInc['intent'] === 'incident_overview' && $pInc['calls'][0]['tool'] === 'incident_shift_handover');
 
 $pDev = InvestigationOrchestrator::plan('What is wrong with this device?', ['device_id' => 42], $allAdv);
 assert($pDev !== null && $pDev['intent'] === 'device_quick_evidence' && count($pDev['calls']) === 2);

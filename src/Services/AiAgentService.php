@@ -420,11 +420,14 @@ final class AiAgentService
             ? $allTools
             : self::selectToolsForQuery($allTools, $question, $pageContext);
 
-        // Strict allowlist of tools advertised to the LLM in this session (prevents unadvertised tool dispatch)
+        // Strict allowlist + capability metadata map of tools advertised to the LLM in this session
         $advertisedToolSet = [];
+        $advertisedToolMeta = [];
         foreach ($selectedTools as $st) {
             if (! empty($st['name'])) {
-                $advertisedToolSet[(string) $st['name']] = true;
+                $tName = (string) $st['name'];
+                $advertisedToolSet[$tName] = true;
+                $advertisedToolMeta[$tName] = $st;
             }
         }
 
@@ -518,6 +521,9 @@ final class AiAgentService
                 ]);
 
                 try {
+                    $toolMeta = $advertisedToolMeta[$toolName] ?? [];
+                    $toolCategory = SecurityGuardService::classifyToolCategory($toolName, $toolArgs, $toolMeta);
+
                     if (! isset($advertisedToolSet[$toolName])) {
                         $result = [
                             'text' => "Blocked: tool '{$toolName}' is not in the advertised toolset for this session.",
@@ -525,28 +531,28 @@ final class AiAgentService
                             'isError' => true,
                             'truncated' => false,
                         ];
-                    } elseif (WriteActionManager::isWriteTool($toolName)) {
-                        if (! $this->canWrite) {
+                    } elseif ($toolCategory === SecurityGuardService::CATEGORY_NETWORK_WRITE || $toolCategory === SecurityGuardService::CATEGORY_EXTERNAL_WRITE) {
+                        if ($toolCategory === SecurityGuardService::CATEGORY_NETWORK_WRITE && ! $this->canWrite) {
                             $result = [
-                                'text' => "Blocked: '{$toolName}' is a write action and LibreNMS AI is currently in Read-Only mode.",
+                                'text' => "Blocked: '{$toolName}' ({$toolCategory}) is blocked by default in Read-Only mode.",
                                 'images' => [],
                                 'isError' => true,
                                 'truncated' => false,
                             ];
-                        } elseif ($this->blockDestructive && WriteActionManager::isDestructiveTool($toolName)) {
+                        } elseif ($this->blockDestructive && WriteActionManager::isDestructiveTool($toolName, $toolMeta)) {
                             $result = [
                                 'text' => "Blocked: '{$toolName}' is a destructive delete/remove action blocked by the Destructive-Delete Guard in AI Settings.",
                                 'images' => [],
                                 'isError' => true,
                                 'truncated' => false,
                             ];
-                        } elseif ($this->requireWriteConfirmation) {
+                        } elseif ($this->requireWriteConfirmation || $toolCategory === SecurityGuardService::CATEGORY_EXTERNAL_WRITE) {
                             $extSlug = isset($extraToolMap[$toolName]) ? $extraToolMap[$toolName]['slug'] : null;
                             $extOrig = isset($extraToolMap[$toolName]) ? $extraToolMap[$toolName]['orig'] : null;
-                            $queued = $writeMgr->queue($this->userId, $toolName, $toolArgs, $extSlug, $extOrig);
+                            $queued = $writeMgr->queue($this->userId, $toolName, $toolArgs, $extSlug, $extOrig, $this->username);
                             $pendingActions[] = $queued;
                             $result = [
-                                'text' => "Write action queued for human administrator approval (action_id={$queued['id']}). Do NOT claim it has executed yet; clearly explain the proposed change and ask the administrator to click Approve in the UI.",
+                                'text' => "Action ({$toolCategory}) queued for human approval (action_id={$queued['id']}). Do NOT claim it has executed yet; clearly explain the proposed change and ask an authorized user to click Approve in the UI.",
                                 'images' => [],
                                 'isError' => false,
                                 'truncated' => false,
@@ -558,7 +564,7 @@ final class AiAgentService
                             } elseif ($this->mcp !== null) {
                                 $result = $this->mcp->callTool($toolName, $toolArgs, $this->maxToolChars);
                             } else {
-                                throw new \RuntimeException("Write tool '{$toolName}' requires LibreNMS-MCP.");
+                                throw ToolExecutionException::toolUnavailable("Write tool '{$toolName}' requires LibreNMS-MCP.");
                             }
                             WriteActionManager::logAuditEvent($this->username, $toolName, $toolArgs, empty($result['isError']));
                         }
@@ -767,12 +773,13 @@ final class AiAgentService
                             $result = $this->nativeTools->callTool($toolName, $toolArgs, $this->maxToolChars);
                         } catch (Throwable $nativeErr) {
                             $isGraph = in_array($toolName, ['device_graph', 'port_graph', 'sensor_graph'], true);
-                            $isAuthDenied = $nativeErr->getCode() === 403 || stripos($nativeErr->getMessage(), 'access denied') !== false;
-                            // NEVER fall back to MCP on RBAC/authorization failures
-                            if (! $isGraph && ! $isAuthDenied && $this->mcp !== null && $this->dataBackend === SettingsStore::BACKEND_NATIVE_FIRST) {
+                            $typedErr = ToolExecutionException::classify($nativeErr);
+                            // ONLY availability-related failures (TOOL_UNAVAILABLE, TIMEOUT) may fall back to MCP.
+                            // Authorization (UNAUTHORIZED, FORBIDDEN), INVALID_ARGUMENTS, NOT_FOUND, and INTERNAL_ERROR MUST terminate.
+                            if (! $isGraph && $typedErr->isFallbackEligible() && $this->mcp !== null && $this->dataBackend === SettingsStore::BACKEND_NATIVE_FIRST) {
                                 $result = $this->mcp->callTool($toolName, $toolArgs, $this->maxToolChars);
                             } else {
-                                throw $nativeErr;
+                                throw $typedErr;
                             }
                         }
                     } elseif ($this->mcp !== null) {

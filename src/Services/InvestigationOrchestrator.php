@@ -134,13 +134,13 @@ final class InvestigationOrchestrator
             $intent = 'incident_find_similar';
             $calls[] = ['tool' => 'incident_find_similar', 'args' => ['query' => trim(str_ireplace('/find-similar', '', $q)) ?: 'outage']];
         }
-        // 8. Persistent consolidated incidents
+        // 8. Persistent consolidated incidents (strictly read-only handover/listing — never mutates incident store)
         elseif (
             str_contains($lower, '/incidents')
             || preg_match('/\b(open\s+incidents|consolidated\s+incidents|active\s+incidents|inc-ai)\b/', $lower) === 1
         ) {
-            $intent = 'incident_sync_and_list';
-            $calls[] = ['tool' => 'incident_sync_and_list', 'args' => ['status' => 'open']];
+            $intent = 'incident_overview';
+            $calls[] = ['tool' => 'incident_shift_handover', 'args' => []];
         }
         // 9. Device-page quick evidence bundle (when viewing a specific device)
         elseif (

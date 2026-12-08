@@ -13,12 +13,14 @@ require_once __DIR__.'/../src/Services/DeviceSshService.php';
 require_once __DIR__.'/../src/Services/ScheduledJobStore.php';
 require_once __DIR__.'/../src/Services/BackgroundInvestigationStore.php';
 require_once __DIR__.'/../src/Services/InvestigationOrchestrator.php';
+require_once __DIR__.'/../src/Services/ToolExecutionException.php';
 
 use LibreNMS\Plugins\Ai\Services\BackgroundInvestigationStore;
 use LibreNMS\Plugins\Ai\Services\DeviceSshService;
 use LibreNMS\Plugins\Ai\Services\InvestigationOrchestrator;
 use LibreNMS\Plugins\Ai\Services\ScheduledJobStore;
 use LibreNMS\Plugins\Ai\Services\SecurityGuardService;
+use LibreNMS\Plugins\Ai\Services\ToolExecutionException;
 use LibreNMS\Plugins\Ai\Services\WriteActionManager;
 
 // 1. Authorization & 4-Tier Action Separation
@@ -234,4 +236,56 @@ assert(! str_contains($agentSrc, '$system .= "\n\n".$collected[\'evidence_prompt
 assert(str_contains($agentSrc, 'SecurityGuardService::processEvidenceOutput('));
 assert(str_contains($agentSrc, 'SecurityGuardService::validateFinalResponse('));
 echo "PASS Unified evidence sanitization pipeline, prompt-injection neutralization & system-prompt isolation\n";
+
+// 9. 5-Category Capability-Based Tool Permission Model (P1 3.4)
+assert(SecurityGuardService::classifyToolCategory('device_ports') === SecurityGuardService::CATEGORY_NETWORK_READ);
+assert(SecurityGuardService::classifyToolCategory('incident_get') === SecurityGuardService::CATEGORY_APPLICATION_READ);
+assert(SecurityGuardService::classifyToolCategory('memory_save') === SecurityGuardService::CATEGORY_APPLICATION_WRITE);
+assert(SecurityGuardService::classifyToolCategory('change_snapshot_capture') === SecurityGuardService::CATEGORY_APPLICATION_WRITE);
+assert(SecurityGuardService::classifyToolCategory('incident_sync_and_list') === SecurityGuardService::CATEGORY_APPLICATION_WRITE);
+assert(SecurityGuardService::classifyToolCategory('incident_link_ticket', ['auto_create' => true]) === SecurityGuardService::CATEGORY_EXTERNAL_WRITE);
+assert(SecurityGuardService::classifyToolCategory('device_update') === SecurityGuardService::CATEGORY_NETWORK_WRITE);
+// State-changing ops are NO LONGER classified as safe reads
+assert(WriteActionManager::isWriteTool('memory_save') === true);
+assert(WriteActionManager::isWriteTool('change_snapshot_capture') === true);
+assert(WriteActionManager::isWriteTool('incident_sync_and_list') === true);
+// Suffix guessing is eliminated for external MCP tools: must declare capability metadata
+assert(SecurityGuardService::classifyToolCategory('ext_mcp25__switch_config_get') === SecurityGuardService::CATEGORY_NETWORK_WRITE);
+assert(SecurityGuardService::classifyToolCategory('ext_mcp25__switch_config_get', [], ['annotations' => ['readOnlyHint' => true]]) === SecurityGuardService::CATEGORY_NETWORK_READ);
+assert(SecurityGuardService::classifyToolCategory('ext_mcp25__switch_config_get', [], ['annotations' => ['readOnlyHint' => true, 'destructiveHint' => true]]) === SecurityGuardService::CATEGORY_NETWORK_WRITE);
+assert(SecurityGuardService::classifyToolCategory('ext_snow__open_ticket', [], ['capabilities' => ['external_write']]) === SecurityGuardService::CATEGORY_EXTERNAL_WRITE);
+assert(SecurityGuardService::defaultPolicyForCategory(SecurityGuardService::CATEGORY_NETWORK_READ) === 'allow');
+assert(SecurityGuardService::defaultPolicyForCategory(SecurityGuardService::CATEGORY_APPLICATION_READ) === 'allow');
+assert(SecurityGuardService::defaultPolicyForCategory(SecurityGuardService::CATEGORY_APPLICATION_WRITE) === 'user_policy');
+assert(SecurityGuardService::defaultPolicyForCategory(SecurityGuardService::CATEGORY_EXTERNAL_WRITE) === 'approval');
+assert(SecurityGuardService::defaultPolicyForCategory(SecurityGuardService::CATEGORY_NETWORK_WRITE) === 'block');
+echo "PASS 5-category capability-based tool permission model (no suffix guessing, state-changing ops classified as writes)\n";
+
+// 10. Typed Error Taxonomy & Strict Availability-Only Fallback (P1 3.5)
+$err401 = ToolExecutionException::fromHttpStatus(401, 'Unauthorized');
+$err403 = ToolExecutionException::fromHttpStatus(403, 'Forbidden');
+$err404 = ToolExecutionException::fromHttpStatus(404, 'Not found');
+$err400 = ToolExecutionException::fromHttpStatus(400, 'Bad args');
+$err500 = ToolExecutionException::fromHttpStatus(500, 'Internal error');
+$err503 = ToolExecutionException::fromHttpStatus(503, 'Service unavailable');
+$err504 = ToolExecutionException::fromHttpStatus(504, 'Gateway timeout');
+assert($err401->getErrorCategory() === ToolExecutionException::UNAUTHORIZED && $err401->isAuthorizationError() === true && $err401->isFallbackEligible() === false);
+assert($err403->getErrorCategory() === ToolExecutionException::FORBIDDEN && $err403->isAuthorizationError() === true && $err403->isFallbackEligible() === false);
+assert($err404->getErrorCategory() === ToolExecutionException::NOT_FOUND && $err404->isFallbackEligible() === false);
+assert($err400->getErrorCategory() === ToolExecutionException::INVALID_ARGUMENTS && $err400->isFallbackEligible() === false);
+assert($err500->getErrorCategory() === ToolExecutionException::INTERNAL_ERROR && $err500->isFallbackEligible() === false);
+assert($err503->getErrorCategory() === ToolExecutionException::TOOL_UNAVAILABLE && $err503->isFallbackEligible() === true);
+assert($err504->getErrorCategory() === ToolExecutionException::TIMEOUT && $err504->isFallbackEligible() === true);
+
+// MCP JSON-RPC error classification & HTTP 200 embedded auth error detection
+$mcpAuth = ToolExecutionException::fromMcpError(['code' => -32003, 'message' => 'Insufficient scope', 'data' => ['http_status' => 403]], 'tools/call');
+assert($mcpAuth->getErrorCategory() === ToolExecutionException::FORBIDDEN && $mcpAuth->isFallbackEligible() === false);
+$mcpMethodMissing = ToolExecutionException::fromMcpError(['code' => -32601, 'message' => 'Method not found'], 'tools/call');
+assert($mcpMethodMissing->getErrorCategory() === ToolExecutionException::TOOL_UNAVAILABLE && $mcpMethodMissing->isFallbackEligible() === true);
+$http200Auth = ToolExecutionException::inspectToolResult(['isError' => false, 'text' => '{"status":403,"error_code":"FORBIDDEN","error":"Device access denied"}']);
+assert($http200Auth !== null && $http200Auth->getErrorCategory() === ToolExecutionException::FORBIDDEN && $http200Auth->isFallbackEligible() === false);
+$http200Unauth = ToolExecutionException::inspectToolResult(['isError' => true, 'text' => '401 Unauthorized: invalid API token']);
+assert($http200Unauth !== null && $http200Unauth->getErrorCategory() === ToolExecutionException::UNAUTHORIZED && $http200Unauth->isFallbackEligible() === false);
+assert(str_contains($agentSrc, 'ToolExecutionException::classify($nativeErr)') && str_contains($agentSrc, 'isFallbackEligible()'));
+echo "PASS Typed error taxonomy (7 categories) & strict availability-only fallback\n";
 echo "All security & concurrency tests passed.\n";
