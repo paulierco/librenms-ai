@@ -757,9 +757,8 @@
         }).join('');
 
         win.document.write(
-            '<!doctype html><html><head><meta charset="utf-8"><title>' + esc(title) + '</title>' +
-            '@include('ai_plugin::partials.ai-shared-js')
-<style>' +
+            '<!doctype html><html><head><meta charset="utf-8"><base href="' + esc(window.location.origin + '/') + '"><title>' + esc(title) + '</title>' +
+            '<style>' +
             'body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;color:#111827;margin:28px 34px;line-height:1.5;font-size:13px;}' +
             '.hdr{border-bottom:2px solid #4f46e5;padding-bottom:10px;margin-bottom:18px;display:flex;justify-content:space-between;align-items:flex-end;}' +
             '.hdr h1{margin:0;font-size:20px;color:#1e1b4b;}' +

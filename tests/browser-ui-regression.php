@@ -28,4 +28,6 @@ assert(str_contains($drawer, 'getDrawerCsrf()'));
 // Regression guard for v2.6.2 bug: ensure no bare `'X-CSRF-TOKEN': csrf` remains in drawer
 assert(! str_contains($drawer, "'X-CSRF-TOKEN': csrf,") && ! str_contains($drawer, "'X-CSRF-TOKEN': csrf }"));
 
+assert(! str_contains($fullChat, "'@include(")); // Never embed Blade @include inside a JS string
+assert(substr_count($fullChat, "ai-shared-js") === 1);
 echo "PASS Browser UI & front-end regression tests (shared JS, 3 modes, cancel, evidence JSON, regenerate, drawer CSRF)\n";
