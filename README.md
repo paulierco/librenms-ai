@@ -27,7 +27,7 @@ A native LibreNMS v2 Composer plugin (`community/librenms-ai`) bringing **autono
 
 ### 1. Embedded UI Surfaces
 - **Top-Bar `AI` Button & Slide-Over Drawer:** Context-aware sparkle **AI** button next to `Alerts` on every LibreNMS page (auto-detects `device_id`, `port_id`, or `alert_id` from the URL), toggleable from anywhere via **`Alt+A`** or **`Ctrl+Shift+K`**.
-- **Full-Page AI Workspace (`/plugin/ai`):** Live RBAC-scoped **Active Alerts** sidebar, per-user private **Chat History** (search, pin, delete), **Auto Feed** inbox (`ai:watch`, `ai:digest` & scheduled jobs), **💡 Memories** manager, **My Prefs**, **AI Persona** & **Model Profile** selectors, **`@device`** hostname autocomplete, file/PDF attachments, clickable **Follow-Up Chips**, **Mermaid.js** topology diagrams, compact click-to-zoom **inline RRD graphs**, downloadable code-block scripts (`.yml`/`.sh`/`.cfg`), and progressive streaming replies.
+- **Full-Page AI Workspace (`/plugin/ai`):** **3 Investigation Modes** (⚡ **Quick Ask**, 🔍 **Investigate**, 🧠 **Deep Analysis**), **Cancel** active investigation (`AbortController`), **Compare 2 Devices/Ports**, **Export Raw Evidence (`.json`)**, **Regenerate Explanation** without repeating data collection, **Source Freshness & Execution Time** badges, shared front-end JS partial (`partials/ai-shared-js.blade.php`), live RBAC-scoped **Active Alerts** sidebar, per-user private **Chat History** (search, pin, delete), **Auto Feed** inbox (`ai:watch`, `ai:digest` & scheduled jobs), **💡 Memories** manager, **My Prefs**, **AI Persona** & **Model Profile** selectors, **`@device`** hostname autocomplete, file/PDF attachments, clickable **Follow-Up Chips**, **Mermaid.js** topology diagrams, compact click-to-zoom **inline RRD graphs**, downloadable code-block scripts (`.yml`/`.sh`/`.cfg`), and progressive streaming replies.
 - **Native Device AI Tab (`/device/{id}/ai`):** 1-click **Diagnose**, **Timeline**, **Topology Map**, **Upgrade Check**, **Save to Notes** (appends timestamped RCA to LibreNMS `devices.notes`), and full **Copy / PDF / `.md` / Save Pattern / Remember / Share / 👍 / 👎** action bar.
 - **Native Port-Page AI Tab:** Port-focused AI troubleshooting right on any interface page with inline `port_bits`/`port_errors` RRD graphs and **Copy / PDF / `.md`** export.
 - **Native Dashboard Widget:** Click **Add Widgets → LibreNMS AI Assistant** on any LibreNMS Dashboard for 1-click Morning Briefings, Alert Correlation, Self-Health checks, and Quick Ask.
@@ -123,7 +123,7 @@ Run as the `librenms` user from `/opt/librenms`:
 
 ```bash
 composer config --global repositories.librenms-ai '{"type":"vcs","url":"https://github.com/paulierco/librenms-ai.git","no-api":true}'
-./lnms plugin:add community/librenms-ai 2.18.0
+./lnms plugin:add community/librenms-ai 2.19.0
 php artisan config:clear && php artisan view:clear && php artisan route:clear
 ```
 

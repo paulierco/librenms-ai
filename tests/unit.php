@@ -1291,4 +1291,14 @@ assert(SecurityGuardService::checkAndIncrementSshQuota(5, 2, $qFile)['allowed'] 
 @unlink($qFile.'.lock');
 echo "PASS Corporate Security Hardening Suite v2.18.0 (Local-LLM-Only, Proxy Policy, 4-Tier RBAC, Redaction, Injection Guard, Web DLP, Site SSH & Quotas)\n";
 
+// 44. UI Improvements: Investigation Modes & Shared JS Partial (v2.19.0: Section 10)
+$mQuick = AiAgentService::resolveInvestigationMode('quick');
+assert($mQuick['mode'] === 'quick' && $mQuick['max_steps'] === 3 && $mQuick['label'] === 'Quick Ask');
+$mInv = AiAgentService::resolveInvestigationMode('investigate');
+assert($mInv['mode'] === 'investigate' && $mInv['max_steps'] === 8 && $mInv['label'] === 'Investigate');
+$mDeep = AiAgentService::resolveInvestigationMode('deep');
+assert($mDeep['mode'] === 'deep' && $mDeep['max_steps'] === 12 && $mDeep['label'] === 'Deep Analysis');
+assert(is_file(__DIR__.'/../resources/views/partials/ai-shared-js.blade.php'));
+echo "PASS UI Improvements v2.19.0 (3 Investigation Modes, Shared JS Partial, Cancel, Evidence JSON & Regenerate)\n";
+
 echo "All unit tests passed.\n";

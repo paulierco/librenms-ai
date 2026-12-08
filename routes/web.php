@@ -31,6 +31,9 @@ Route::middleware(['web', 'auth'])->prefix('plugin/ai')->name('ai_plugin.')->gro
     Route::post('/chat/stream', [AiChatController::class, 'chatStream'])
         ->name('chat.stream');
 
+    Route::post('/chat/regenerate', [AiChatController::class, 'regenerateExplanation'])
+        ->name('chat.regenerate');
+
     // Lightweight status & active alerts feed for the drawer
     Route::get('/context', [AiChatController::class, 'context'])
         ->name('context');

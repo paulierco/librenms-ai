@@ -21,6 +21,7 @@ use LibreNMS\Plugins\Ai\Services\DeviceSshService;
 use LibreNMS\Plugins\Ai\Services\DigestService;
 use LibreNMS\Plugins\Ai\Services\FeedbackStore;
 use LibreNMS\Plugins\Ai\Services\KnowledgeStore;
+use LibreNMS\Plugins\Ai\Services\LlmClient;
 use LibreNMS\Plugins\Ai\Services\McpClient;
 use LibreNMS\Plugins\Ai\Services\SecurityGuardService;
 use LibreNMS\Plugins\Ai\Services\SettingsStore;
@@ -689,8 +690,9 @@ final class AiChatController extends Controller
 
             $modelProfile = isset($validated['model_profile']) ? (string) $validated['model_profile'] : null;
             $personaId = trim((string) $request->input('persona_id', '')) ?: null;
+            $investigationMode = trim((string) $request->input('investigation_mode', '')) ?: null;
             $userPrefs = (new UserPreferencesStore())->getForUser($userId);
-            $agent = AiAgentService::fromSettings($request->user(), $modelProfile, $userPrefs, $personaId);
+            $agent = AiAgentService::fromSettingsForQuery($request->user(), (string) $validated['message'], $pageContext, $modelProfile, $userPrefs, $personaId, $investigationMode);
             $result = $agent->ask(
                 question: (string) $validated['message'],
                 history: $history,
@@ -734,6 +736,8 @@ final class AiChatController extends Controller
                 'conversation_title' => $savedConv['title'] ?? '',
                 'reply' => $result['reply'],
                 'tools_used' => $result['tools_used'],
+                'evidence_links' => $result['evidence_links'] ?? [],
+                'execution_meta' => $result['execution_meta'] ?? null,
                 'images' => $result['images'],
                 'followups' => $result['followups'] ?? [],
                 'matched_skills' => $result['matched_skills'] ?? [],
@@ -778,6 +782,7 @@ final class AiChatController extends Controller
         $conversationId = isset($validated['conversation_id']) ? (string) $validated['conversation_id'] : null;
         $modelProfile = isset($validated['model_profile']) ? (string) $validated['model_profile'] : null;
         $personaId = trim((string) $request->input('persona_id', '')) ?: null;
+        $investigationMode = trim((string) $request->input('investigation_mode', '')) ?: null;
         $attIds = is_array($validated['attachment_ids'] ?? null) ? $validated['attachment_ids'] : [];
         $pageContext = is_array($validated['context'] ?? null) ? $validated['context'] : [];
         if ($attIds !== [] && $userId > 0) {
@@ -787,7 +792,7 @@ final class AiChatController extends Controller
             }
         }
 
-        return new StreamedResponse(function () use ($user, $userId, $message, $conversationId, $modelProfile, $personaId, $pageContext): void {
+        return new StreamedResponse(function () use ($user, $userId, $message, $conversationId, $modelProfile, $personaId, $investigationMode, $pageContext): void {
             $sendSse = static function (string $event, array $payload): void {
                 echo "event: {$event}\n";
                 echo 'data: '.json_encode($payload, JSON_UNESCAPED_SLASHES)."\n\n";
@@ -848,7 +853,7 @@ final class AiChatController extends Controller
                 }
 
                 $userPrefs = (new UserPreferencesStore())->getForUser($userId);
-                $agent = AiAgentService::fromSettings($user, $modelProfile, $userPrefs, $personaId);
+                $agent = AiAgentService::fromSettingsForQuery($user, $message, $pageContext, $modelProfile, $userPrefs, $personaId, $investigationMode);
                 $result = $agent->ask(
                     question: $message,
                     history: $history,
@@ -1240,5 +1245,53 @@ final class AiChatController extends Controller
         $ok = (new BackgroundInvestigationStore())->cancel($jobId, $this->resolveUserId($user), SettingsStore::isAdminUser($user));
 
         return response()->json(['ok' => $ok], $ok ? 200 : 404);
+    }
+
+    /**
+     * Regenerates an explanation directly from previously collected evidence without repeating
+     * any LibreNMS / plugin / MCP tool calls (v2.19.0 — Section 10).
+     */
+    public function regenerateExplanation(Request $request): JsonResponse
+    {
+        abort_unless(AiServiceProvider::isEnabled(), 404);
+        abort_unless(SettingsStore::canUserUseAi($request->user()), 403);
+
+        $validated = $request->validate([
+            'question' => ['required', 'string', 'max:4000'],
+            'previous_reply' => ['required', 'string', 'max:24000'],
+            'style' => ['nullable', 'string', 'in:concise,detailed,executive'],
+            'model_profile' => ['nullable', 'string', 'max:64'],
+        ]);
+
+        $style = (string) ($validated['style'] ?? 'concise');
+        $stylePrompt = match ($style) {
+            'detailed' => 'Provide a deeper technical breakdown with exact CLI verification steps.',
+            'executive' => 'Write a brief executive/NOC shift summary focusing on impact, probable root cause, and next actions.',
+            default => 'Rewrite more concisely and clearly with bullet points: Confirmed evidence, Missing info, Hypotheses, and Recommended actions.',
+        };
+
+        try {
+            $cfg = SettingsStore::resolveLlmConfig(isset($validated['model_profile']) ? (string) $validated['model_profile'] : null);
+            $llm = LlmClient::fromSettings($cfg);
+            $res = $llm->chat(
+                'You are LibreNMS AI. Re-explain the existing investigation below using ONLY the already-collected evidence. Do NOT invent new metrics or claim new tool calls. '.$stylePrompt,
+                [
+                    [
+                        'role' => 'user',
+                        'content' => "Original question:\n".$validated['question']."\n\nPreviously collected analysis & evidence:\n".$validated['previous_reply'],
+                    ],
+                ],
+                []
+            );
+
+            return response()->json([
+                'ok' => true,
+                'reply' => trim((string) ($res['content'] ?? '')),
+                'regenerated_without_collection' => true,
+                'style' => $style,
+            ]);
+        } catch (Throwable $e) {
+            return response()->json(['ok' => false, 'error' => $e->getMessage()], 500);
+        }
     }
 }

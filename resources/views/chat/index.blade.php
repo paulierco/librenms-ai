@@ -175,6 +175,14 @@
                 <div id="ai-chat-messages" style="flex:1; min-height:0; overflow-y:auto; padding:16px; display:flex; flex-direction:column; gap:12px;"></div>
                 <div class="panel-footer" style="flex-shrink:0;position:relative;">
                     <div id="ai-slash-menu" style="display:none;position:absolute;left:12px;right:12px;bottom:100%;margin-bottom:4px;z-index:50;background:#fff;border:1px solid #d1d5db;border-radius:6px;box-shadow:0 -4px 16px rgba(0,0,0,0.14);max-height:220px;overflow-y:auto;font-size:12px;"></div>
+                    <div id="ai-mode-bar" style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;justify-content:space-between;margin-bottom:8px;font-size:12px;">
+                        <div class="btn-group btn-group-xs" role="group" aria-label="Investigation Mode">
+                            <button type="button" class="btn btn-default ai-mode-btn" data-mode="quick" title="Fast inventory questions and lookups (3 steps)"><i class="fa fa-bolt"></i> Quick Ask</button>
+                            <button type="button" class="btn btn-primary ai-mode-btn" data-mode="investigate" title="Multi-system troubleshooting and evidence collection (8 steps)"><i class="fa fa-search"></i> Investigate</button>
+                            <button type="button" class="btn btn-default ai-mode-btn" data-mode="deep" title="Complex incidents, multi-hop correlation &amp; historical analysis (12 steps)"><i class="fa fa-sitemap"></i> Deep Analysis</button>
+                        </div>
+                        <button type="button" id="ai-compare-btn" class="btn btn-default btn-xs" title="Compare two devices or ports side by side"><i class="fa fa-columns"></i> Compare 2 Devices/Ports</button>
+                    </div>
                     <div id="ai-attached-chips" style="display:none;flex-wrap:wrap;gap:6px;margin-bottom:8px;"></div>
                     <input type="file" id="ai-file-input" style="display:none;" accept=".pdf,.txt,.log,.cfg,.conf,.md,.csv,.json,.yaml,.yml,.xml,.png,.jpg,.jpeg,.webp">
                     <form id="ai-chat-form" style="display:flex;gap:8px;align-items:center;">
@@ -204,6 +212,9 @@
                                @if(!$isConfigured) disabled @endif>
                         <button type="submit" id="ai-chat-submit" class="btn btn-primary" @if(!$isConfigured) disabled @endif>
                             <i class="fa fa-paper-plane"></i> Ask
+                        </button>
+                        <button type="button" id="ai-chat-cancel" class="btn btn-danger" style="display:none;" title="Cancel active investigation">
+                            <i class="fa fa-stop"></i> Cancel
                         </button>
                     </form>
                 </div>
@@ -400,6 +411,7 @@
     </div>
 </div>
 
+@include('ai_plugin::partials.ai-shared-js')
 <style>
 @keyframes lnmsAiPulse {
     0%, 80%, 100% { opacity: 0.25; transform: scale(0.85); }
@@ -732,7 +744,8 @@
 
         win.document.write(
             '<!doctype html><html><head><meta charset="utf-8"><title>' + esc(title) + '</title>' +
-            '<style>' +
+            '@include('ai_plugin::partials.ai-shared-js')
+<style>' +
             'body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;color:#111827;margin:28px 34px;line-height:1.5;font-size:13px;}' +
             '.hdr{border-bottom:2px solid #4f46e5;padding-bottom:10px;margin-bottom:18px;display:flex;justify-content:space-between;align-items:flex-end;}' +
             '.hdr h1{margin:0;font-size:20px;color:#1e1b4b;}' +
@@ -843,6 +856,64 @@
 
                 bar.appendChild(copyAns);
                 bar.appendChild(pdfAns);
+
+                if (tools && tools.length && window.LnmsAiShared) {
+                    const evBtn = document.createElement('button');
+                    evBtn.type = 'button';
+                    evBtn.className = 'btn btn-default btn-xs';
+                    evBtn.title = 'Export raw tool evidence, timings & links as JSON';
+                    evBtn.innerHTML = '<i class="fa fa-file-code-o"></i> Evidence JSON';
+                    evBtn.addEventListener('click', function () {
+                        const lastUser = currentMessages.slice().reverse().find(function (m) { return m.role === 'user'; });
+                        window.LnmsAiShared.exportRawEvidence({
+                            question: lastUser ? lastUser.content : '',
+                            reply: rawContent,
+                            tools_used: tools
+                        });
+                    });
+                    bar.appendChild(evBtn);
+                }
+
+                if (window.LnmsAiShared) {
+                    const regBtn = document.createElement('button');
+                    regBtn.type = 'button';
+                    regBtn.className = 'btn btn-default btn-xs';
+                    regBtn.title = 'Regenerate explanation without repeating data collection';
+                    regBtn.innerHTML = '<i class="fa fa-refresh"></i> Regenerate';
+                    regBtn.addEventListener('click', async function () {
+                        const lastUser = currentMessages.slice().reverse().find(function (m) { return m.role === 'user'; });
+                        regBtn.disabled = true;
+                        regBtn.innerHTML = '<i class="fa fa-spinner fa-spin"></i> Rewriting…';
+                        try {
+                            const r = await window.LnmsAiShared.regenerateExplanation(
+                                lastUser ? lastUser.content : '',
+                                rawContent,
+                                'concise',
+                                modelSelectEl ? modelSelectEl.value : null
+                            );
+                            if (r && r.ok && r.reply) {
+                                bodyEl.innerHTML = renderMd(r.reply);
+                                regBtn.innerHTML = '<i class="fa fa-check text-success"></i> Rewritten';
+                                setTimeout(function () { regBtn.disabled = false; regBtn.innerHTML = '<i class="fa fa-refresh"></i> Regenerate'; }, 1800);
+                            } else {
+                                regBtn.disabled = false;
+                                regBtn.innerHTML = '<i class="fa fa-refresh"></i> Regenerate';
+                            }
+                        } catch (e) {
+                            regBtn.disabled = false;
+                            regBtn.innerHTML = '<i class="fa fa-refresh"></i> Regenerate';
+                        }
+                    });
+                    bar.appendChild(regBtn);
+                }
+            }
+
+            if (tools && tools.length && window.LnmsAiShared) {
+                const freshBadge = document.createElement('span');
+                freshBadge.className = 'text-muted';
+                freshBadge.style.cssText = 'font-size:11px;margin-left:auto;';
+                freshBadge.textContent = window.LnmsAiShared.formatExecutionMeta(tools);
+                bar.appendChild(freshBadge);
             }
 
             if (tools && tools.length) {
@@ -1250,7 +1321,7 @@
         }
     }
 
-    async function streamRequest(payload, onProgress) {
+    async function streamRequest(payload, onProgress, abortSignal) {
         const res = await fetch(CHAT_STREAM_URL, {
             method: 'POST',
             headers: {
@@ -1258,7 +1329,8 @@
                 'Accept': 'text/event-stream',
                 'X-CSRF-TOKEN': CSRF
             },
-            body: JSON.stringify(payload)
+            body: JSON.stringify(payload),
+            signal: abortSignal
         });
         if (!res.ok || !res.body) {
             const fallback = await fetch(CHAT_URL, {
@@ -1299,11 +1371,52 @@
         return finalData || { ok: false, error: 'Empty response from server.' };
     }
 
+    let activeAbortCtrl = null;
+    const cancelBtnEl = document.getElementById('ai-chat-cancel');
+    if (cancelBtnEl) {
+        cancelBtnEl.addEventListener('click', function () {
+            if (activeAbortCtrl) {
+                activeAbortCtrl.abort();
+                activeAbortCtrl = null;
+            }
+        });
+    }
+
+    const modeBtns = document.querySelectorAll('.ai-mode-btn');
+    function syncModeButtons(activeMode) {
+        modeBtns.forEach(function (b) {
+            const isAct = b.getAttribute('data-mode') === activeMode;
+            b.className = 'btn btn-xs ai-mode-btn ' + (isAct ? 'btn-primary' : 'btn-default');
+        });
+    }
+    if (modeBtns.length && window.LnmsAiShared) {
+        syncModeButtons(window.LnmsAiShared.getInvestigationMode());
+        modeBtns.forEach(function (b) {
+            b.addEventListener('click', function () {
+                const next = window.LnmsAiShared.setInvestigationMode(b.getAttribute('data-mode'));
+                syncModeButtons(next);
+            });
+        });
+    }
+
+    const compareBtnEl = document.getElementById('ai-compare-btn');
+    if (compareBtnEl && window.LnmsAiShared) {
+        compareBtnEl.addEventListener('click', function () {
+            const a = window.prompt('First device or port (e.g. switch-a or switch-a 1/1/1):');
+            if (!a || !a.trim()) return;
+            const b = window.prompt('Second device or port (e.g. switch-b or switch-b 1/1/1):');
+            if (!b || !b.trim()) return;
+            send(window.LnmsAiShared.buildComparePrompt(a.trim(), b.trim()));
+        });
+    }
+
     async function send(text, extraCtx) {
         if (busy || !text.trim()) return;
         busy = true;
         submitEl.disabled = true;
+        if (cancelBtnEl) cancelBtnEl.style.display = 'inline-block';
         inputEl.value = '';
+        activeAbortCtrl = new AbortController();
 
         if (currentMessages.length === 0) msgsEl.innerHTML = '';
         appendBubble('user', esc(text));
@@ -1315,16 +1428,18 @@
 
         try {
             const personaSel = document.getElementById('ai-persona-select');
+            const invMode = window.LnmsAiShared ? window.LnmsAiShared.getInvestigationMode() : 'investigate';
             const data = await streamRequest({
                 message: text,
                 conversation_id: activeConvId,
                 model_profile: modelSelectEl ? modelSelectEl.value : 'default',
                 persona_id: personaSel ? personaSel.value : 'default',
+                investigation_mode: invMode,
                 attachment_ids: activeAttachmentIds,
                 context: ctx
             }, function (ev) {
                 if (statusSpan && ev.text) statusSpan.textContent = ev.text;
-            });
+            }, activeAbortCtrl.signal);
             loading.remove();
 
             if (!data || !data.ok) {
@@ -1438,6 +1553,8 @@
         } finally {
             busy = false;
             submitEl.disabled = false;
+            if (cancelBtnEl) cancelBtnEl.style.display = 'none';
+            activeAbortCtrl = null;
             inputEl.focus();
         }
     }

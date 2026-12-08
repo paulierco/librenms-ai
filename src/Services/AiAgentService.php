@@ -13,6 +13,39 @@ use Throwable;
  */
 final class AiAgentService
 {
+    public const MODE_QUICK = 'quick';
+    public const MODE_INVESTIGATE = 'investigate';
+    public const MODE_DEEP = 'deep';
+
+    /**
+     * Resolves one of the three UI Investigation Modes (v2.19.0 — Section 10).
+     *
+     * @return array{mode: string, label: string, max_steps: int, routing_hint: string}
+     */
+    public static function resolveInvestigationMode(?string $mode): array
+    {
+        return match (strtolower(trim((string) $mode))) {
+            self::MODE_QUICK => [
+                'mode' => self::MODE_QUICK,
+                'label' => 'Quick Ask',
+                'max_steps' => 3,
+                'routing_hint' => 'fast',
+            ],
+            self::MODE_DEEP => [
+                'mode' => self::MODE_DEEP,
+                'label' => 'Deep Analysis',
+                'max_steps' => 12,
+                'routing_hint' => 'strong_reasoning',
+            ],
+            default => [
+                'mode' => self::MODE_INVESTIGATE,
+                'label' => 'Investigate',
+                'max_steps' => 8,
+                'routing_hint' => 'balanced',
+            ],
+        };
+    }
+
     /** Core tools always available in smart filter mode. */
     private const CORE_TOOLS = [
         'alerts_get',
@@ -131,8 +164,10 @@ final class AiAgentService
         array $pageContext = [],
         ?string $modelProfileId = null,
         array $userPrefs = [],
-        ?string $personaId = null
+        ?string $personaId = null,
+        ?string $investigationMode = null
     ): self {
+        $modeSpec = self::resolveInvestigationMode($investigationMode);
         $persona = SettingsStore::findPersona($personaId);
         $rawProfile = ($modelProfileId !== null && $modelProfileId !== '' && $modelProfileId !== 'default')
             ? $modelProfileId
@@ -143,7 +178,10 @@ final class AiAgentService
         $effectiveProfile = $rawProfile;
         if ($rawProfile === 'auto' && trim($question) !== '') {
             $allCfg = SettingsStore::all();
-            $routed = ModelRouterService::route($question, (array) ($allCfg['model_profiles'] ?? []), $pageContext);
+            $routeQuery = $modeSpec['mode'] === self::MODE_DEEP
+                ? 'deep outage root cause '.$question
+                : ($modeSpec['mode'] === self::MODE_QUICK ? 'find device quick '.$question : $question);
+            $routed = ModelRouterService::route($routeQuery, (array) ($allCfg['model_profiles'] ?? []), $pageContext);
             $effectiveProfile = $routed['profile_id'] ?? 'default';
         }
         $cfg = SettingsStore::resolveLlmConfig($effectiveProfile);
@@ -184,7 +222,7 @@ final class AiAgentService
         return new self(
             mcp: $mcpClient,
             llm: LlmClient::fromSettings($cfg),
-            maxSteps: (int) ($cfg['max_tool_steps'] ?? 8),
+            maxSteps: $investigationMode !== null ? $modeSpec['max_steps'] : (int) ($cfg['max_tool_steps'] ?? 8),
             maxToolChars: (int) ($cfg['max_tool_chars'] ?? 14000),
             toolFilterMode: (string) ($cfg['tool_filter_mode'] ?? SettingsStore::FILTER_SMART),
             systemPrompt: (string) ($cfg['system_prompt'] ?? SettingsStore::DEFAULT_SYSTEM_PROMPT),
@@ -882,10 +920,20 @@ final class AiAgentService
             $cleanReply .= EvidenceFormatter::renderLinksMarkdown($evidenceLinks);
         }
 
+        $totalToolMs = 0;
+        foreach ($toolsUsed as $tu) {
+            $totalToolMs += (int) ($tu['duration_ms'] ?? 0);
+        }
+
         return [
             'reply' => $cleanReply !== '' ? $cleanReply : 'I could not generate a response from the configured LLM.',
             'tools_used' => $toolsUsed,
             'evidence_links' => $evidenceLinks,
+            'execution_meta' => [
+                'fetched_at' => gmdate('c'),
+                'total_tool_ms' => $totalToolMs,
+                'tool_count' => count($toolsUsed),
+            ],
             'images' => $images,
             'followups' => $extracted['followups'],
             'matched_skills' => array_map(static fn (array $s): string => $s['id'], $matchedSkills),

@@ -1,5 +1,6 @@
 <a href="{{ route('ai_plugin.index') }}"><i class="fa fa-magic fa-fw fa-lg" aria-hidden="true"></i> LibreNMS AI</a>
 @if(!empty($navbar_button))
+@include('ai_plugin::partials.ai-shared-js')
 <script>
 (function () {
     if (window.__lnmsAiBootstrapped) return;
