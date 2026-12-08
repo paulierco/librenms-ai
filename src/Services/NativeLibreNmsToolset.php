@@ -98,6 +98,9 @@ final class NativeLibreNmsToolset
             'vlan_consistency_audit',
             'storm_loop_investigate',
             'optical_predictive_analysis',
+            'change_snapshot_capture',
+            'change_snapshot_compare',
+            'change_snapshot_list',
         ];
     }
 
@@ -663,6 +666,47 @@ final class NativeLibreNmsToolset
                     ],
                 ],
             ],
+            [
+                'name' => 'change_snapshot_capture',
+                'description' => 'Pre-Change / Post-Change Snapshot Capture (Semaphore-integrated): captures and persists a deterministic 8-domain baseline (Port status, VLANs & LACP, OSPF/BGP neighbors, NAC sessions, Device availability/alerts, CPU/Memory, LLDP topology, Oxidized config hash) before or after a Semaphore/Ansible network change.',
+                'inputSchema' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'device_id' => ['type' => 'integer', 'description' => 'Single target device_id'],
+                        'device_ids' => ['type' => 'array', 'items' => ['type' => 'integer'], 'description' => 'Multiple target device_ids (up to 50)'],
+                        'hostname_contains' => ['type' => 'string', 'description' => 'Site or hostname substring filter'],
+                        'phase' => ['type' => 'string', 'enum' => ['pre', 'post'], 'description' => 'Snapshot phase (default: pre)'],
+                        'change_label' => ['type' => 'string', 'description' => 'Human-readable change ticket or description'],
+                        'semaphore_project_id' => ['type' => 'integer', 'description' => 'Optional Semaphore project ID'],
+                        'semaphore_task_id' => ['type' => 'integer', 'description' => 'Optional Semaphore task ID to correlate'],
+                        'semaphore_template' => ['type' => 'string', 'description' => 'Optional Semaphore template/playbook name'],
+                    ],
+                ],
+            ],
+            [
+                'name' => 'change_snapshot_compare',
+                'description' => 'Post-Change Validation & Regression Detector (Semaphore-integrated): compares a saved pre-change snapshot against a post-change snapshot (auto-capturing live post-change state if post_snapshot_id is omitted) across all 8 domains and correlates the linked Semaphore task status/output to return a PASS / WARNING / FAIL verdict.',
+                'inputSchema' => [
+                    'type' => 'object',
+                    'required' => ['pre_snapshot_id'],
+                    'properties' => [
+                        'pre_snapshot_id' => ['type' => 'string', 'description' => 'Snapshot ID returned by change_snapshot_capture'],
+                        'post_snapshot_id' => ['type' => 'string', 'description' => 'Optional saved post-change snapshot ID (if omitted, automatically captures live post-change state)'],
+                        'semaphore_project_id' => ['type' => 'integer', 'description' => 'Optional Semaphore project ID override'],
+                        'semaphore_task_id' => ['type' => 'integer', 'description' => 'Optional Semaphore task ID to correlate with the change'],
+                    ],
+                ],
+            ],
+            [
+                'name' => 'change_snapshot_list',
+                'description' => 'List saved pre-change and post-change validation snapshots accessible to the current user (with linked Semaphore task IDs and device counts).',
+                'inputSchema' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'limit' => ['type' => 'integer', 'description' => 'Max snapshots to return (default 20, max 50)'],
+                    ],
+                ],
+            ],
         ];
     }
 
@@ -736,6 +780,9 @@ final class NativeLibreNmsToolset
             'vlan_consistency_audit' => (new LanDiagnosticsService($this->allowedDeviceIds()))->vlanConsistencyAudit($args),
             'storm_loop_investigate' => (new LanDiagnosticsService($this->allowedDeviceIds()))->stormLoopInvestigate($args),
             'optical_predictive_analysis' => (new OpticalAnalysisService($this->allowedDeviceIds()))->analyze($args),
+            'change_snapshot_capture' => (new ChangeValidationService($this->allowedDeviceIds()))->capture($args),
+            'change_snapshot_compare' => (new ChangeValidationService($this->allowedDeviceIds()))->compare($args),
+            'change_snapshot_list' => (new ChangeValidationService($this->allowedDeviceIds()))->listSnapshots((int) ($args['limit'] ?? 20)),
             default => throw new RuntimeException("Unsupported native tool: {$toolName}"),
         };
 

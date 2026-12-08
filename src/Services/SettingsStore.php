@@ -834,6 +834,11 @@ PROMPT;
                 'prompt' => 'Run optical_predictive_analysis (and sensor_graph for the top deteriorating transceiver) to proactively identify: 1) Gradually deteriorating fibers with slope (dB/day) and estimated days to warning threshold, 2) Intermittent optical fluctuations, 3) Bidirectional TX/RX attenuation asymmetry across both sides of fiber links, 4) Temperature-correlated degradation, and 5) Increasing CRC errors correlated with optical power degradation for:',
             ],
             [
+                'command' => '/change-validate',
+                'label' => 'Pre-Change & Post-Change Validation (Semaphore-Integrated)',
+                'prompt' => 'Execute a Semaphore-integrated Pre-Change / Post-Change Validation workflow. If starting a change: call change_snapshot_capture (and plugin_semaphore_overview to confirm the target template/task) to snapshot all 8 domains (Port status, VLANs & LACP, OSPF/BGP neighbors, NAC sessions, Availability/Alerts, CPU/Memory, LLDP topology, Oxidized config hash) and return the snapshot_id. If validating after a change: call change_snapshot_compare with the pre_snapshot_id (plus plugin_semaphore_task_output and oxidized_diff if configs changed) and report the PASS / WARNING / FAIL verdict with every detected regression for:',
+            ],
+            [
                 'command' => '/locate',
                 'label' => '1-Query Endpoint / Client Locator (IP, MAC, 802.1X)',
                 'prompt' => 'Run client_locate for the specified IP address, MAC address, or 802.1X username and report the exact edge access switch, switchport, VLAN, NAC auth status, and any port errors for:',

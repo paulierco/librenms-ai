@@ -30,10 +30,12 @@ require_once __DIR__.'/../src/Services/NetworkDiagService.php';
 require_once __DIR__.'/../src/Services/LanPathTracer.php';
 require_once __DIR__.'/../src/Services/LanDiagnosticsService.php';
 require_once __DIR__.'/../src/Services/OpticalAnalysisService.php';
+require_once __DIR__.'/../src/Services/ChangeValidationService.php';
 
 use LibreNMS\Plugins\Ai\Services\AiAgentService;
 use LibreNMS\Plugins\Ai\Services\AttachmentStore;
 use LibreNMS\Plugins\Ai\Services\AutonomousFeedStore;
+use LibreNMS\Plugins\Ai\Services\ChangeValidationService;
 use LibreNMS\Plugins\Ai\Services\ChatHistoryStore;
 use LibreNMS\Plugins\Ai\Services\DeviceSshService;
 use LibreNMS\Plugins\Ai\Services\DigestService;
@@ -378,7 +380,7 @@ assert(SettingsStore::normalizeDataBackend('mcp_only') === SettingsStore::BACKEN
 assert(SettingsStore::normalizeDataBackend('invalid') === SettingsStore::BACKEND_NATIVE_FIRST);
 $native = new NativeLibreNmsToolset();
 $nativeSchemas = $native->getTools();
-assert(count($nativeSchemas) === 46);
+assert(count($nativeSchemas) === 49);
 assert(NativeLibreNmsToolset::handlesTool('device_get') === true);
 assert(NativeLibreNmsToolset::handlesTool('device_ports') === true);
 assert(NativeLibreNmsToolset::handlesTool('oxidized_config_get') === true);
@@ -826,5 +828,73 @@ assert(NativeLibreNmsToolset::handlesTool('optical_predictive_analysis') === tru
 assert(WriteActionManager::isWriteTool('optical_predictive_analysis') === false);
 assert(in_array('/optics-predict', array_column(SettingsStore::allRunbooks(), 'command'), true));
 echo "PASS Predictive Optical Transceiver Analysis (linear regression, fluctuation, link asymmetry & /optics-predict)\n";
+
+// 36. Pre-Change & Post-Change Validation (v2.11.0: Semaphore-integrated 8-domain diff)
+$preSnap = [
+    'snapshot_id' => 'chg_20261208_100000_aaaa1111',
+    'change_label' => 'VLAN 310 Trunk Rollout',
+    'captured_at' => '2026-12-08T10:00:00Z',
+    'devices' => [
+        '42' => [
+            'device_id' => 42,
+            'hostname' => 'dist-sw1',
+            'availability' => ['status' => 1, 'uptime' => 500000, 'active_alerts' => []],
+            'ports' => [
+                ['ifName' => '1/1/1', 'ifOperStatus' => 'up', 'ifSpeed' => 10_000_000_000, 'ifInErrors' => 0, 'ifOutErrors' => 0],
+                ['ifName' => '1/1/2', 'ifOperStatus' => 'up', 'ifSpeed' => 10_000_000_000, 'ifInErrors' => 5, 'ifOutErrors' => 0],
+            ],
+            'vlans_and_lacp' => [
+                'vlans' => [10, 310, 400],
+                'lacp_members' => [
+                    ['key' => 'LAG10->1/1/1', 'oper_status' => 'up'],
+                    ['key' => 'LAG10->1/1/2', 'oper_status' => 'up'],
+                ],
+            ],
+            'routing_neighbors' => [
+                'bgp_peers' => [['peer' => '10.0.0.1', 'state' => 'established']],
+                'ospf_neighbors' => [['neighbor' => '10.0.0.2', 'state' => 'full']],
+            ],
+            'nac_sessions' => ['total' => 24, 'authenticated_count' => 24, 'failed_count' => 0],
+            'cpu_memory' => ['cpu_max_pct' => 18.0, 'mem_max_pct' => 42.0],
+            'lldp_topology' => [
+                ['key' => '1/1/1=>core-sw1:1/1/1'],
+            ],
+            'configuration' => ['available' => true, 'sha256' => 'hash_before', 'line_count' => 300],
+        ],
+    ],
+];
+
+// Clean PASS case (identical post state)
+$passDiff = ChangeValidationService::diffSnapshots($preSnap, $preSnap);
+assert($passDiff['verdict'] === 'PASS' && $passDiff['summary']['critical_regressions'] === 0 && $passDiff['summary']['warnings'] === 0);
+
+// Multi-domain FAIL case covering all 8 domains
+$postSnap = $preSnap;
+$postSnap['snapshot_id'] = 'chg_20261208_101500_bbbb2222';
+$postSnap['devices']['42']['availability'] = ['status' => 1, 'uptime' => 120, 'active_alerts' => [['rule' => 'BGP Session Down', 'severity' => 'critical']]];
+$postSnap['devices']['42']['ports'][0]['ifOperStatus'] = 'down';
+$postSnap['devices']['42']['ports'][1]['ifSpeed'] = 1_000_000_000;
+$postSnap['devices']['42']['ports'][1]['ifInErrors'] = 55;
+$postSnap['devices']['42']['vlans_and_lacp']['vlans'] = [10, 400]; // VLAN 310 missing
+$postSnap['devices']['42']['vlans_and_lacp']['lacp_members'] = [['key' => 'LAG10->1/1/2', 'oper_status' => 'up']]; // LAG member dropped
+$postSnap['devices']['42']['routing_neighbors']['bgp_peers'] = [['peer' => '10.0.0.1', 'state' => 'idle']];
+$postSnap['devices']['42']['routing_neighbors']['ospf_neighbors'] = [];
+$postSnap['devices']['42']['nac_sessions'] = ['total' => 20, 'authenticated_count' => 16, 'failed_count' => 4];
+$postSnap['devices']['42']['cpu_memory'] = ['cpu_max_pct' => 88.0, 'mem_max_pct' => 70.0];
+$postSnap['devices']['42']['lldp_topology'] = [];
+$postSnap['devices']['42']['configuration'] = ['available' => true, 'sha256' => 'hash_after', 'line_count' => 308];
+
+$failDiff = ChangeValidationService::diffSnapshots($preSnap, $postSnap);
+assert($failDiff['verdict'] === 'FAIL');
+assert($failDiff['summary']['configs_changed'] === 1);
+foreach (['availability', 'ports', 'vlans_and_lacp', 'routing_neighbors', 'nac_sessions', 'cpu_memory', 'lldp_topology', 'configuration'] as $dom) {
+    assert(count($failDiff['regressions'][$dom]) >= 1);
+}
+foreach (['change_snapshot_capture', 'change_snapshot_compare', 'change_snapshot_list'] as $chgTool) {
+    assert(NativeLibreNmsToolset::handlesTool($chgTool) === true);
+    assert(WriteActionManager::isWriteTool($chgTool) === false);
+}
+assert(in_array('/change-validate', array_column(SettingsStore::allRunbooks(), 'command'), true));
+echo "PASS Pre-Change & Post-Change Validation (8-domain diff, Semaphore integration & /change-validate)\n";
 
 echo "All unit tests passed.\n";

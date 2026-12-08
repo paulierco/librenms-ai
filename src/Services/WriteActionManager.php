@@ -50,6 +50,7 @@ final class WriteActionManager
         'alert_rule_coverage_gap', 'change_impact_correlation', 'client_locate', 'lan_path_trace',
         'endpoint_diagnose', 'port_deep_diagnose', 'aos_vc_diagnose', 'vlan_consistency_audit', 'storm_loop_investigate',
         'optical_predictive_analysis',
+        'change_snapshot_capture', 'change_snapshot_compare', 'change_snapshot_list',
         // Built-in safe agent tools
         'knowledge_search_manuals', 'web_search', 'device_ssh_show',
         'memory_list', 'memory_save', 'skills_list', 'skill_get',
