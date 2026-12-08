@@ -167,62 +167,352 @@ final class DeviceSshService
      *
      * @return array{ok: bool, status: string, fingerprint: string, expected?: string}
      */
-    public static function verifyOrPinHostKey(string $host, int $port, string $serverPublicKey, ?string $knownHostsFile = null): array
+    public const HOST_KEY_POLICY_TOFU = 'tofu';
+    public const HOST_KEY_POLICY_STRICT = 'strict';
+
+    public static function normalizeHostKeyPolicy(string $policy): string
     {
-        $fp = 'SHA256:'.base64_encode(hash('sha256', $serverPublicKey, true));
+        return strtolower(trim($policy)) === self::HOST_KEY_POLICY_STRICT
+            ? self::HOST_KEY_POLICY_STRICT
+            : self::HOST_KEY_POLICY_TOFU;
+    }
+
+    public static function computeFingerprint(string $serverPublicKey): string
+    {
+        $trimmed = trim($serverPublicKey);
+        if ($trimmed === '') {
+            return '';
+        }
+        if (str_starts_with($trimmed, 'SHA256:')) {
+            return $trimmed;
+        }
+
+        return 'SHA256:'.base64_encode(hash('sha256', $serverPublicKey, true));
+    }
+
+    /**
+     * Fail-closed SSH Host-Key verification & configurable enrollment (`tofu` | `strict`).
+     *
+     * Strictly fails closed on:
+     *   - Unavailable / empty server host key (`host_key_unavailable`)
+     *   - Unreadable / unopenable known-hosts storage (`storage_unavailable`)
+     *   - Failure to acquire exclusive flock (`lock_failed`)
+     *   - Corrupted known-hosts JSON database (`corrupted_db`)
+     *   - Changed host key (`mismatch` — blocks and triggers security alert)
+     *   - Unknown new host under `strict` enrollment policy (`untrusted_new_host`)
+     *
+     * @return array{ok: bool, status: string, fingerprint: string, expected?: string, reason?: string}
+     */
+    public static function verifyOrPinHostKey(
+        string $host,
+        int $port,
+        string $serverPublicKey,
+        ?string $knownHostsFile = null,
+        ?string $enrollmentPolicy = null
+    ): array {
+        if (trim($serverPublicKey) === '') {
+            return [
+                'ok' => false,
+                'status' => 'host_key_unavailable',
+                'fingerprint' => '',
+                'reason' => 'SSH server did not present a usable public host key; refusing to authenticate.',
+            ];
+        }
+
+        $fp = self::computeFingerprint($serverPublicKey);
         $key = strtolower(trim($host)).':'.$port;
-        $path = $knownHostsFile ?: (function_exists('storage_path')
-            ? storage_path('app/librenms-ai/ssh_known_hosts.json')
-            : rtrim(sys_get_temp_dir(), '/').'/librenms-ai-ssh-known-hosts.json');
+        $policy = self::normalizeHostKeyPolicy(
+            $enrollmentPolicy ?? (string) SettingsStore::get('ssh_host_key_policy', self::HOST_KEY_POLICY_TOFU)
+        );
+        $path = $knownHostsFile ?: self::defaultKnownHostsPath();
 
         $dir = dirname($path);
-        if (! is_dir($dir)) {
-            @mkdir($dir, 0750, true);
+        if (! is_dir($dir) && ! @mkdir($dir, 0750, true) && ! is_dir($dir)) {
+            return [
+                'ok' => false,
+                'status' => 'storage_unavailable',
+                'fingerprint' => $fp,
+                'reason' => "Cannot create SSH known-hosts directory '{$dir}'; failing closed.",
+            ];
         }
 
         $handle = @fopen($path, 'c+');
         if ($handle === false) {
-            return ['ok' => true, 'status' => 'unverified_io', 'fingerprint' => $fp];
+            return [
+                'ok' => false,
+                'status' => 'storage_unavailable',
+                'fingerprint' => $fp,
+                'reason' => "Cannot open SSH known-hosts database '{$path}'; failing closed.",
+            ];
         }
 
+        $locked = false;
         try {
-            flock($handle, LOCK_EX);
+            if (! @flock($handle, LOCK_EX)) {
+                return [
+                    'ok' => false,
+                    'status' => 'lock_failed',
+                    'fingerprint' => $fp,
+                    'reason' => 'Could not acquire exclusive lock on SSH known-hosts database; failing closed.',
+                ];
+            }
+            $locked = true;
+
             rewind($handle);
             $raw = stream_get_contents($handle);
-            $map = is_string($raw) && trim($raw) !== '' ? json_decode($raw, true) : [];
-            if (! is_array($map)) {
-                $map = [];
+            if ($raw === false) {
+                return [
+                    'ok' => false,
+                    'status' => 'storage_unavailable',
+                    'fingerprint' => $fp,
+                    'reason' => 'Failed to read SSH known-hosts database; failing closed.',
+                ];
             }
 
-            if (isset($map[$key]) && is_string($map[$key])) {
-                if (! hash_equals($map[$key], $fp)) {
+            $map = [];
+            if (trim($raw) !== '') {
+                $decoded = json_decode($raw, true);
+                if (json_last_error() !== JSON_ERROR_NONE || ! is_array($decoded)) {
+                    return [
+                        'ok' => false,
+                        'status' => 'corrupted_db',
+                        'fingerprint' => $fp,
+                        'reason' => 'SSH known-hosts database is corrupted (invalid JSON); refusing connection until an administrator repairs or re-enrolls host keys.',
+                    ];
+                }
+                $map = $decoded;
+            }
+
+            if (isset($map[$key])) {
+                $stored = $map[$key];
+                $expectedFp = is_string($stored)
+                    ? $stored
+                    : (is_array($stored) && is_string($stored['fingerprint'] ?? null) ? $stored['fingerprint'] : '');
+
+                if ($expectedFp === '') {
+                    return [
+                        'ok' => false,
+                        'status' => 'corrupted_db',
+                        'fingerprint' => $fp,
+                        'reason' => "Corrupted host-key entry for '{$key}'; failing closed.",
+                    ];
+                }
+
+                if (! hash_equals($expectedFp, $fp)) {
                     return [
                         'ok' => false,
                         'status' => 'mismatch',
                         'fingerprint' => $fp,
-                        'expected' => $map[$key],
+                        'expected' => $expectedFp,
+                        'reason' => "SSH host key changed for {$key}! Possible MITM attack or reprovisioned device.",
                     ];
                 }
 
                 return ['ok' => true, 'status' => 'verified', 'fingerprint' => $fp];
             }
 
-            // Trust-On-First-Use (TOFU) pin
-            $map[$key] = $fp;
-            $encoded = json_encode($map, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES);
-            if ($encoded !== false) {
-                ftruncate($handle, 0);
-                rewind($handle);
-                fwrite($handle, $encoded);
-                fflush($handle);
-                @chmod($path, 0640);
+            if ($policy === self::HOST_KEY_POLICY_STRICT) {
+                return [
+                    'ok' => false,
+                    'status' => 'untrusted_new_host',
+                    'fingerprint' => $fp,
+                    'reason' => "Strict SSH host-key policy blocks un-enrolled host '{$key}' ({$fp}). An administrator must explicitly enroll this host key first.",
+                ];
             }
+
+            // Trust-On-First-Use (TOFU) pin — fail closed if persisting the pin fails
+            $map[$key] = [
+                'fingerprint' => $fp,
+                'enrolled_by' => 'tofu',
+                'enrolled_at' => gmdate('c'),
+            ];
+            $encoded = json_encode($map, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES);
+            if ($encoded === false || ! ftruncate($handle, 0) || ! rewind($handle) || fwrite($handle, $encoded) !== strlen($encoded) || ! fflush($handle)) {
+                return [
+                    'ok' => false,
+                    'status' => 'storage_unavailable',
+                    'fingerprint' => $fp,
+                    'reason' => 'Failed to persist pinned SSH host key to storage; failing closed.',
+                ];
+            }
+            @chmod($path, 0640);
 
             return ['ok' => true, 'status' => 'pinned_tofu', 'fingerprint' => $fp];
         } finally {
-            @flock($handle, LOCK_UN);
+            if ($locked) {
+                @flock($handle, LOCK_UN);
+            }
             @fclose($handle);
         }
+    }
+
+    /**
+     * Administrator-controlled SSH host-key enrollment and intentional replacement workflow.
+     *
+     * @return array{ok: bool, status: string, host_key: string, fingerprint: string, previous?: string|null, reason?: string}
+     */
+    public static function enrollHostKey(
+        string $host,
+        int $port,
+        string $fingerprintOrPublicKey,
+        string $adminUsername,
+        bool $replace = false,
+        ?string $knownHostsFile = null
+    ): array {
+        $fp = self::computeFingerprint($fingerprintOrPublicKey);
+        if ($fp === '') {
+            return ['ok' => false, 'status' => 'invalid_key', 'host_key' => '', 'fingerprint' => '', 'reason' => 'Host key or SHA256 fingerprint is required.'];
+        }
+        $key = strtolower(trim($host)).':'.$port;
+        $path = $knownHostsFile ?: self::defaultKnownHostsPath();
+        $dir = dirname($path);
+        if (! is_dir($dir) && ! @mkdir($dir, 0750, true) && ! is_dir($dir)) {
+            return ['ok' => false, 'status' => 'storage_unavailable', 'host_key' => $key, 'fingerprint' => $fp, 'reason' => 'Cannot create known-hosts directory.'];
+        }
+
+        $handle = @fopen($path, 'c+');
+        if ($handle === false) {
+            return ['ok' => false, 'status' => 'storage_unavailable', 'host_key' => $key, 'fingerprint' => $fp, 'reason' => 'Cannot open known-hosts database.'];
+        }
+
+        $locked = false;
+        try {
+            if (! @flock($handle, LOCK_EX)) {
+                return ['ok' => false, 'status' => 'lock_failed', 'host_key' => $key, 'fingerprint' => $fp, 'reason' => 'Failed to lock known-hosts database.'];
+            }
+            $locked = true;
+            rewind($handle);
+            $raw = stream_get_contents($handle);
+            $map = [];
+            if (is_string($raw) && trim($raw) !== '') {
+                $decoded = json_decode($raw, true);
+                if (json_last_error() !== JSON_ERROR_NONE || ! is_array($decoded)) {
+                    return ['ok' => false, 'status' => 'corrupted_db', 'host_key' => $key, 'fingerprint' => $fp, 'reason' => 'Known-hosts database is corrupted; repair before enrolling.'];
+                }
+                $map = $decoded;
+            }
+
+            $previous = null;
+            if (isset($map[$key])) {
+                $existing = $map[$key];
+                $previous = is_string($existing) ? $existing : (string) ($existing['fingerprint'] ?? '');
+                if (! $replace && $previous !== '' && ! hash_equals($previous, $fp)) {
+                    return [
+                        'ok' => false,
+                        'status' => 'already_enrolled',
+                        'host_key' => $key,
+                        'fingerprint' => $fp,
+                        'previous' => $previous,
+                        'reason' => "Host '{$key}' already has an enrolled key ({$previous}). Set replace=true to intentionally replace it.",
+                    ];
+                }
+            }
+
+            $map[$key] = [
+                'fingerprint' => $fp,
+                'enrolled_by' => trim($adminUsername) !== '' ? trim($adminUsername) : 'admin',
+                'enrolled_at' => gmdate('c'),
+                'replaced_previous' => $previous,
+            ];
+
+            $encoded = json_encode($map, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES);
+            if ($encoded === false || ! ftruncate($handle, 0) || ! rewind($handle) || fwrite($handle, $encoded) !== strlen($encoded) || ! fflush($handle)) {
+                return ['ok' => false, 'status' => 'storage_unavailable', 'host_key' => $key, 'fingerprint' => $fp, 'reason' => 'Failed to write known-hosts database.'];
+            }
+            @chmod($path, 0640);
+
+            WriteActionManager::logAuditEvent($adminUsername, $previous !== null ? 'ssh_host_key_replace' : 'ssh_host_key_enroll', ['host' => $key, 'fingerprint' => $fp, 'previous' => $previous], true);
+
+            return [
+                'ok' => true,
+                'status' => $previous !== null ? 'replaced' : 'enrolled',
+                'host_key' => $key,
+                'fingerprint' => $fp,
+                'previous' => $previous,
+            ];
+        } finally {
+            if ($locked) {
+                @flock($handle, LOCK_UN);
+            }
+            @fclose($handle);
+        }
+    }
+
+    /**
+     * Revokes/removes an enrolled SSH host key (admin workflow).
+     */
+    public static function revokeHostKey(string $host, int $port, string $adminUsername, ?string $knownHostsFile = null): bool
+    {
+        $key = strtolower(trim($host)).':'.$port;
+        $path = $knownHostsFile ?: self::defaultKnownHostsPath();
+        if (! is_file($path)) {
+            return false;
+        }
+        $handle = @fopen($path, 'c+');
+        if ($handle === false) {
+            return false;
+        }
+        $locked = false;
+        try {
+            if (! @flock($handle, LOCK_EX)) {
+                return false;
+            }
+            $locked = true;
+            rewind($handle);
+            $raw = stream_get_contents($handle);
+            $map = is_string($raw) && trim($raw) !== '' ? json_decode($raw, true) : null;
+            if (! is_array($map) || ! isset($map[$key])) {
+                return false;
+            }
+            unset($map[$key]);
+            $encoded = json_encode($map, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES);
+            if ($encoded === false || ! ftruncate($handle, 0) || ! rewind($handle) || fwrite($handle, $encoded) !== strlen($encoded) || ! fflush($handle)) {
+                return false;
+            }
+            WriteActionManager::logAuditEvent($adminUsername, 'ssh_host_key_revoke', ['host' => $key], true);
+
+            return true;
+        } finally {
+            if ($locked) {
+                @flock($handle, LOCK_UN);
+            }
+            @fclose($handle);
+        }
+    }
+
+    /** @return array<string, array{fingerprint: string, enrolled_by: string, enrolled_at: string|null}> */
+    public static function listKnownHostKeys(?string $knownHostsFile = null): array
+    {
+        $path = $knownHostsFile ?: self::defaultKnownHostsPath();
+        if (! is_file($path)) {
+            return [];
+        }
+        $raw = @file_get_contents($path);
+        $decoded = is_string($raw) && trim($raw) !== '' ? json_decode($raw, true) : null;
+        if (! is_array($decoded)) {
+            return [];
+        }
+        $out = [];
+        foreach ($decoded as $k => $v) {
+            if (is_string($v)) {
+                $out[(string) $k] = ['fingerprint' => $v, 'enrolled_by' => 'legacy', 'enrolled_at' => null];
+            } elseif (is_array($v) && is_string($v['fingerprint'] ?? null)) {
+                $out[(string) $k] = [
+                    'fingerprint' => $v['fingerprint'],
+                    'enrolled_by' => (string) ($v['enrolled_by'] ?? 'unknown'),
+                    'enrolled_at' => isset($v['enrolled_at']) ? (string) $v['enrolled_at'] : null,
+                ];
+            }
+        }
+
+        return $out;
+    }
+
+    private static function defaultKnownHostsPath(): string
+    {
+        return function_exists('storage_path')
+            ? storage_path('app/librenms-ai/ssh_known_hosts.json')
+            : rtrim(sys_get_temp_dir(), '/').'/librenms-ai-ssh-known-hosts.json';
     }
 
     /**
@@ -256,14 +546,17 @@ final class DeviceSshService
             $ssh = new SSH2($targetHost, $this->port, $this->timeout);
             $ssh->setTimeout($this->timeout);
 
-            // Verify or pin SSH server host public key BEFORE sending credentials (MITM protection)
+            // Fail-closed SSH server host public key verification BEFORE sending credentials (MITM protection)
             $serverKey = (string) $ssh->getServerPublicHostKey();
-            if ($serverKey !== '') {
-                $hk = self::verifyOrPinHostKey($targetHost, $this->port, $serverKey);
-                if (! $hk['ok']) {
-                    $ssh->disconnect();
-                    throw new RuntimeException("SSH host-key mismatch for {$hostname} ({$targetHost}:{$this->port})! Expected {$hk['expected']}, got {$hk['fingerprint']}. Remove stale entry from ssh_known_hosts.json if the device was intentionally reprovisioned.");
+            $hk = self::verifyOrPinHostKey($targetHost, $this->port, $serverKey);
+            if (! $hk['ok']) {
+                $ssh->disconnect();
+                $this->logAuditEvent($deviceId, $hostname, '[HOST-KEY-BLOCKED:'.$hk['status'].'] '.$command, false);
+                $detail = (string) ($hk['reason'] ?? "SSH host-key check failed ({$hk['status']}).");
+                if (($hk['status'] ?? '') === 'mismatch') {
+                    $detail .= " Expected {$hk['expected']}, got {$hk['fingerprint']}.";
                 }
+                throw new RuntimeException("SSH connection blocked for {$hostname} ({$targetHost}:{$this->port}): {$detail}");
             }
 
             $loggedIn = false;

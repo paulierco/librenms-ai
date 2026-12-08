@@ -103,4 +103,50 @@ foreach ($blockedFixtures as [$os, $cmd]) {
     assert($chk['ok'] === false);
 }
 echo "PASS Multi-vendor Network OS SSH command fixtures (AOS6/AOS8, IOS/NX-OS, AOS-CX, VRP, FortiOS, RouterOS)\n";
+
+// 5. Fail-Closed SSH Host-Key Verification & Admin Enrollment Workflow (v2.22.1 P0)
+$sshKhDir = sys_get_temp_dir().'/lnms-ai-ssh-fc-'.bin2hex(random_bytes(4));
+@mkdir($sshKhDir, 0750, true);
+$khPath = $sshKhDir.'/known_hosts.json';
+
+// 5a. Host key unavailable -> MUST fail closed
+$rEmpty = DeviceSshService::verifyOrPinHostKey('10.1.1.1', 22, '', $khPath, DeviceSshService::HOST_KEY_POLICY_TOFU);
+assert($rEmpty['ok'] === false && $rEmpty['status'] === 'host_key_unavailable');
+
+// 5b. Storage unavailable -> MUST fail closed
+$rIo = DeviceSshService::verifyOrPinHostKey('10.1.1.1', 22, 'ssh-ed25519 AAAAKEY1', '/proc/nonexistent-dir/known_hosts.json', DeviceSshService::HOST_KEY_POLICY_TOFU);
+assert($rIo['ok'] === false && $rIo['status'] === 'storage_unavailable');
+
+// 5c. Corrupted known-hosts JSON -> MUST fail closed (never treat as empty)
+file_put_contents($khPath, '{corrupted json');
+$rCorrupt = DeviceSshService::verifyOrPinHostKey('10.1.1.1', 22, 'ssh-ed25519 AAAAKEY1', $khPath, DeviceSshService::HOST_KEY_POLICY_TOFU);
+assert($rCorrupt['ok'] === false && $rCorrupt['status'] === 'corrupted_db');
+@unlink($khPath);
+
+// 5d. Strict enrollment policy blocks new un-enrolled device
+$rStrictNew = DeviceSshService::verifyOrPinHostKey('10.1.1.1', 22, 'ssh-ed25519 AAAAKEY1', $khPath, DeviceSshService::HOST_KEY_POLICY_STRICT);
+assert($rStrictNew['ok'] === false && $rStrictNew['status'] === 'untrusted_new_host');
+
+// 5e. Admin enrollment workflow -> now verified under strict policy
+$en1 = DeviceSshService::enrollHostKey('10.1.1.1', 22, 'ssh-ed25519 AAAAKEY1', 'netadmin', false, $khPath);
+assert($en1['ok'] === true && $en1['status'] === 'enrolled');
+$rVerified = DeviceSshService::verifyOrPinHostKey('10.1.1.1', 22, 'ssh-ed25519 AAAAKEY1', $khPath, DeviceSshService::HOST_KEY_POLICY_STRICT);
+assert($rVerified['ok'] === true && $rVerified['status'] === 'verified');
+
+// 5f. Changed host key -> MUST block
+$rMismatch = DeviceSshService::verifyOrPinHostKey('10.1.1.1', 22, 'ssh-ed25519 AAAAKEY_EVIL', $khPath, DeviceSshService::HOST_KEY_POLICY_STRICT);
+assert($rMismatch['ok'] === false && $rMismatch['status'] === 'mismatch');
+
+// 5g. Accidental overwrite blocked unless replace=true; intentional replacement succeeds
+$enNoRep = DeviceSshService::enrollHostKey('10.1.1.1', 22, 'ssh-ed25519 AAAAKEY2', 'netadmin', false, $khPath);
+assert($enNoRep['ok'] === false && $enNoRep['status'] === 'already_enrolled');
+$enRep = DeviceSshService::enrollHostKey('10.1.1.1', 22, 'ssh-ed25519 AAAAKEY2', 'netadmin', true, $khPath);
+assert($enRep['ok'] === true && $enRep['status'] === 'replaced');
+assert(DeviceSshService::verifyOrPinHostKey('10.1.1.1', 22, 'ssh-ed25519 AAAAKEY2', $khPath, DeviceSshService::HOST_KEY_POLICY_STRICT)['ok'] === true);
+assert(isset(DeviceSshService::listKnownHostKeys($khPath)['10.1.1.1:22']));
+assert(DeviceSshService::revokeHostKey('10.1.1.1', 22, 'netadmin', $khPath) === true);
+
+@array_map('unlink', glob($sshKhDir.'/*') ?: []);
+@rmdir($sshKhDir);
+echo "PASS Fail-closed SSH host-key verification & admin enrollment/replacement workflow\n";
 echo "All security & concurrency tests passed.\n";
