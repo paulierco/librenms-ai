@@ -22,6 +22,7 @@ use LibreNMS\Plugins\Ai\Services\DigestService;
 use LibreNMS\Plugins\Ai\Services\FeedbackStore;
 use LibreNMS\Plugins\Ai\Services\KnowledgeStore;
 use LibreNMS\Plugins\Ai\Services\McpClient;
+use LibreNMS\Plugins\Ai\Services\SecurityGuardService;
 use LibreNMS\Plugins\Ai\Services\SettingsStore;
 use LibreNMS\Plugins\Ai\Services\SharedInvestigationStore;
 use LibreNMS\Plugins\Ai\Services\TicketingService;
@@ -1021,11 +1022,20 @@ final class AiChatController extends Controller
         $userId = $this->resolveUserId($user);
         $username = (string) ($user?->username ?? ('user_'.$userId));
 
+        $deviceIds = [];
+        foreach ((array) ($validated['tools_used'] ?? []) as $tu) {
+            if (is_array($tu) && ! empty($tu['arguments']['device_id'])) {
+                $deviceIds[] = (int) $tu['arguments']['device_id'];
+            }
+        }
+        $deviceIds = array_values(array_unique(array_filter($deviceIds, static fn (int $v): bool => $v > 0)));
+
         $snap = (new SharedInvestigationStore())->create([
             'title' => $validated['title'] ?? mb_substr(trim((string) ($validated['question'] ?? 'LibreNMS AI Investigation')), 0, 120),
             'question' => $validated['question'] ?? '',
-            'reply' => $validated['reply'],
+            'reply' => SecurityGuardService::redactSecrets((string) $validated['reply']),
             'tools_used' => $validated['tools_used'] ?? [],
+            'device_ids' => $deviceIds,
             'images' => $validated['images'] ?? [],
             'matched_skills' => $validated['matched_skills'] ?? [],
             'created_by' => $username,
@@ -1049,7 +1059,19 @@ final class AiChatController extends Controller
 
         $user = $request->user();
         $userId = $this->resolveUserId($user);
-        $canRevoke = SettingsStore::isAdminUser($user) || ((int) ($snapshot['created_by_id'] ?? -1) === $userId);
+        $isAdmin = SettingsStore::isAdminUser($user);
+        $isGlobalRead = $user !== null && method_exists($user, 'hasGlobalRead') && $user->hasGlobalRead();
+
+        // Enforce per-device LibreNMS RBAC on shared investigations for scoped users
+        $snapDeviceIds = array_values(array_filter(array_map('intval', (array) ($snapshot['device_ids'] ?? [])), static fn (int $v): bool => $v > 0));
+        if (! $isAdmin && ! $isGlobalRead && $snapDeviceIds !== [] && ((int) ($snapshot['created_by_id'] ?? -1) !== $userId) && class_exists(Device::class)) {
+            $allowedIds = Device::hasAccess($user)->whereIn('device_id', $snapDeviceIds)->pluck('device_id')->map(static fn ($v) => (int) $v)->all();
+            if (count($allowedIds) < count($snapDeviceIds)) {
+                abort(403, 'Access denied: this shared investigation references devices outside your LibreNMS RBAC scope.');
+            }
+        }
+
+        $canRevoke = $isAdmin || ((int) ($snapshot['created_by_id'] ?? -1) === $userId);
 
         return view('ai_plugin::chat.shared', [
             'snapshot' => $snapshot,

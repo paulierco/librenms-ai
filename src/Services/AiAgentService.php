@@ -698,7 +698,17 @@ final class AiAgentService
                                 'truncated' => false,
                             ];
                         } else {
-                            $result = $this->deviceSsh->runShowCommand($toolArgs, $this->maxToolChars);
+                            $quota = SecurityGuardService::checkAndIncrementSshQuota($this->userId, 30);
+                            if (! $quota['allowed']) {
+                                $result = [
+                                    'text' => "Blocked by SSH Command Quota: hourly limit ({$quota['limit']} commands/hour) reached.",
+                                    'images' => [],
+                                    'isError' => true,
+                                    'truncated' => false,
+                                ];
+                            } else {
+                                $result = $this->deviceSsh->runShowCommand($toolArgs, $this->maxToolChars);
+                            }
                         }
                     } elseif ($this->selfDiagnostics !== null && SelfDiagnosticsService::handlesTool($toolName)) {
                         $result = $this->selfDiagnostics->callTool($toolName, $toolArgs, $this->maxToolChars);
@@ -726,6 +736,13 @@ final class AiAgentService
                         throw new \RuntimeException("Tool '{$toolName}' requires LibreNMS-MCP, which is not configured.");
                     }
                     $durationMs = (int) round((microtime(true) - $t0) * 1000);
+
+                    // Credential redaction & prompt-injection neutralization on every tool output
+                    if (isset($result['text']) && is_string($result['text']) && $result['text'] !== '') {
+                        $redacted = SecurityGuardService::redactSecrets($result['text']);
+                        $san = SecurityGuardService::sanitizeUntrustedContent($redacted);
+                        $result['text'] = $san['sanitized'];
+                    }
 
                     foreach ($result['images'] as $img) {
                         $images[] = [
@@ -760,6 +777,13 @@ final class AiAgentService
                     ];
                 } catch (Throwable $e) {
                     $durationMs = (int) round((microtime(true) - $t0) * 1000);
+
+                    // Credential redaction & prompt-injection neutralization on every tool output
+                    if (isset($result['text']) && is_string($result['text']) && $result['text'] !== '') {
+                        $redacted = SecurityGuardService::redactSecrets($result['text']);
+                        $san = SecurityGuardService::sanitizeUntrustedContent($redacted);
+                        $result['text'] = $san['sanitized'];
+                    }
                     $errText = 'Tool execution error: '.$e->getMessage();
 
                     $toolsUsed[] = [

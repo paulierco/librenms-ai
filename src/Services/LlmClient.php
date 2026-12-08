@@ -34,9 +34,17 @@ final class LlmClient
             ? trim((string) $cfg['web_proxy_url'])
             : '';
 
+        $baseUrl = rtrim(trim((string) ($cfg['llm_base_url'] ?? 'https://api.openai.com/v1')), '/');
+        if (! empty($cfg['enforce_local_llm_only'])) {
+            $chk = SecurityGuardService::validateLocalLlmEndpoint($baseUrl);
+            if (! $chk['ok']) {
+                throw new RuntimeException($chk['reason']);
+            }
+        }
+
         return new self(
             provider: SettingsStore::normalizeProvider((string) ($cfg['llm_provider'] ?? SettingsStore::PROVIDER_OPENAI_COMPAT)),
-            baseUrl: rtrim(trim((string) ($cfg['llm_base_url'] ?? 'https://api.openai.com/v1')), '/'),
+            baseUrl: $baseUrl,
             apiKey: trim((string) ($cfg['llm_api_key'] ?? '')),
             model: trim((string) ($cfg['llm_model'] ?? '')),
             verifySsl: (bool) ($cfg['llm_verify_ssl'] ?? true),

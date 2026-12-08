@@ -87,10 +87,22 @@ final class WebSearchService
             throw new RuntimeException("Unsupported web search tool: {$toolName}");
         }
 
-        $query = trim((string) ($args['query'] ?? ''));
-        if ($query === '') {
+        $rawQuery = trim((string) ($args['query'] ?? ''));
+        if ($rawQuery === '') {
             throw new RuntimeException('web_search requires a non-empty query.');
         }
+
+        // Corporate DLP guard: strip private IPs, internal hostnames, MACs & secrets before external search
+        $san = SecurityGuardService::sanitizeWebSearchQuery($rawQuery);
+        if ($san['blocked']) {
+            return [
+                'text' => 'Blocked by Corporate Web Search Sanitization: query contained only internal IPs/hostnames/secrets and no safe public search terms.',
+                'images' => [],
+                'isError' => true,
+                'truncated' => false,
+            ];
+        }
+        $query = $san['sanitized_query'];
         $limit = max(1, min(10, (int) ($args['limit'] ?? 5)));
 
         $results = match ($this->provider) {

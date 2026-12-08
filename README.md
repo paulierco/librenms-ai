@@ -74,7 +74,7 @@ Separates deterministic PHP calculations (topology traversal, counter deltas, op
 - **Live Reachability Tools (`net_ping`, `net_traceroute`, `net_dns_lookup`):** Opt-in, zero-shell-interpolation live ICMP ping, traceroute/`mtr`, and DNS lookups from the LibreNMS server with device RBAC enforcement.
 - **Web Search + HTTP/HTTPS/SOCKS5 Proxy (`web_search`):** Supports DuckDuckGo, SearXNG (with automatic HTML fallback), Brave, and Tavily — with optional proxy forwarding for LLM traffic.
 - **Read-Only Live SSH CLI Runner (`device_ssh_show`):** Uses LibreNMS's bundled `phpseclib3` with a strict read-only `show`/`display` allowlist, encrypted credentials, Require-Approval or Auto-Run mode, RBAC, and Eventlog audit logging.
-- **Security & Cost Controls:** Strictly Read-Only by default (optional admin-only Human-in-the-Loop guarded Read-Write with Destructive-Delete Guard), per-user daily token/request budget limits, and all API keys/tokens encrypted at rest in `plugins.settings`.
+- **Corporate Security & Cost Controls (`SecurityGuardService`):** Strictly Read-Only by default with **4-tier action separation** (`network_read`, `app_write`, `external_ticket`, `network_change`), **Local-LLM-Only enforcement**, **explicit corporate proxy policies**, **per-tool RBAC & MCP tool allowlists**, **automatic credential/secret redaction**, **prompt-injection neutralization**, **web search DLP sanitization** (strips RFC1918 IPs, internal hostnames, MACs & secrets before external search), **site-specific SSH credential profiles & hourly command quotas**, **per-device RBAC on shared investigations**, **audit retention pruning**, per-user daily token/request budget limits, and all API keys/tokens encrypted at rest in `plugins.settings`.
 - **Enterprise 10,000+ Device Performance & Pluggable Storage (`EnterpriseDbGuard` & `PluginStorageDriver`):** Enforces per-session SQL query timeouts (`max_execution_time` / `max_statement_time`), optional read-replica routing, cached `Schema::hasTable()` discovery, bounded historical log lookbacks, fleet pagination (`limit` + `offset`), query/inventory TTL caching, smart Oxidized switch config section excerpting, SQL telemetry monitoring, global simultaneous background job caps, and pluggable storage drivers (**JSON** for small installs, transactional **SQLite WAL** for single-node, shared **MySQL** for multi-node enterprise, and **Redis** for queues/locks/caching).
 
 ---
@@ -123,7 +123,7 @@ Run as the `librenms` user from `/opt/librenms`:
 
 ```bash
 composer config --global repositories.librenms-ai '{"type":"vcs","url":"https://github.com/paulierco/librenms-ai.git","no-api":true}'
-./lnms plugin:add community/librenms-ai 2.17.0
+./lnms plugin:add community/librenms-ai 2.18.0
 php artisan config:clear && php artisan view:clear && php artisan route:clear
 ```
 
