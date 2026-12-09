@@ -344,7 +344,7 @@
             }).join('');
 
             win.document.write(
-                '<!doctype html><html><head><meta charset="utf-8"><title>' + escapeHtml(title) + '</title>' +
+                '<!doctype html><html><head><meta charset="utf-8"><base href="' + escapeHtml(window.location.origin + '/') + '"><title>' + escapeHtml(title) + '</title>' +
                 '<style>body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;color:#111827;margin:28px 34px;line-height:1.5;font-size:13px;}' +
                 'table{width:100%;border-collapse:collapse;margin:8px 0;font-size:12px;}th,td{border:1px solid #d1d5db;padding:6px 8px;text-align:left;}th{background:#f3f4f6;}' +
                 'pre{background:#f3f4f6;padding:10px;border-radius:6px;font-size:11.5px;white-space:pre-wrap;}button[data-drawer-copy]{display:none !important;}' +
@@ -389,32 +389,6 @@
             bodyEl.className = 'ai-msg-body';
             bodyEl.innerHTML = html;
             box.appendChild(bodyEl);
-
-            box.querySelectorAll('[data-drawer-copy]').forEach(function (btn) {
-                btn.addEventListener('click', function () {
-                    const codeEl = btn.parentElement.querySelector('code');
-                    if (!codeEl) return;
-                    navigator.clipboard.writeText(codeEl.textContent || '').then(function () {
-                        btn.textContent = 'Copied!';
-                        setTimeout(function () { btn.textContent = 'Copy'; }, 1400);
-                    });
-                });
-            });
-            box.querySelectorAll('[data-drawer-dl]').forEach(function (btn) {
-                btn.addEventListener('click', function () {
-                    const codeEl = btn.parentElement.querySelector('code');
-                    if (!codeEl) return;
-                    const lang = (btn.getAttribute('data-lang') || '').toLowerCase();
-                    const extMap = { yaml: 'yml', yml: 'yml', ansible: 'yml', bash: 'sh', sh: 'sh', json: 'json', sql: 'sql', ios: 'cfg', aos: 'cfg', aos8: 'cfg', config: 'cfg' };
-                    const ext = extMap[lang] || 'txt';
-                    const blob = new Blob([codeEl.textContent || ''], { type: 'text/plain;charset=utf-8' });
-                    const a = document.createElement('a');
-                    a.href = URL.createObjectURL(blob);
-                    a.download = 'librenms-ai-snippet.' + ext;
-                    a.click();
-                    setTimeout(function () { URL.revokeObjectURL(a.href); }, 1000);
-                });
-            });
 
             if (tools && tools.length) {
                 const det = document.createElement('details');
@@ -677,6 +651,69 @@
             msgsEl.scrollTop = msgsEl.scrollHeight;
             requestAnimationFrame(tick);
             return box;
+        }
+
+        function copyTextSafe(txt) {
+            if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+                return navigator.clipboard.writeText(txt).catch(function () { return copyFallback(txt); });
+            }
+            return Promise.resolve(copyFallback(txt));
+        }
+        function copyFallback(txt) {
+            const ta = document.createElement('textarea');
+            ta.value = txt;
+            ta.setAttribute('readonly', '');
+            ta.style.cssText = 'position:fixed;top:-9999px;left:-9999px;opacity:0;';
+            document.body.appendChild(ta);
+            ta.select();
+            try { document.execCommand('copy'); } catch (e) {}
+            document.body.removeChild(ta);
+        }
+        function flashBtnFeedback(btn, label, resetLabel) {
+            const prevBg = btn.style.background;
+            const prevColor = btn.style.color;
+            const prevBorder = btn.style.borderColor;
+            btn.textContent = label;
+            btn.style.background = '#16a34a';
+            btn.style.color = '#ffffff';
+            btn.style.borderColor = '#16a34a';
+            setTimeout(function () {
+                btn.textContent = resetLabel;
+                btn.style.background = prevBg;
+                btn.style.color = prevColor;
+                btn.style.borderColor = prevBorder;
+            }, 1600);
+        }
+        if (!msgsEl.__lnmsCopyDelegated) {
+            msgsEl.__lnmsCopyDelegated = true;
+            msgsEl.addEventListener('click', function (ev) {
+                const copyBtn = ev.target && ev.target.closest ? ev.target.closest('[data-drawer-copy]') : null;
+                if (copyBtn) {
+                    const codeEl = copyBtn.parentElement ? copyBtn.parentElement.querySelector('code') : null;
+                    if (!codeEl) return;
+                    copyTextSafe(codeEl.textContent || '').then(function () {
+                        flashBtnFeedback(copyBtn, '✓ Copied', 'Copy');
+                    });
+                    return;
+                }
+                const dlBtn = ev.target && ev.target.closest ? ev.target.closest('[data-drawer-dl]') : null;
+                if (dlBtn) {
+                    const codeEl = dlBtn.parentElement ? dlBtn.parentElement.querySelector('code') : null;
+                    if (!codeEl) return;
+                    const lang = (dlBtn.getAttribute('data-lang') || '').toLowerCase();
+                    const extMap = { yaml: 'yml', yml: 'yml', ansible: 'yml', bash: 'sh', sh: 'sh', shell: 'sh', json: 'json', sql: 'sql', python: 'py', py: 'py', ios: 'cfg', aos: 'cfg', aos8: 'cfg', routeros: 'rsc', config: 'cfg', conf: 'cfg' };
+                    const ext = extMap[lang] || 'txt';
+                    const blob = new Blob([codeEl.textContent || ''], { type: 'text/plain;charset=utf-8' });
+                    const a = document.createElement('a');
+                    a.href = URL.createObjectURL(blob);
+                    a.download = 'librenms-ai-snippet.' + ext;
+                    document.body.appendChild(a);
+                    a.click();
+                    document.body.removeChild(a);
+                    setTimeout(function () { URL.revokeObjectURL(a.href); }, 1000);
+                    flashBtnFeedback(dlBtn, '✓ Saved', 'Save');
+                }
+            });
         }
 
         function renderDrawerMermaid(container) {

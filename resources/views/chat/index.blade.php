@@ -691,31 +691,68 @@
         return html.join('');
     }
 
+    function copyTextSafeChat(txt) {
+        if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+            return navigator.clipboard.writeText(txt).catch(function () { return copyFallbackChat(txt); });
+        }
+        return Promise.resolve(copyFallbackChat(txt));
+    }
+    function copyFallbackChat(txt) {
+        const ta = document.createElement('textarea');
+        ta.value = txt;
+        ta.setAttribute('readonly', '');
+        ta.style.cssText = 'position:fixed;top:-9999px;left:-9999px;opacity:0;';
+        document.body.appendChild(ta);
+        ta.select();
+        try { document.execCommand('copy'); } catch (e) {}
+        document.body.removeChild(ta);
+    }
+    function flashCodeBtn(btn, label, resetLabel) {
+        const prevBg = btn.style.background;
+        const prevColor = btn.style.color;
+        const prevBorder = btn.style.borderColor;
+        btn.textContent = label;
+        btn.style.background = '#16a34a';
+        btn.style.color = '#ffffff';
+        btn.style.borderColor = '#16a34a';
+        setTimeout(function () {
+            btn.textContent = resetLabel;
+            btn.style.background = prevBg;
+            btn.style.color = prevColor;
+            btn.style.borderColor = prevBorder;
+        }, 1600);
+    }
+
     function wireCopyButtons(container) {
         container.querySelectorAll('[data-copy-code]').forEach(function (btn) {
+            if (btn.__wired) return;
+            btn.__wired = true;
             btn.addEventListener('click', function () {
                 const codeEl = btn.parentElement.querySelector('code');
                 if (!codeEl) return;
-                navigator.clipboard.writeText(codeEl.textContent || '').then(function () {
-                    const prev = btn.textContent;
-                    btn.textContent = 'Copied!';
-                    setTimeout(function () { btn.textContent = prev; }, 1400);
+                copyTextSafeChat(codeEl.textContent || '').then(function () {
+                    flashCodeBtn(btn, '✓ Copied', 'Copy');
                 });
             });
         });
         container.querySelectorAll('[data-dl-code]').forEach(function (btn) {
+            if (btn.__wired) return;
+            btn.__wired = true;
             btn.addEventListener('click', function () {
                 const codeEl = btn.parentElement.querySelector('code');
                 if (!codeEl) return;
                 const lang = (btn.getAttribute('data-lang') || '').toLowerCase();
-                const extMap = { yaml: 'yml', yml: 'yml', ansible: 'yml', bash: 'sh', sh: 'sh', shell: 'sh', json: 'json', sql: 'sql', python: 'py', py: 'py', ios: 'cfg', aos: 'cfg', aos8: 'cfg', config: 'cfg', conf: 'cfg' };
+                const extMap = { yaml: 'yml', yml: 'yml', ansible: 'yml', bash: 'sh', sh: 'sh', shell: 'sh', json: 'json', sql: 'sql', python: 'py', py: 'py', ios: 'cfg', aos: 'cfg', aos8: 'cfg', routeros: 'rsc', config: 'cfg', conf: 'cfg' };
                 const ext = extMap[lang] || 'txt';
                 const blob = new Blob([codeEl.textContent || ''], { type: 'text/plain;charset=utf-8' });
                 const a = document.createElement('a');
                 a.href = URL.createObjectURL(blob);
                 a.download = 'librenms-ai-snippet.' + ext;
+                document.body.appendChild(a);
                 a.click();
+                document.body.removeChild(a);
                 setTimeout(function () { URL.revokeObjectURL(a.href); }, 1000);
+                flashCodeBtn(btn, '✓ Saved', 'Download');
             });
         });
     }
