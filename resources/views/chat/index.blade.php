@@ -609,9 +609,11 @@
                     );
                 } else {
                     html.push(
-                        '<div class="lnms-ai-code-wrap">' +
-                        '<button type="button" class="lnms-ai-copy-btn" data-dl-code="1" data-lang="' + esc((cb.lang || '').toLowerCase()) + '" style="right:56px;" title="Download snippet as file">Download</button>' +
-                        '<button type="button" class="lnms-ai-copy-btn" data-copy-code="1">Copy</button>' +
+                        '<div class="lnms-ai-code-wrap" data-code-wrap="1">' +
+                        '<div style="position:absolute;top:6px;right:6px;display:flex;gap:4px;align-items:center;z-index:2;">' +
+                        '<button type="button" class="lnms-ai-copy-btn" data-dl-code="1" data-lang="' + esc((cb.lang || '').toLowerCase()) + '" style="position:static;white-space:nowrap;" title="Download snippet as file">Download</button>' +
+                        '<button type="button" class="lnms-ai-copy-btn" data-copy-code="1" style="position:static;white-space:nowrap;">Copy</button>' +
+                        '</div>' +
                         '<pre style="padding:10px 12px;border-radius:6px;overflow-x:auto;font-size:12px;margin:0;"><code>' + esc(cb.code) + '</code></pre>' +
                         '</div>'
                     );
@@ -728,7 +730,8 @@
             if (btn.__wired) return;
             btn.__wired = true;
             btn.addEventListener('click', function () {
-                const codeEl = btn.parentElement.querySelector('code');
+                const wrap = btn.closest('[data-code-wrap]') || btn.parentElement;
+                const codeEl = wrap ? wrap.querySelector('code') : null;
                 if (!codeEl) return;
                 copyTextSafeChat(codeEl.textContent || '').then(function () {
                     flashCodeBtn(btn, '✓ Copied', 'Copy');
@@ -739,7 +742,8 @@
             if (btn.__wired) return;
             btn.__wired = true;
             btn.addEventListener('click', function () {
-                const codeEl = btn.parentElement.querySelector('code');
+                const wrap = btn.closest('[data-code-wrap]') || btn.parentElement;
+                const codeEl = wrap ? wrap.querySelector('code') : null;
                 if (!codeEl) return;
                 const lang = (btn.getAttribute('data-lang') || '').toLowerCase();
                 const extMap = { yaml: 'yml', yml: 'yml', ansible: 'yml', bash: 'sh', sh: 'sh', shell: 'sh', json: 'json', sql: 'sql', python: 'py', py: 'py', ios: 'cfg', aos: 'cfg', aos8: 'cfg', routeros: 'rsc', config: 'cfg', conf: 'cfg' };

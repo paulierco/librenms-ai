@@ -87,9 +87,11 @@
                     );
                 } else {
                     html.push(
-                        '<div style="position:relative;margin:6px 0;">' +
-                        '<button type="button" data-drawer-dl="1" data-lang="' + escapeHtml((cb.lang || '').toLowerCase()) + '" style="position:absolute;top:5px;right:48px;font-size:10px;padding:2px 6px;border-radius:4px;border:1px solid rgba(128,128,128,0.35);background:rgba(128,128,128,0.2);color:inherit;cursor:pointer;">Save</button>' +
-                        '<button type="button" data-drawer-copy="1" style="position:absolute;top:5px;right:5px;font-size:10px;padding:2px 6px;border-radius:4px;border:1px solid rgba(128,128,128,0.35);background:rgba(128,128,128,0.2);color:inherit;cursor:pointer;">Copy</button>' +
+                        '<div data-code-wrap="1" style="position:relative;margin:6px 0;">' +
+                        '<div style="position:absolute;top:5px;right:5px;display:flex;gap:4px;align-items:center;z-index:2;">' +
+                        '<button type="button" data-drawer-dl="1" data-lang="' + escapeHtml((cb.lang || '').toLowerCase()) + '" style="font-size:10px;padding:2px 6px;border-radius:4px;border:1px solid rgba(128,128,128,0.35);background:rgba(128,128,128,0.2);color:inherit;cursor:pointer;white-space:nowrap;">Save</button>' +
+                        '<button type="button" data-drawer-copy="1" style="font-size:10px;padding:2px 6px;border-radius:4px;border:1px solid rgba(128,128,128,0.35);background:rgba(128,128,128,0.2);color:inherit;cursor:pointer;white-space:nowrap;">Copy</button>' +
+                        '</div>' +
                         '<pre style="background:rgba(0,0,0,0.08);padding:8px 10px;border-radius:6px;overflow-x:auto;font-size:12px;margin:0;"><code>' + escapeHtml(cb.code) + '</code></pre>' +
                         '</div>'
                     );
@@ -689,7 +691,8 @@
             msgsEl.addEventListener('click', function (ev) {
                 const copyBtn = ev.target && ev.target.closest ? ev.target.closest('[data-drawer-copy]') : null;
                 if (copyBtn) {
-                    const codeEl = copyBtn.parentElement ? copyBtn.parentElement.querySelector('code') : null;
+                    const wrap = copyBtn.closest('[data-code-wrap]') || copyBtn.parentElement;
+                    const codeEl = wrap ? wrap.querySelector('code') : null;
                     if (!codeEl) return;
                     copyTextSafe(codeEl.textContent || '').then(function () {
                         flashBtnFeedback(copyBtn, '✓ Copied', 'Copy');
@@ -698,7 +701,8 @@
                 }
                 const dlBtn = ev.target && ev.target.closest ? ev.target.closest('[data-drawer-dl]') : null;
                 if (dlBtn) {
-                    const codeEl = dlBtn.parentElement ? dlBtn.parentElement.querySelector('code') : null;
+                    const wrap = dlBtn.closest('[data-code-wrap]') || dlBtn.parentElement;
+                    const codeEl = wrap ? wrap.querySelector('code') : null;
                     if (!codeEl) return;
                     const lang = (dlBtn.getAttribute('data-lang') || '').toLowerCase();
                     const extMap = { yaml: 'yml', yml: 'yml', ansible: 'yml', bash: 'sh', sh: 'sh', shell: 'sh', json: 'json', sql: 'sql', python: 'py', py: 'py', ios: 'cfg', aos: 'cfg', aos8: 'cfg', routeros: 'rsc', config: 'cfg', conf: 'cfg' };
