@@ -1902,4 +1902,16 @@ assert($capSummary['primary_bottleneck'] === 'model_capacity_hardware');
 @unlink($capFile);
 echo "PASS Local AI Capacity Planning Pipeline Telemetry v2.30.0\n";
 
+// 55. Integration Dependency Impact Assessment (#17, v2.30.1)
+$impFull = PluginBridgeManager::assessIntegrationImpact([]);
+assert($impFull['evidence_coverage'] === 'full' && $impFull['coverage_pct'] === 100 && $impFull['degraded_bridges'] === []);
+$impNaut = PluginBridgeManager::assessIntegrationImpact(['nautobot']);
+assert($impNaut['evidence_coverage'] === 'reduced' && $impNaut['coverage_pct'] < 100);
+assert(count($impNaut['degraded_bridges']) === 1 && $impNaut['degraded_bridges'][0]['bridge'] === 'nautobot');
+assert(in_array('Physical documentation stale', $impNaut['degraded_bridges'][0]['consequences'], true));
+assert(in_array('Cable traces unavailable', $impNaut['degraded_bridges'][0]['consequences'], true));
+assert(in_array('Lifecycle information unavailable', $impNaut['degraded_bridges'][0]['consequences'], true));
+assert(in_array('Native LibreNMS SNMP, Ports, Alerts & Poller Telemetry', $impNaut['trustworthy_dimensions'], true));
+echo "PASS Integration Dependency Impact Assessment v2.30.1\n";
+
 echo "All unit tests passed.\n";

@@ -1296,6 +1296,139 @@ final class PluginBridgeManager
         ];
     }
 
+    /**
+     * #17 Integration Dependency & Evidence Impact Assessment:
+     * Given a list of degraded or unavailable sibling integrations (e.g. ['nautobot', 'graylog']),
+     * returns the exact operational consequences, degraded vs. trustworthy evidence dimensions,
+     * evidence coverage percentage, and a concise prompt/UI notice so engineers know what parts
+     * of an AI investigation remain trustworthy.
+     *
+     * @param array<int, string> $degradedBridges
+     * @return array{
+     *   evidence_coverage: 'full'|'reduced',
+     *   coverage_pct: int,
+     *   degraded_bridges: array<int, array{bridge:string, dimension:string, consequences:array<int, string>}>,
+     *   trustworthy_dimensions: array<int, string>,
+     *   degraded_dimensions: array<int, string>,
+     *   summary: string
+     * }
+     */
+    public static function assessIntegrationImpact(array $degradedBridges): array
+    {
+        $catalog = [
+            self::BRIDGE_NAUTOBOT => [
+                'dimension' => 'Physical Inventory, Cabling & Lifecycle',
+                'consequences' => [
+                    'Physical documentation stale',
+                    'Cable traces unavailable',
+                    'Lifecycle information unavailable',
+                ],
+            ],
+            self::BRIDGE_GRAYLOG => [
+                'dimension' => 'Centralized Syslog & Event Correlation',
+                'consequences' => [
+                    'Syslog correlation unavailable',
+                    'Historical flap and NAC logs missing',
+                ],
+            ],
+            self::BRIDGE_AKVORADO => [
+                'dimension' => 'NetFlow / sFlow Traffic & Capacity',
+                'consequences' => [
+                    'Top-talker and flow breakdown unavailable',
+                    'Congestion attribution limited to SNMP counters',
+                ],
+            ],
+            self::BRIDGE_MTR => [
+                'dimension' => 'Active Path & Latency Probing',
+                'consequences' => [
+                    'Live hop-by-hop loss and latency unavailable',
+                    'Asymmetric path verification degraded',
+                ],
+            ],
+            self::BRIDGE_SEMAPHORE => [
+                'dimension' => 'Change & Automation History',
+                'consequences' => [
+                    'Recent deployment correlation unavailable',
+                    'Automated pre/post-change checks unavailable',
+                ],
+            ],
+            self::BRIDGE_WEBSSH => [
+                'dimension' => 'Live CLI Verification',
+                'consequences' => [
+                    'Direct browser SSH console unavailable',
+                    'Live show-command verification degraded',
+                ],
+            ],
+            'ops-hub' => [
+                'dimension' => 'Cross-Site Health & Incident Correlation',
+                'consequences' => [
+                    'Shared Ops Hub site health snapshots unavailable',
+                    'AI falls back to native LibreNMS DB calculations',
+                ],
+            ],
+        ];
+
+        $normalized = [];
+        foreach ($degradedBridges as $b) {
+            $k = strtolower(trim((string) $b));
+            if ($k !== '') {
+                $normalized[$k] = true;
+            }
+        }
+
+        // Native LibreNMS SNMP/DB telemetry is always trustworthy unless core DB itself fails
+        $trustworthy = ['Native LibreNMS SNMP, Ports, Alerts & Poller Telemetry'];
+        $degradedDims = [];
+        $degradedDetails = [];
+
+        foreach ($catalog as $key => $meta) {
+            if (isset($normalized[$key])) {
+                $degradedDims[] = $meta['dimension'];
+                $degradedDetails[] = [
+                    'bridge' => $key,
+                    'dimension' => $meta['dimension'],
+                    'consequences' => $meta['consequences'],
+                ];
+            } else {
+                $trustworthy[] = $meta['dimension'];
+            }
+        }
+
+        // Also capture any unknown/custom degraded bridge names
+        foreach (array_keys($normalized) as $k) {
+            if (! isset($catalog[$k])) {
+                $dim = ucwords(str_replace(['-', '_'], ' ', $k)).' Telemetry';
+                $degradedDims[] = $dim;
+                $degradedDetails[] = [
+                    'bridge' => $k,
+                    'dimension' => $dim,
+                    'consequences' => [$dim.' unavailable'],
+                ];
+            }
+        }
+
+        $totalDims = count($trustworthy) + count($degradedDims);
+        $coveragePct = $totalDims > 0 ? (int) round((count($trustworthy) / $totalDims) * 100) : 100;
+        $isReduced = $degradedDetails !== [];
+
+        $summary = $isReduced
+            ? sprintf(
+                'Reduced evidence coverage (%d%%): %s unavailable. Native LibreNMS SNMP/DB telemetry remains trustworthy.',
+                $coveragePct,
+                implode(', ', array_map(static fn (array $d): string => $d['bridge'], $degradedDetails))
+            )
+            : 'Full evidence coverage (100%): all active integrations and native LibreNMS telemetry are operational.';
+
+        return [
+            'evidence_coverage' => $isReduced ? 'reduced' : 'full',
+            'coverage_pct' => $coveragePct,
+            'degraded_bridges' => $degradedDetails,
+            'trustworthy_dimensions' => $trustworthy,
+            'degraded_dimensions' => $degradedDims,
+            'summary' => $summary,
+        ];
+    }
+
     private function getActivePluginNames(): array
     {
         if (! class_exists(Plugin::class)) {
