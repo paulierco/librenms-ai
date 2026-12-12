@@ -1880,4 +1880,26 @@ $cmpResolved = StructuredRcaEngine::compareInvestigations(
 assert($cmpResolved['remediation_verdict'] === 'resolved');
 echo "PASS Team Background Queue Workload Visibility & Before/After Investigation Comparison v2.29.0\n";
 
+// 54. Local AI Capacity Planning Pipeline Telemetry (#17, v2.30.0)
+$capFile = sys_get_temp_dir().'/lnms-ai-cap-'.bin2hex(random_bytes(4)).'.json';
+$capStore = new TokenUsageStore($capFile);
+$capStore->recordPipelineTelemetry([
+    'model' => 'qwen2.5:32b',
+    'queue_wait_ms' => 7200,
+    'prompt_processing_ms' => 1800,
+    'generation_ms' => 10000,
+    'completion_tokens' => 120,
+    'tool_latency_ms' => 2400,
+    'evidence_bytes' => 14200,
+    'cache_hits' => 8,
+    'cache_misses' => 2,
+    'concurrent_requests' => 6,
+]);
+$capSummary = $capStore->capacityPlanningSummary();
+assert($capSummary['samples'] === 1 && $capSummary['avg_queue_wait_ms'] === 7200 && $capSummary['avg_generation_tok_per_sec'] === 12.0);
+assert($capSummary['cache_hit_rate_pct'] === 80.0 && $capSummary['peak_concurrent_requests'] === 6);
+assert($capSummary['primary_bottleneck'] === 'model_capacity_hardware');
+@unlink($capFile);
+echo "PASS Local AI Capacity Planning Pipeline Telemetry v2.30.0\n";
+
 echo "All unit tests passed.\n";

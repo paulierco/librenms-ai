@@ -437,4 +437,161 @@ final class TokenUsageStore
 
         return $rows;
     }
+
+    /**
+     * #17: Records end-to-end Local AI investigation pipeline telemetry
+     * (Request -> Queue -> Evidence collection -> LLM inference -> Response)
+     * for Mac Studio / local GPU capacity planning.
+     *
+     * @param array{
+     *   model?: string,
+     *   queue_wait_ms?: int,
+     *   prompt_processing_ms?: int,
+     *   generation_ms?: int,
+     *   completion_tokens?: int,
+     *   tool_latency_ms?: int,
+     *   evidence_bytes?: int,
+     *   cache_hits?: int,
+     *   cache_misses?: int,
+     *   concurrent_requests?: int
+     * } $sample
+     */
+    public function recordPipelineTelemetry(array $sample): void
+    {
+        $data = $this->read();
+        if (! isset($data['pipeline_telemetry']) || ! is_array($data['pipeline_telemetry'])) {
+            $data['pipeline_telemetry'] = [];
+        }
+
+        $genMs = max(0, (int) ($sample['generation_ms'] ?? 0));
+        $compTok = max(0, (int) ($sample['completion_tokens'] ?? 0));
+        $tokPerSec = ($genMs > 0 && $compTok > 0) ? round($compTok / ($genMs / 1000.0), 1) : 0.0;
+
+        $data['pipeline_telemetry'][] = [
+            'ts' => gmdate('c'),
+            'model' => trim((string) ($sample['model'] ?? 'default')) ?: 'default',
+            'queue_wait_ms' => max(0, (int) ($sample['queue_wait_ms'] ?? 0)),
+            'prompt_processing_ms' => max(0, (int) ($sample['prompt_processing_ms'] ?? 0)),
+            'generation_ms' => $genMs,
+            'generation_tok_per_sec' => $tokPerSec,
+            'tool_latency_ms' => max(0, (int) ($sample['tool_latency_ms'] ?? 0)),
+            'evidence_bytes' => max(0, (int) ($sample['evidence_bytes'] ?? 0)),
+            'cache_hits' => max(0, (int) ($sample['cache_hits'] ?? 0)),
+            'cache_misses' => max(0, (int) ($sample['cache_misses'] ?? 0)),
+            'concurrent_requests' => max(1, (int) ($sample['concurrent_requests'] ?? 1)),
+        ];
+
+        if (count($data['pipeline_telemetry']) > 500) {
+            $data['pipeline_telemetry'] = array_slice($data['pipeline_telemetry'], -500);
+        }
+
+        $this->write($data);
+    }
+
+    /**
+     * #17: Computes Local AI Capacity Planning metrics and bottleneck recommendation
+     * (hardware scaling vs model routing vs tool optimization).
+     *
+     * @return array{
+     *   samples: int,
+     *   avg_queue_wait_ms: int,
+     *   avg_prompt_processing_ms: int,
+     *   avg_generation_tok_per_sec: float,
+     *   avg_tool_latency_ms: int,
+     *   avg_evidence_bytes: int,
+     *   cache_hit_rate_pct: float,
+     *   peak_concurrent_requests: int,
+     *   avg_concurrent_requests: float,
+     *   primary_bottleneck: string,
+     *   investment_recommendation: string
+     * }
+     */
+    public function capacityPlanningSummary(): array
+    {
+        $data = $this->read();
+        $rows = is_array($data['pipeline_telemetry'] ?? null) ? $data['pipeline_telemetry'] : [];
+        $n = count($rows);
+
+        if ($n === 0) {
+            return [
+                'samples' => 0,
+                'avg_queue_wait_ms' => 0,
+                'avg_prompt_processing_ms' => 0,
+                'avg_generation_tok_per_sec' => 0.0,
+                'avg_tool_latency_ms' => 0,
+                'avg_evidence_bytes' => 0,
+                'cache_hit_rate_pct' => 0.0,
+                'peak_concurrent_requests' => 0,
+                'avg_concurrent_requests' => 0.0,
+                'primary_bottleneck' => 'insufficient_data',
+                'investment_recommendation' => 'Collect pipeline telemetry samples before making capacity decisions.',
+            ];
+        }
+
+        $sumQueue = 0;
+        $sumPrompt = 0;
+        $sumTps = 0.0;
+        $tpsCount = 0;
+        $sumTool = 0;
+        $sumEvBytes = 0;
+        $hits = 0;
+        $misses = 0;
+        $peakConc = 0;
+        $sumConc = 0;
+
+        foreach ($rows as $r) {
+            $sumQueue += (int) ($r['queue_wait_ms'] ?? 0);
+            $sumPrompt += (int) ($r['prompt_processing_ms'] ?? 0);
+            $tps = (float) ($r['generation_tok_per_sec'] ?? 0.0);
+            if ($tps > 0.0) {
+                $sumTps += $tps;
+                $tpsCount++;
+            }
+            $sumTool += (int) ($r['tool_latency_ms'] ?? 0);
+            $sumEvBytes += (int) ($r['evidence_bytes'] ?? 0);
+            $hits += (int) ($r['cache_hits'] ?? 0);
+            $misses += (int) ($r['cache_misses'] ?? 0);
+            $c = (int) ($r['concurrent_requests'] ?? 1);
+            $sumConc += $c;
+            if ($c > $peakConc) {
+                $peakConc = $c;
+            }
+        }
+
+        $avgQueue = (int) round($sumQueue / $n);
+        $avgPrompt = (int) round($sumPrompt / $n);
+        $avgTool = (int) round($sumTool / $n);
+        $avgEv = (int) round($sumEvBytes / $n);
+        $avgTps = $tpsCount > 0 ? round($sumTps / $tpsCount, 1) : 0.0;
+        $cacheTotal = $hits + $misses;
+        $cachePct = $cacheTotal > 0 ? round(($hits / $cacheTotal) * 100.0, 1) : 0.0;
+
+        if ($avgQueue >= 5000 || ($avgTps > 0.0 && $avgTps < 15.0)) {
+            $bottleneck = 'model_capacity_hardware';
+            $rec = 'Queue wait or low generation speed dominates — add local GPU/Mac Studio capacity or route simple tasks to a faster model.';
+        } elseif ($avgTool > ($avgPrompt + $avgQueue) && $avgTool >= 4000) {
+            $bottleneck = 'tool_execution_latency';
+            $rec = 'Evidence collection latency dominates — optimize slow SQL/plugin queries, enable curl_multi async HTTP, and improve query-result caching.';
+        } elseif ($avgPrompt >= 4000 || $avgEv >= 32000) {
+            $bottleneck = 'prompt_size_and_routing';
+            $rec = 'Prompt processing / oversized evidence dominates — trim config excerpts, summarize tool outputs, and refine model routing.';
+        } else {
+            $bottleneck = 'balanced';
+            $rec = 'Pipeline latencies are balanced; no immediate hardware expansion required.';
+        }
+
+        return [
+            'samples' => $n,
+            'avg_queue_wait_ms' => $avgQueue,
+            'avg_prompt_processing_ms' => $avgPrompt,
+            'avg_generation_tok_per_sec' => $avgTps,
+            'avg_tool_latency_ms' => $avgTool,
+            'avg_evidence_bytes' => $avgEv,
+            'cache_hit_rate_pct' => $cachePct,
+            'peak_concurrent_requests' => $peakConc,
+            'avg_concurrent_requests' => round($sumConc / $n, 1),
+            'primary_bottleneck' => $bottleneck,
+            'investment_recommendation' => $rec,
+        ];
+    }
 }
