@@ -88,6 +88,120 @@ final class EvidenceFormatter
         return array_slice($links, 0, 12);
     }
 
+    public const CONFIDENCE_HIGH = 'High';
+    public const CONFIDENCE_MEDIUM = 'Medium';
+    public const CONFIDENCE_LOW = 'Low';
+    public const CONFIDENCE_INCONCLUSIVE = 'Inconclusive';
+
+    /**
+     * Returns the mandatory evidence-discipline instructions injected into the system prompt.
+     * Ensures every important diagnostic conclusion strictly separates observed facts from
+     * hypotheses and NEVER manufactures certainty when evidence is incomplete.
+     */
+    public static function buildEvidenceContractPrompt(): string
+    {
+        return <<<'CONTRACT'
+Evidence Discipline & Conclusion Format (MANDATORY for diagnostic conclusions):
+- Strictly separate verified **Observed facts** (directly returned by tools) from **Hypotheses** (inferred causes).
+- NEVER manufacture certainty or force a single root cause when data is missing, truncated, or ambiguous. If evidence is insufficient, explicitly set Confidence to `Low` or `Inconclusive` and state what evidence is missing.
+- For every major diagnostic conclusion, present a structured summary table with these exact 7 rows:
+
+| Category | Result |
+|---|---|
+| Observed fact | Direct metric/state verified in tool output |
+| Supporting observation | Corroborating signal(s) from another tool or counter |
+| Hypothesis | Most likely explanation (explicitly labeled as a hypothesis, not a proven fact unless directly confirmed) |
+| Confidence | High / Medium / Low / Inconclusive |
+| Missing evidence | Telemetry, logs, queue stats, or config not yet available |
+| Alternative explanation | Plausible competing cause that could produce the same symptoms |
+| Recommended next step | Concrete, minimal read-only verification step for the engineer |
+CONTRACT;
+    }
+
+    /**
+     * Deterministically renders a 7-row Markdown conclusion table from structured fields.
+     * Automatically caps confidence at `Inconclusive` / `Low` if no observed fact is supplied
+     * so certainty is never manufactured without evidence.
+     *
+     * @param array{
+     *   observed_fact?: string,
+     *   supporting_observation?: string,
+     *   hypothesis?: string,
+     *   confidence?: string,
+     *   missing_evidence?: string,
+     *   alternative_explanation?: string,
+     *   recommended_next_step?: string
+     * } $conclusion
+     */
+    public static function renderConclusionTable(array $conclusion): string
+    {
+        $observed = trim((string) ($conclusion['observed_fact'] ?? ''));
+        $supporting = trim((string) ($conclusion['supporting_observation'] ?? ''));
+        $hypothesis = trim((string) ($conclusion['hypothesis'] ?? ''));
+        $missing = trim((string) ($conclusion['missing_evidence'] ?? ''));
+        $alternative = trim((string) ($conclusion['alternative_explanation'] ?? ''));
+        $nextStep = trim((string) ($conclusion['recommended_next_step'] ?? ''));
+
+        $rawConf = strtolower(trim((string) ($conclusion['confidence'] ?? '')));
+        $confidence = match ($rawConf) {
+            'high' => self::CONFIDENCE_HIGH,
+            'medium' => self::CONFIDENCE_MEDIUM,
+            'low' => self::CONFIDENCE_LOW,
+            default => self::CONFIDENCE_INCONCLUSIVE,
+        };
+
+        // Guardrail: never allow High/Medium confidence when no observed fact exists
+        if ($observed === '') {
+            $observed = 'None verified from available telemetry';
+            if ($confidence === self::CONFIDENCE_HIGH || $confidence === self::CONFIDENCE_MEDIUM) {
+                $confidence = self::CONFIDENCE_INCONCLUSIVE;
+            }
+        }
+        // Guardrail: downgrade High -> Medium when no supporting observation corroborates the hypothesis
+        if ($supporting === '' && $confidence === self::CONFIDENCE_HIGH) {
+            $confidence = self::CONFIDENCE_MEDIUM;
+        }
+
+        $esc = static fn (string $v): string => str_replace(["\r", "\n", '|'], [' ', ' ', '\\|'], $v !== '' ? $v : 'Not available');
+
+        return implode("\n", [
+            '| Category | Result |',
+            '|---|---|',
+            '| Observed fact | '.$esc($observed).' |',
+            '| Supporting observation | '.$esc($supporting !== '' ? $supporting : 'None corroborated yet').' |',
+            '| Hypothesis | '.$esc($hypothesis !== '' ? $hypothesis : 'Undetermined — insufficient evidence').' |',
+            '| Confidence | '.$confidence.' |',
+            '| Missing evidence | '.$esc($missing !== '' ? $missing : 'None noted').' |',
+            '| Alternative explanation | '.$esc($alternative !== '' ? $alternative : 'None identified').' |',
+            '| Recommended next step | '.$esc($nextStep !== '' ? $nextStep : 'Collect missing telemetry before acting').' |',
+        ]);
+    }
+
+    /**
+     * Evaluates whether an LLM response properly separates observed facts from hypotheses
+     * and acknowledges missing evidence instead of manufacturing certainty.
+     *
+     * @return array{has_observed_facts: bool, has_hypothesis_separation: bool, has_missing_evidence: bool, has_alternative: bool, has_confidence: bool, compliant: bool}
+     */
+    public static function assessConclusionQuality(string $reply): array
+    {
+        $r = strtolower($reply);
+        $hasObserved = preg_match('/\b(observed\s+fact|confirmed\s+evidence|supporting\s+observation)\b/', $r) === 1;
+        $hasHyp = preg_match('/\b(hypothesis|hypotheses|probable\s+cause|candidate\s+cause)\b/', $r) === 1;
+        $hasMissing = preg_match('/\b(missing\s+evidence|missing\s*\/\s*unavailable|insufficient\s+evidence|not\s+available)\b/', $r) === 1;
+        $hasAlt = preg_match('/\b(alternative\s+explanation|competing\s+cause|could\s+also\s+be)\b/', $r) === 1;
+        $hasConf = preg_match('/\bconfidence\b.*?\b(high|medium|low|inconclusive)\b/s', $r) === 1;
+
+        return [
+            'has_observed_facts' => $hasObserved,
+            'has_hypothesis_separation' => $hasHyp,
+            'has_missing_evidence' => $hasMissing,
+            'has_alternative' => $hasAlt,
+            'has_confidence' => $hasConf,
+            'compliant' => $hasObserved && $hasHyp && $hasConf,
+        ];
+    }
+
     /**
      * Renders a compact Markdown "Direct Evidence Links" footer block.
      *

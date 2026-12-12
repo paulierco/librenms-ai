@@ -1085,6 +1085,7 @@ final class AiAgentService
         bool $memoriesActive = true
     ): string {
         $prompt = trim($this->systemPrompt) !== '' ? $this->systemPrompt : SettingsStore::DEFAULT_SYSTEM_PROMPT;
+        $prompt .= "\n\n".EvidenceFormatter::buildEvidenceContractPrompt();
 
         if ($this->personaInstructions !== '') {
             $prompt .= "\n\nActive Agent Persona Instructions:\n".$this->personaInstructions;

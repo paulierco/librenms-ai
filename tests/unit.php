@@ -1652,4 +1652,39 @@ $pChange = PluginBridgeManager::selectEvidenceProvider('change_validation', []);
 assert($pChange['selected_provider'] === 'native_ai:ChangeValidationService' && $pChange['fallback_used'] === true);
 echo "PASS Unified Site Health (coverage/unknown/partial/maintenance), Ops Hub Alignment & Provider Arbitration v2.26.0\n";
 
+// 50. Stronger Evidence Requirements: Observed Facts vs Hypotheses Contract (v2.26.1)
+$tblFull = EvidenceFormatter::renderConclusionTable([
+    'observed_fact' => 'Output discards increased by 18,420',
+    'supporting_observation' => 'Interface utilization reached 98%',
+    'hypothesis' => 'Egress congestion',
+    'confidence' => 'High',
+    'missing_evidence' => 'Queue-level statistics',
+    'alternative_explanation' => 'QoS policy behavior',
+    'recommended_next_step' => 'Review queue utilization',
+]);
+assert(str_contains($tblFull, '| Observed fact | Output discards increased by 18,420 |'));
+assert(str_contains($tblFull, '| Confidence | High |'));
+assert(str_contains($tblFull, '| Missing evidence | Queue-level statistics |'));
+assert(str_contains($tblFull, '| Alternative explanation | QoS policy behavior |'));
+assert(EvidenceFormatter::assessConclusionQuality($tblFull)['compliant'] === true);
+
+// Guardrail: cannot manufacture High confidence when no observed fact exists
+$tblNoFact = EvidenceFormatter::renderConclusionTable([
+    'observed_fact' => '',
+    'hypothesis' => 'Guessed fiber cut',
+    'confidence' => 'High',
+]);
+assert(str_contains($tblNoFact, '| Confidence | Inconclusive |'));
+
+// Guardrail: High confidence downgraded to Medium when no supporting observation corroborates it
+$tblNoSupport = EvidenceFormatter::renderConclusionTable([
+    'observed_fact' => 'Output discards increased by 18,420',
+    'supporting_observation' => '',
+    'hypothesis' => 'Egress congestion',
+    'confidence' => 'High',
+]);
+assert(str_contains($tblNoSupport, '| Confidence | Medium |'));
+assert(str_contains(EvidenceFormatter::buildEvidenceContractPrompt(), 'NEVER manufacture certainty'));
+echo "PASS Evidence Discipline & Fact-vs-Hypothesis Contract v2.26.1\n";
+
 echo "All unit tests passed.\n";
