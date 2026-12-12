@@ -1741,4 +1741,92 @@ assert($rcaBounded['bounds']['iterations_used'] === 1 && $rcaBounded['report']['
 assert(! empty($rcaBounded['report']['remaining_uncertainty']));
 echo "PASS Structured Root Cause Investigation Engine v2.27.0 (bounded iterations/tools/duration & 7-section RCA report)\n";
 
+// 52. Operational Intelligence Suite v2.28.0 (#7 Model Quality, #8 Alert Profiles, #9 Contradictions, #10 Similar Incidents, #11 Structured Feedback)
+// #7: Model Performance Dashboard
+$mqFile = sys_get_temp_dir().'/lnms-ai-mq-'.bin2hex(random_bytes(4)).'.json';
+$mqStore = new TokenUsageStore($mqFile);
+$mqStore->recordQualityObservation('model-a', ['accurate' => true, 'duration_ms' => 24000, 'tools_total' => 10, 'tools_succeeded' => 10, 'unsupported_claim' => false, 'tokens' => 4200]);
+$mqStore->recordQualityObservation('model-b', ['accurate' => false, 'duration_ms' => 15000, 'tools_total' => 10, 'tools_succeeded' => 9, 'unsupported_claim' => true, 'tokens' => 3100]);
+$mqBoard = $mqStore->modelPerformanceDashboard();
+assert(count($mqBoard) === 2 && $mqBoard[0]['model'] === 'model-a' && $mqBoard[0]['diagnosis_accuracy_pct'] === 100.0 && $mqBoard[0]['median_duration_s'] === 24.0);
+assert($mqBoard[1]['model'] === 'model-b' && $mqBoard[1]['unsupported_claims_pct'] === 100.0 && $mqBoard[1]['tool_success_pct'] === 90.0);
+@unlink($mqFile);
+
+// #8: Automatic Incident Investigation Profiles (all 9 alert rule types)
+$pDown = InvestigationOrchestrator::planForAlertRule('Device Down', ['device_id' => 50]);
+assert($pDown['profile'] === 'device_down' && count($pDown['calls']) >= 3);
+assert(InvestigationOrchestrator::planForAlertRule('High Utilization on uplink', ['device_id' => 50, 'port_id' => 10])['profile'] === 'high_utilization');
+assert(InvestigationOrchestrator::planForAlertRule('Interface Errors CRC burst', ['device_id' => 50, 'port_id' => 10])['profile'] === 'interface_errors');
+assert(InvestigationOrchestrator::planForAlertRule('NAC 802.1X Authentication Failure', ['device_id' => 50, 'mac' => 'aa:bb:cc:dd:ee:ff'])['profile'] === 'nac_failure');
+assert(InvestigationOrchestrator::planForAlertRule('LAG LACP Member Degraded', ['device_id' => 50])['profile'] === 'lag_degraded');
+assert(InvestigationOrchestrator::planForAlertRule('High CPU utilization', ['device_id' => 50])['profile'] === 'high_cpu');
+assert(InvestigationOrchestrator::planForAlertRule('Configuration Changed in Oxidized', ['device_id' => 50])['profile'] === 'configuration_changed');
+assert(InvestigationOrchestrator::planForAlertRule('Multiple Devices Down at Site-01', ['device_id' => 50])['profile'] === 'multiple_devices_down');
+assert(InvestigationOrchestrator::planForAlertRule('Poller Delayed > 15m', ['device_id' => 50])['profile'] === 'poller_delayed');
+
+// #9: Contradiction Detection (LibreNMS down vs WebSSH up + LLDP visible + 28m stale polling + 0 Graylog events)
+$contra = StructuredRcaEngine::detectContradictions([
+    'librenms_oper_status' => 'down',
+    'live_ssh_oper_status' => 'up',
+    'lldp_neighbor_visible' => true,
+    'polling_age_minutes' => 28,
+    'graylog_link_down_events' => 0,
+]);
+assert($contra['has_contradictions'] === true && $contra['investigate_monitoring_freshness_first'] === true);
+assert(count($contra['contradictions']) === 4);
+
+// #10: Similar Historical Incidents + Knowledge Applicability Metadata
+$simDir = sys_get_temp_dir().'/lnms-ai-sim-'.bin2hex(random_bytes(4));
+$simSvc = new IncidentReplayService($simDir);
+$simSvc->recordResolvedIncident([
+    'original_question' => 'Low RX optical power and CRC errors on OS6860N uplink',
+    'hardware' => 'OS6860N-P48',
+    'firmware' => '8.9R02',
+    'site' => 'SITE-A',
+    'category' => 'optical_degradation',
+    'actual_resolution' => 'Replaced SFP+ transceiver',
+]);
+$simHits = $simSvc->findSimilarResolvedIncidents([
+    'hardware' => 'OS6860N-P48',
+    'site' => 'SITE-A',
+    'category' => 'optical_degradation',
+    'symptoms' => 'optical RX power CRC errors',
+]);
+assert(count($simHits) === 1 && $simHits[0]['similarity_pct'] >= 70 && $simHits[0]['confirmed_resolution'] === 'Replaced SFP+ transceiver');
+assert(str_contains($simHits[0]['guidance_note'], 'Historical resolution guidance only'));
+@array_map('unlink', glob($simDir.'/*') ?: []);
+@rmdir($simDir);
+
+$appDir = sys_get_temp_dir().'/lnms-ai-app-'.bin2hex(random_bytes(4));
+$appKb = new KnowledgeStore($appDir);
+$appRule = $appKb->addRule('AOS8 8.9R02 requires LACP fast-timeout disable on OS6860N', 'global', 1, 'admin', 'manual', [
+    'memory_class' => KnowledgeStore::CLASS_VALIDATED_INFRA,
+    'os' => 'aos8',
+    'firmware' => '8.9R02',
+    'site' => 'SITE-A',
+    'supporting_evidence' => ['INC-AI-0014', 'Alcatel Release Notes 8.9R02'],
+]);
+assert($appRule['applicability']['os'] === 'aos8' && $appRule['applicability']['firmware'] === '8.9R02' && ! empty($appRule['last_verified_at']) && count($appRule['supporting_evidence']) === 2);
+@array_map('unlink', glob($appDir.'/*') ?: []);
+@rmdir($appDir);
+
+// #11: Structured Investigation Quality Feedback -> Benchmark Export
+$fbFile = sys_get_temp_dir().'/lnms-ai-sfb-'.bin2hex(random_bytes(4)).'.json';
+$fbStore = new FeedbackStore($fbFile);
+$sfb = $fbStore->recordStructured([
+    'category' => FeedbackStore::CAT_INCORRECT_VENDOR,
+    'question' => 'Check LACP members on AOS8 switch',
+    'expected_finding' => 'Use show linkagg instead of show etherchannel',
+    'expected_tools' => ['vendor_diag_execute', 'lacp_consistency_audit'],
+    'verified' => true,
+    'model' => 'qwen2.5:14b',
+    'user_id' => 1,
+    'username' => 'neteng',
+]);
+assert($sfb['category'] === FeedbackStore::CAT_INCORRECT_VENDOR && $sfb['rating'] === 'down');
+$exportedBench = $fbStore->exportVerifiedToBenchmarks();
+assert(count($exportedBench) === 1 && $exportedBench[0]['feedback_category'] === FeedbackStore::CAT_INCORRECT_VENDOR && in_array('vendor_diag_execute', $exportedBench[0]['expected_tools'], true));
+@unlink($fbFile);
+echo "PASS Operational Intelligence Suite v2.28.0 (#7 model dashboard, #8 alert profiles, #9 contradictions, #10 similar incidents, #11 structured feedback)\n";
+
 echo "All unit tests passed.\n";

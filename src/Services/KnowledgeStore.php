@@ -212,7 +212,15 @@ final class KnowledgeStore
             'review_status' => $reviewStatus,
             'reviewed_by' => $reviewStatus === self::REVIEW_APPROVED ? (string) ($options['reviewed_by'] ?? $actor) : null,
             'reviewed_at' => $reviewStatus === self::REVIEW_APPROVED ? $nowIso : null,
+            'last_verified_at' => $reviewStatus === self::REVIEW_APPROVED ? (string) ($options['last_verified_at'] ?? $nowIso) : null,
             'expires_at' => $expiresAt,
+            'applicability' => [
+                'device' => isset($options['device']) ? trim((string) $options['device']) : null,
+                'site' => isset($options['site']) ? trim((string) $options['site']) : null,
+                'os' => isset($options['os']) ? trim((string) $options['os']) : null,
+                'firmware' => isset($options['firmware']) ? trim((string) $options['firmware']) : null,
+            ],
+            'supporting_evidence' => array_values(array_map('strval', (array) ($options['supporting_evidence'] ?? []))),
             'version' => 1,
             'provenance' => [
                 'author_type' => $authorType,

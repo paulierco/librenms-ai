@@ -56,6 +56,10 @@ final class IncidentReplayService
             'false_assumptions' => array_values(array_map('strval', (array) ($record['false_assumptions'] ?? []))),
             'expected_keywords' => array_values(array_map('strval', (array) ($record['expected_keywords'] ?? []))),
             'model' => trim((string) ($record['model'] ?? 'unknown')),
+            'hardware' => trim((string) ($record['hardware'] ?? '')),
+            'firmware' => trim((string) ($record['firmware'] ?? '')),
+            'site' => trim((string) ($record['site'] ?? '')),
+            'category' => trim((string) ($record['category'] ?? '')),
             'token_usage' => (int) ($record['token_usage'] ?? 0),
             'duration_ms' => (int) ($record['duration_ms'] ?? 0),
             'estimated_minutes_saved' => max(0.0, (float) ($record['estimated_minutes_saved'] ?? 0.0)),
@@ -235,6 +239,93 @@ final class IncidentReplayService
             'engineer_corrected_count' => $corrected,
             'engineer_acceptance_rate_pct' => $reviewed > 0 ? round(($accepted / $reviewed) * 100.0, 1) : 0.0,
         ];
+    }
+
+    /**
+     * #10: Retrieves similar historical resolved incidents as investigative guidance
+     * (explicitly preserving the separation between historical resolutions and current evidence).
+     *
+     * @param array{hardware?: string, firmware?: string, site?: string, category?: string, symptoms?: string} $queryContext
+     * @return array<int, array{
+     *   replay_id: string,
+     *   similarity_pct: int,
+     *   previous_incident: string,
+     *   confirmed_resolution: string,
+     *   matched_dimensions: array<int, string>,
+     *   guidance_note: string
+     * }>
+     */
+    public function findSimilarResolvedIncidents(array $queryContext, int $limit = 5): array
+    {
+        $items = $this->loadAll();
+        if ($items === []) {
+            return [];
+        }
+
+        $qHw = strtolower(trim((string) ($queryContext['hardware'] ?? '')));
+        $qFw = strtolower(trim((string) ($queryContext['firmware'] ?? '')));
+        $qSite = strtolower(trim((string) ($queryContext['site'] ?? '')));
+        $qCat = strtolower(trim((string) ($queryContext['category'] ?? '')));
+        $qTokens = array_values(array_unique(array_filter(
+            preg_split('/[^a-z0-9]+/i', strtolower((string) ($queryContext['symptoms'] ?? ''))) ?: [],
+            static fn (string $w): bool => strlen($w) >= 3
+        )));
+
+        $matches = [];
+        foreach ($items as $it) {
+            $res = trim((string) ($it['actual_resolution'] ?? $it['confirmed_root_cause'] ?? ''));
+            if ($res === '') {
+                continue;
+            }
+            $score = 0.0;
+            $dims = [];
+
+            if ($qHw !== '' && strtolower((string) ($it['hardware'] ?? '')) === $qHw) {
+                $score += 0.30;
+                $dims[] = 'hardware';
+            }
+            if ($qFw !== '' && strtolower((string) ($it['firmware'] ?? '')) === $qFw) {
+                $score += 0.20;
+                $dims[] = 'firmware';
+            }
+            if ($qSite !== '' && strtolower((string) ($it['site'] ?? '')) === $qSite) {
+                $score += 0.20;
+                $dims[] = 'site';
+            }
+            if ($qCat !== '' && strtolower((string) ($it['category'] ?? '')) === $qCat) {
+                $score += 0.15;
+                $dims[] = 'category';
+            }
+            if ($qTokens !== []) {
+                $hay = strtolower((string) ($it['original_question'] ?? '').' '.(string) ($it['confirmed_root_cause'] ?? '').' '.(string) ($it['evidence_snapshot'] ?? ''));
+                $hits = 0;
+                foreach ($qTokens as $tk) {
+                    if (str_contains($hay, $tk)) {
+                        $hits++;
+                    }
+                }
+                if ($hits > 0) {
+                    $score += min(0.35, ($hits / count($qTokens)) * 0.35);
+                    $dims[] = 'symptoms';
+                }
+            }
+
+            $pct = (int) min(99, round($score * 100));
+            if ($pct >= 25) {
+                $matches[] = [
+                    'replay_id' => (string) ($it['replay_id'] ?? ''),
+                    'similarity_pct' => $pct,
+                    'previous_incident' => (string) ($it['original_question'] ?? $it['confirmed_root_cause'] ?? ''),
+                    'confirmed_resolution' => $res,
+                    'matched_dimensions' => $dims,
+                    'guidance_note' => 'Historical resolution guidance only — confirm against current live evidence before acting.',
+                ];
+            }
+        }
+
+        usort($matches, static fn (array $a, array $b): int => $b['similarity_pct'] <=> $a['similarity_pct']);
+
+        return array_slice($matches, 0, max(1, $limit));
     }
 
     /** @param array<int, array<string, mixed>> $items */

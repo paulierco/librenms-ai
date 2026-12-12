@@ -346,4 +346,108 @@ final class InvestigationOrchestrator
 
         return ['scenario' => 'general_investigation', 'plugins' => ['librenms']];
     }
+
+    /**
+     * #8: Automatic Deterministic Incident Investigation Profiles keyed by LibreNMS alert rule type.
+     * Selects deterministic evidence collection tools first so the LLM focuses on interpretation & correlation.
+     *
+     * @param array{device_id?: int, port_id?: int, hostname?: string, mac?: string, ip?: string} $context
+     * @param array<string, bool> $advertisedToolSet
+     * @return array{profile: string, alert_rule: string, calls: array<int, array{tool: string, args: array<string, mixed>}>}
+     */
+    public static function planForAlertRule(string $alertRule, array $context = [], array $advertisedToolSet = []): array
+    {
+        $r = strtolower(trim($alertRule));
+        $devId = (int) ($context['device_id'] ?? 0);
+        $portId = (int) ($context['port_id'] ?? 0);
+        $host = (string) ($context['hostname'] ?? '');
+        $query = (string) ($context['mac'] ?? $context['ip'] ?? $host);
+
+        $profile = 'generic_alert';
+        $calls = [];
+
+        if (preg_match('/\b(multiple\s+devices?\s+down|site\s+outage|alert\s+storm|mass\s+outage)\b/', $r) === 1) {
+            $profile = 'multiple_devices_down';
+            $calls = [
+                ['tool' => 'correlate_active_alerts', 'args' => []],
+                ['tool' => 'blast_radius', 'args' => $devId > 0 ? ['device_id' => $devId] : []],
+                ['tool' => 'links_list', 'args' => $devId > 0 ? ['device_id' => $devId] : []],
+            ];
+        } elseif (preg_match('/\b(device\s+down|host\s+down|unreachable|icmp\s+down)\b/', $r) === 1) {
+            $profile = 'device_down';
+            $calls = [
+                ['tool' => 'device_get', 'args' => $devId > 0 ? ['device_id' => $devId] : ['hostname' => $host]],
+                ['tool' => 'device_outages', 'args' => $devId > 0 ? ['device_id' => $devId] : []],
+                ['tool' => 'blast_radius', 'args' => $devId > 0 ? ['device_id' => $devId] : []],
+                ['tool' => 'links_list', 'args' => $devId > 0 ? ['device_id' => $devId] : []],
+            ];
+        } elseif (preg_match('/\b(high\s+util\w*|bandwidth|congestion|saturat\w*|port\s+util\w*)\b/', $r) === 1) {
+            $profile = 'high_utilization';
+            $calls = [
+                ['tool' => 'plugin_akvorado_device_traffic', 'args' => $devId > 0 ? ['device_id' => $devId] : []],
+                ['tool' => 'metric_baseline_anomaly', 'args' => $portId > 0 ? ['port_id' => $portId] : []],
+                ['tool' => 'port_deep_diagnose', 'args' => $portId > 0 ? ['port_id' => $portId] : ['device_id' => $devId]],
+            ];
+        } elseif (preg_match('/\b(interface\s+error\w*|port\s+error\w*|crc|fcs|discard\w*|optical|sfp)\b/', $r) === 1) {
+            $profile = 'interface_errors';
+            $calls = [
+                ['tool' => 'port_deep_diagnose', 'args' => $portId > 0 ? ['port_id' => $portId] : ['device_id' => $devId]],
+                ['tool' => 'optical_predictive_analysis', 'args' => $devId > 0 ? ['device_id' => $devId] : []],
+                ['tool' => 'links_list', 'args' => $devId > 0 ? ['device_id' => $devId] : []],
+            ];
+        } elseif (preg_match('/\b(nac|802\.1x|radius|auth\s*fail\w*|forescout|unp)\b/', $r) === 1) {
+            $profile = 'nac_failure';
+            $calls = [
+                ['tool' => 'endpoint_diagnose', 'args' => ['query' => $query]],
+                ['tool' => 'nac_list', 'args' => $devId > 0 ? ['device_id' => $devId] : []],
+                ['tool' => 'plugin_graylog_device_logs', 'args' => $devId > 0 ? ['device_id' => $devId, 'query' => 'radius OR 802.1x OR auth'] : []],
+            ];
+        } elseif (preg_match('/\b(lag|lacp|port-channel|linkagg|bundle|etherchannel)\b/', $r) === 1) {
+            $profile = 'lag_degraded';
+            $calls = [
+                ['tool' => 'lacp_consistency_audit', 'args' => $devId > 0 ? ['device_id' => $devId] : []],
+                ['tool' => 'port_deep_diagnose', 'args' => $portId > 0 ? ['port_id' => $portId] : ['device_id' => $devId]],
+            ];
+        } elseif (preg_match('/\b(high\s+cpu|processor|cpu\s+usage|memory\s+high)\b/', $r) === 1) {
+            $profile = 'high_cpu';
+            $calls = [
+                ['tool' => 'device_get', 'args' => $devId > 0 ? ['device_id' => $devId] : ['hostname' => $host]],
+                ['tool' => 'logs_syslog', 'args' => $devId > 0 ? ['device_id' => $devId] : []],
+                ['tool' => 'plugin_graylog_device_logs', 'args' => $devId > 0 ? ['device_id' => $devId] : []],
+                ['tool' => 'change_impact_correlation', 'args' => $devId > 0 ? ['device_id' => $devId] : []],
+            ];
+        } elseif (preg_match('/\b(config(?:uration)?\s+chang\w*|oxidized|drift)\b/', $r) === 1) {
+            $profile = 'configuration_changed';
+            $calls = [
+                ['tool' => 'oxidized_diff', 'args' => $devId > 0 ? ['device_id' => $devId] : ['hostname' => $host]],
+                ['tool' => 'plugin_semaphore_schedules_and_events', 'args' => []],
+                ['tool' => 'change_impact_correlation', 'args' => $devId > 0 ? ['device_id' => $devId] : []],
+            ];
+        } elseif (preg_match('/\b(poller\s+delay\w*|poller\s+down|stale\s+poll\w*|polling\s+missed)\b/', $r) === 1) {
+            $profile = 'poller_delayed';
+            $calls = [
+                ['tool' => 'self_poller_health', 'args' => []],
+                ['tool' => 'device_get', 'args' => $devId > 0 ? ['device_id' => $devId] : []],
+            ];
+        }
+
+        // Enforce read-only + advertised allowlist
+        $validated = [];
+        foreach ($calls as $c) {
+            $t = $c['tool'];
+            if (WriteActionManager::isWriteTool($t)) {
+                continue;
+            }
+            if ($advertisedToolSet !== [] && ! isset($advertisedToolSet[$t])) {
+                continue;
+            }
+            $validated[] = $c;
+        }
+
+        return [
+            'profile' => $profile,
+            'alert_rule' => $alertRule,
+            'calls' => $validated,
+        ];
+    }
 }

@@ -325,7 +325,116 @@ final class TokenUsageStore
             ],
             'users' => [],
             'models' => [],
+            'model_quality' => [],
             'daily' => [],
         ];
+    }
+
+    /**
+     * #7: Records a model quality evaluation observation (diagnosis accuracy, duration,
+     * tool success rate, unsupported claims) for the Model Performance Dashboard.
+     *
+     * @param array{
+     *   accurate?: bool,
+     *   duration_ms?: int,
+     *   tools_total?: int,
+     *   tools_succeeded?: int,
+     *   unsupported_claim?: bool,
+     *   tokens?: int
+     * } $obs
+     */
+    public function recordQualityObservation(string $model, array $obs): void
+    {
+        $mKey = trim($model) !== '' ? trim($model) : 'unknown';
+        $data = $this->read();
+        if (! isset($data['model_quality']) || ! is_array($data['model_quality'])) {
+            $data['model_quality'] = [];
+        }
+        if (! isset($data['model_quality'][$mKey]) || ! is_array($data['model_quality'][$mKey])) {
+            $data['model_quality'][$mKey] = [
+                'runs' => 0,
+                'accurate_runs' => 0,
+                'durations_ms' => [],
+                'tools_total' => 0,
+                'tools_succeeded' => 0,
+                'unsupported_claims' => 0,
+                'total_tokens' => 0,
+            ];
+        }
+
+        $q = &$data['model_quality'][$mKey];
+        $q['runs']++;
+        if (! empty($obs['accurate'])) {
+            $q['accurate_runs']++;
+        }
+        if (isset($obs['duration_ms']) && is_numeric($obs['duration_ms'])) {
+            $q['durations_ms'][] = max(0, (int) $obs['duration_ms']);
+            if (count($q['durations_ms']) > 200) {
+                $q['durations_ms'] = array_slice($q['durations_ms'], -200);
+            }
+        }
+        $q['tools_total'] += max(0, (int) ($obs['tools_total'] ?? 0));
+        $q['tools_succeeded'] += max(0, (int) ($obs['tools_succeeded'] ?? 0));
+        if (! empty($obs['unsupported_claim'])) {
+            $q['unsupported_claims']++;
+        }
+        $q['total_tokens'] += max(0, (int) ($obs['tokens'] ?? 0));
+        unset($q);
+
+        $this->write($data);
+    }
+
+    /**
+     * #7: Returns the Model Performance Dashboard leaderboard ranked by diagnosis accuracy.
+     *
+     * @return array<int, array{
+     *   model: string,
+     *   runs: int,
+     *   diagnosis_accuracy_pct: float,
+     *   median_duration_s: float,
+     *   tool_success_pct: float,
+     *   unsupported_claims_pct: float,
+     *   avg_tokens: int
+     * }>
+     */
+    public function modelPerformanceDashboard(): array
+    {
+        $data = $this->read();
+        $mq = is_array($data['model_quality'] ?? null) ? $data['model_quality'] : [];
+        $rows = [];
+
+        foreach ($mq as $model => $q) {
+            if (! is_array($q)) {
+                continue;
+            }
+            $runs = max(0, (int) ($q['runs'] ?? 0));
+            if ($runs === 0) {
+                continue;
+            }
+            $durs = array_values(array_map('intval', (array) ($q['durations_ms'] ?? [])));
+            sort($durs, SORT_NUMERIC);
+            $medianMs = 0;
+            $dc = count($durs);
+            if ($dc > 0) {
+                $mid = (int) floor($dc / 2);
+                $medianMs = ($dc % 2 === 1) ? $durs[$mid] : (int) round(($durs[$mid - 1] + $durs[$mid]) / 2);
+            }
+            $toolsTotal = max(0, (int) ($q['tools_total'] ?? 0));
+            $toolsOk = max(0, (int) ($q['tools_succeeded'] ?? 0));
+
+            $rows[] = [
+                'model' => (string) $model,
+                'runs' => $runs,
+                'diagnosis_accuracy_pct' => round(((int) ($q['accurate_runs'] ?? 0) / $runs) * 100.0, 1),
+                'median_duration_s' => round($medianMs / 1000.0, 1),
+                'tool_success_pct' => $toolsTotal > 0 ? round(($toolsOk / $toolsTotal) * 100.0, 1) : 100.0,
+                'unsupported_claims_pct' => round(((int) ($q['unsupported_claims'] ?? 0) / $runs) * 100.0, 1),
+                'avg_tokens' => (int) round(((int) ($q['total_tokens'] ?? 0)) / $runs),
+            ];
+        }
+
+        usort($rows, static fn (array $a, array $b): int => $b['diagnosis_accuracy_pct'] <=> $a['diagnosis_accuracy_pct']);
+
+        return $rows;
     }
 }

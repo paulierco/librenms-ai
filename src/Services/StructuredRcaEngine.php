@@ -276,4 +276,104 @@ final class StructuredRcaEngine
 
         return implode("\n", $lines);
     }
+
+    /**
+     * #9: Deterministic Cross-Source Contradiction Detector.
+     * Identifies conflicting evidence across LibreNMS, WebSSH/live CLI, LLDP, Graylog,
+     * and polling freshness so the AI investigates monitoring freshness BEFORE diagnosing
+     * a physical failure.
+     *
+     * @param array{
+     *   librenms_oper_status?: string,
+     *   live_ssh_oper_status?: string,
+     *   lldp_neighbor_visible?: bool,
+     *   polling_age_minutes?: int|float,
+     *   graylog_link_down_events?: int,
+     *   snmp_reachable?: bool,
+     *   icmp_reachable?: bool,
+     *   port_errors_delta?: int,
+     *   optical_rx_dbm?: float
+     * } $signals
+     * @return array{
+     *   has_contradictions: bool,
+     *   investigate_monitoring_freshness_first: bool,
+     *   contradictions: array<int, array{code: string, severity: string, detail: string, recommended_check: string}>
+     * }
+     */
+    public static function detectContradictions(array $signals): array
+    {
+        $contradictions = [];
+        $checkFreshnessFirst = false;
+
+        $lnmsOper = strtolower(trim((string) ($signals['librenms_oper_status'] ?? '')));
+        $sshOper = strtolower(trim((string) ($signals['live_ssh_oper_status'] ?? '')));
+        $lldpVisible = ! empty($signals['lldp_neighbor_visible']);
+        $pollAgeMin = isset($signals['polling_age_minutes']) && is_numeric($signals['polling_age_minutes'])
+            ? (float) $signals['polling_age_minutes'] : null;
+        $graylogDown = isset($signals['graylog_link_down_events']) ? (int) $signals['graylog_link_down_events'] : null;
+
+        if ($lnmsOper === 'down' && $sshOper === 'up') {
+            $checkFreshnessFirst = true;
+            $contradictions[] = [
+                'code' => 'librenms_vs_live_ssh_conflict',
+                'severity' => 'critical',
+                'detail' => 'LibreNMS reports interface DOWN, but live WebSSH/CLI diagnostic output shows interface UP.',
+                'recommended_check' => 'Verify LibreNMS polling freshness and SNMP reachability before diagnosing a physical failure.',
+            ];
+        }
+
+        if ($lnmsOper === 'down' && $lldpVisible) {
+            $checkFreshnessFirst = true;
+            $contradictions[] = [
+                'code' => 'down_port_with_visible_lldp',
+                'severity' => 'warning',
+                'detail' => 'LibreNMS reports interface DOWN, yet LLDP neighbor remains visible.',
+                'recommended_check' => 'Check LLDP neighbor hold-timer vs LibreNMS poller lag.',
+            ];
+        }
+
+        if ($lnmsOper === 'down' && $pollAgeMin !== null && $pollAgeMin > 15.0) {
+            $checkFreshnessFirst = true;
+            $contradictions[] = [
+                'code' => 'stale_polling_on_reported_down',
+                'severity' => 'critical',
+                'detail' => sprintf('Interface reported DOWN, but polling data is %.0f minutes old (>15m freshness threshold).', $pollAgeMin),
+                'recommended_check' => 'Investigate poller health and force/verify fresh SNMP poll before physical dispatch.',
+            ];
+        }
+
+        if ($lnmsOper === 'down' && $graylogDown === 0 && ($sshOper === 'up' || $lldpVisible || ($pollAgeMin !== null && $pollAgeMin > 15.0))) {
+            $contradictions[] = [
+                'code' => 'missing_graylog_link_down_event',
+                'severity' => 'warning',
+                'detail' => 'Graylog contains 0 corresponding link-down syslog events for the reported interface down state.',
+                'recommended_check' => 'Confirm whether syslog forwarding is active and whether the link actually flapped.',
+            ];
+        }
+
+        if (array_key_exists('snmp_reachable', $signals) && array_key_exists('icmp_reachable', $signals) && ! $signals['snmp_reachable'] && $signals['icmp_reachable']) {
+            $checkFreshnessFirst = true;
+            $contradictions[] = [
+                'code' => 'snmp_down_icmp_up',
+                'severity' => 'warning',
+                'detail' => 'SNMP polling failed while ICMP ping succeeds — indicates monitoring/SNMP/ACL issue rather than device outage.',
+                'recommended_check' => 'Check SNMP credentials, SNMPv3 auth, management ACLs, and poller reachability.',
+            ];
+        }
+
+        if (isset($signals['port_errors_delta'], $signals['optical_rx_dbm']) && (int) $signals['port_errors_delta'] === 0 && (float) $signals['optical_rx_dbm'] <= -18.0) {
+            $contradictions[] = [
+                'code' => 'zero_errors_with_critical_optics',
+                'severity' => 'warning',
+                'detail' => sprintf('Port shows 0 error deltas despite critically low optical RX power (%.1f dBm).', (float) $signals['optical_rx_dbm']),
+                'recommended_check' => 'Verify transceiver DDM calibration and check if port traffic is currently idle.',
+            ];
+        }
+
+        return [
+            'has_contradictions' => $contradictions !== [],
+            'investigate_monitoring_freshness_first' => $checkFreshnessFirst,
+            'contradictions' => $contradictions,
+        ];
+    }
 }
