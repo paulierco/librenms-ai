@@ -1,5 +1,25 @@
 # Changelog
 
+## 2.30.0 (2026-12-12)
+
+- Local AI Capacity Planning end-to-end pipeline telemetry and bottleneck recommendations.
+
+## 2.29.0 (2026-12-12)
+
+- Team background investigation workload visibility and before/after remediation comparison.
+
+## 2.28.0 (2026-12-12)
+
+- Operational Intelligence Suite: model quality dashboard, alert profiles, contradiction detection, similar incidents & applicability scoring, and structured engineer feedback.
+
+## 2.27.0 (2026-12-12)
+
+- Structured Root Cause Investigation Engine and 100-scenario anonymized LAN incident benchmark library.
+
+## 2.26.1 (2026-12-12)
+
+- Enforce 7-field observed-fact vs hypothesis contract and anti-manufactured-certainty guardrails (`v2.26.0`–`v2.26.1`), following the `2.x` Enterprise LAN Operations Suite (`v2.22`–`v2.25`: async PHP-FPM `curl_multi`, forwarding-aware LAN tracer, 5-class AI memory governance, Markdown/Mermaid/UI polish).
+
 ## 1.2.3
 
 - Add **💡 Knowledge** manager modal directly in `/plugin/ai` (`GET /plugin/ai/knowledge`) so every user can view, add, and remove their personal remembered rules & saved query patterns (and admins can also manage global rules/patterns).
