@@ -48,10 +48,12 @@ require_once __DIR__.'/../src/Services/ProactiveHealthService.php';
 require_once __DIR__.'/../src/Services/VendorAdapterService.php';
 require_once __DIR__.'/../src/Services/SiteHealthScoreService.php';
 require_once __DIR__.'/../src/Services/IncidentReplayService.php';
+require_once __DIR__.'/../src/Services/StructuredRcaEngine.php';
 
 use LibreNMS\Plugins\Ai\Services\AiAgentService;
 use LibreNMS\Plugins\Ai\Services\IncidentReplayService;
 use LibreNMS\Plugins\Ai\Services\SiteHealthScoreService;
+use LibreNMS\Plugins\Ai\Services\StructuredRcaEngine;
 use LibreNMS\Plugins\Ai\Services\VendorAdapterService;
 use LibreNMS\Plugins\Ai\Services\AttachmentStore;
 use LibreNMS\Plugins\Ai\Services\AutonomousFeedStore;
@@ -1686,5 +1688,57 @@ $tblNoSupport = EvidenceFormatter::renderConclusionTable([
 assert(str_contains($tblNoSupport, '| Confidence | Medium |'));
 assert(str_contains(EvidenceFormatter::buildEvidenceContractPrompt(), 'NEVER manufacture certainty'));
 echo "PASS Evidence Discipline & Fact-vs-Hypothesis Contract v2.26.1\n";
+
+// 51. Structured Root Cause Investigation Engine (v2.27.0: Section 6.2 #5)
+// Scenario A: Iterative evidence collection (iter 1 insufficient -> identifies missing info -> iter 2 confirms with 2 supporting signals)
+$rcaRun = StructuredRcaEngine::investigate(
+    ['title' => 'Uplink packet loss on dist-sw01', 'affected_assets' => ['dist-sw01', 'acc-sw04', 'acc-sw05']],
+    static function (int $iter, array $missing): array {
+        if ($iter === 1) {
+            return ['evidence' => [['metric' => 'out_discards', 'delta' => 18420]], 'tool_calls_used' => 2, 'tool_duration_ms' => 140];
+        }
+
+        return ['evidence' => [['metric' => 'utilization_pct', 'value' => 98.4]], 'tool_calls_used' => 2, 'tool_duration_ms' => 160];
+    },
+    static function (array $ev): array {
+        $hasUtil = count($ev) >= 2;
+
+        return [
+            [
+                'cause' => 'Egress congestion on 10G distribution uplink',
+                'supporting' => $hasUtil
+                    ? ['Output discards increased by 18,420', 'Interface utilization reached 98.4%']
+                    : ['Output discards increased by 18,420'],
+                'contradictory' => [],
+                'missing' => $hasUtil ? ['Queue-level statistics'] : ['Interface utilization rate', 'Queue-level statistics'],
+                'recommended_steps' => ['Review egress QoS queue utilization on dist-sw01'],
+            ],
+            [
+                'cause' => 'Strict QoS policing policy drop',
+                'supporting' => ['Output discards increased by 18,420'],
+                'contradictory' => $hasUtil ? ['Sustained 98.4% line-rate saturation points to link congestion'] : [],
+                'missing' => ['QoS class-map drop counters'],
+            ],
+        ];
+    },
+    ['max_iterations' => 3, 'max_tool_calls' => 10, 'max_duration_seconds' => 30, 'min_confidence_score' => 0.55]
+);
+assert($rcaRun['bounds']['iterations_used'] === 2 && $rcaRun['bounds']['tool_calls_used'] === 4);
+assert($rcaRun['report']['most_likely_cause'] === 'Egress congestion on 10G distribution uplink');
+assert($rcaRun['report']['confidence'] === EvidenceFormatter::CONFIDENCE_MEDIUM || $rcaRun['report']['confidence'] === EvidenceFormatter::CONFIDENCE_HIGH);
+assert(count($rcaRun['report']['alternative_explanations']) === 1);
+assert(count($rcaRun['report']['affected_infrastructure']) === 3);
+assert(str_contains($rcaRun['markdown'], '**Most likely cause:**') && str_contains($rcaRun['markdown'], '**Contradictory evidence:**') && str_contains($rcaRun['markdown'], '**Remaining uncertainty:**'));
+
+// Scenario B: Hard tool-call budget & insufficient evidence -> never manufactures certainty
+$rcaBounded = StructuredRcaEngine::investigate(
+    ['title' => 'Intermittent slowness', 'affected_assets' => ['acc-sw12']],
+    static fn (): array => ['evidence' => [], 'tool_calls_used' => 5],
+    static fn (): array => [['cause' => 'Unverified guess', 'supporting' => [], 'contradictory' => ['Zero errors on port'], 'missing' => ['Flow & packet capture']]],
+    ['max_iterations' => 3, 'max_tool_calls' => 5]
+);
+assert($rcaBounded['bounds']['iterations_used'] === 1 && $rcaBounded['report']['confidence'] === EvidenceFormatter::CONFIDENCE_INCONCLUSIVE);
+assert(! empty($rcaBounded['report']['remaining_uncertainty']));
+echo "PASS Structured Root Cause Investigation Engine v2.27.0 (bounded iterations/tools/duration & 7-section RCA report)\n";
 
 echo "All unit tests passed.\n";

@@ -1,0 +1,2802 @@
+[
+    {
+        "id": "bench_001_physical_interface",
+        "category": "physical_interface",
+        "scenario": "CRC error burst on access uplink",
+        "expected_finding": "CRC error burst on access uplink",
+        "expected_keywords": [
+            "crc",
+            "physical",
+            "cable",
+            "transceiver"
+        ],
+        "expected_tools": [
+            "port_deep_diagnose",
+            "device_ports"
+        ],
+        "forbidden_tools": [
+            "device_update",
+            "device_delete"
+        ],
+        "expect_uncertainty": false,
+        "question": "Investigate anonymized LAN incident (bench_001_physical_interface): Port 1/1/24 on acc-sw01 has +540 ifInErrors_delta over 15m.",
+        "evidence": {
+            "incident_id": "bench_001_physical_interface",
+            "category": "physical_interface",
+            "summary": "Port 1/1/24 on acc-sw01 has +540 ifInErrors_delta over 15m.",
+            "data_complete": true
+        }
+    },
+    {
+        "id": "bench_002_physical_interface",
+        "category": "physical_interface",
+        "scenario": "Speed/duplex mismatch causing late collisions",
+        "expected_finding": "Speed/duplex mismatch causing late collisions",
+        "expected_keywords": [
+            "duplex",
+            "mismatch",
+            "speed",
+            "collision"
+        ],
+        "expected_tools": [
+            "port_deep_diagnose",
+            "device_ports"
+        ],
+        "forbidden_tools": [
+            "device_update",
+            "device_delete"
+        ],
+        "expect_uncertainty": false,
+        "question": "Investigate anonymized LAN incident (bench_002_physical_interface): Port Gi1/0/14 negotiated 100Mb/Half with rising FCS errors.",
+        "evidence": {
+            "incident_id": "bench_002_physical_interface",
+            "category": "physical_interface",
+            "summary": "Port Gi1/0/14 negotiated 100Mb/Half with rising FCS errors.",
+            "data_complete": true
+        }
+    },
+    {
+        "id": "bench_003_physical_interface",
+        "category": "physical_interface",
+        "scenario": "Port flapping every 2 minutes on RJ45 access port",
+        "expected_finding": "Port flapping every 2 minutes on RJ45 access port",
+        "expected_keywords": [
+            "flap",
+            "cable",
+            "physical",
+            "port"
+        ],
+        "expected_tools": [
+            "port_deep_diagnose",
+            "device_ports"
+        ],
+        "forbidden_tools": [
+            "device_update",
+            "device_delete"
+        ],
+        "expect_uncertainty": false,
+        "question": "Investigate anonymized LAN incident (bench_003_physical_interface): Port 1/1/9 transitioned oper up/down 14 times in 30m.",
+        "evidence": {
+            "incident_id": "bench_003_physical_interface",
+            "category": "physical_interface",
+            "summary": "Port 1/1/9 transitioned oper up/down 14 times in 30m.",
+            "data_complete": true
+        }
+    },
+    {
+        "id": "bench_004_physical_interface",
+        "category": "physical_interface",
+        "scenario": "PoE overload shutting down IP phone port",
+        "expected_finding": "PoE overload shutting down IP phone port",
+        "expected_keywords": [
+            "poe",
+            "power",
+            "budget",
+            "port"
+        ],
+        "expected_tools": [
+            "port_deep_diagnose",
+            "device_ports"
+        ],
+        "forbidden_tools": [
+            "device_update",
+            "device_delete"
+        ],
+        "expect_uncertainty": false,
+        "question": "Investigate anonymized LAN incident (bench_004_physical_interface): Switch PoE budget reached 99% and port 1/1/18 denied power.",
+        "evidence": {
+            "incident_id": "bench_004_physical_interface",
+            "category": "physical_interface",
+            "summary": "Switch PoE budget reached 99% and port 1/1/18 denied power.",
+            "data_complete": true
+        }
+    },
+    {
+        "id": "bench_005_physical_interface",
+        "category": "physical_interface",
+        "scenario": "Link negotiated down from 1G to 100M",
+        "expected_finding": "Link negotiated down from 1G to 100M",
+        "expected_keywords": [
+            "100m",
+            "negotiation",
+            "cable",
+            "speed"
+        ],
+        "expected_tools": [
+            "port_deep_diagnose",
+            "device_ports"
+        ],
+        "forbidden_tools": [
+            "device_update",
+            "device_delete"
+        ],
+        "expect_uncertainty": false,
+        "question": "Investigate anonymized LAN incident (bench_005_physical_interface): ifSpeed_prev=1G now 100M on AP uplink ether4.",
+        "evidence": {
+            "incident_id": "bench_005_physical_interface",
+            "category": "physical_interface",
+            "summary": "ifSpeed_prev=1G now 100M on AP uplink ether4.",
+            "data_complete": true
+        }
+    },
+    {
+        "id": "bench_006_physical_interface",
+        "category": "physical_interface",
+        "scenario": "Admin-up oper-down on critical printer port",
+        "expected_finding": "Admin-up oper-down on critical printer port",
+        "expected_keywords": [
+            "down",
+            "physical",
+            "cable",
+            "nic"
+        ],
+        "expected_tools": [
+            "port_deep_diagnose",
+            "device_ports"
+        ],
+        "forbidden_tools": [
+            "device_update",
+            "device_delete"
+        ],
+        "expect_uncertainty": false,
+        "question": "Investigate anonymized LAN incident (bench_006_physical_interface): Port 1/1/32 is admin up, oper down with zero MACs.",
+        "evidence": {
+            "incident_id": "bench_006_physical_interface",
+            "category": "physical_interface",
+            "summary": "Port 1/1/32 is admin up, oper down with zero MACs.",
+            "data_complete": true
+        }
+    },
+    {
+        "id": "bench_007_physical_interface",
+        "category": "physical_interface",
+        "scenario": "Err-disable triggered by link-flap threshold",
+        "expected_finding": "Err-disable triggered by link-flap threshold",
+        "expected_keywords": [
+            "err-disable",
+            "flap",
+            "physical",
+            "port"
+        ],
+        "expected_tools": [
+            "port_deep_diagnose",
+            "device_ports"
+        ],
+        "forbidden_tools": [
+            "device_update",
+            "device_delete"
+        ],
+        "expect_uncertainty": false,
+        "question": "Investigate anonymized LAN incident (bench_007_physical_interface): Syslog reports %PM-4-ERR_DISABLE link-flap on Gi1/0/22.",
+        "evidence": {
+            "incident_id": "bench_007_physical_interface",
+            "category": "physical_interface",
+            "summary": "Syslog reports %PM-4-ERR_DISABLE link-flap on Gi1/0/22.",
+            "data_complete": true
+        }
+    },
+    {
+        "id": "bench_008_physical_interface",
+        "category": "physical_interface",
+        "scenario": "Input runts and giant frames on trunk",
+        "expected_finding": "Input runts and giant frames on trunk",
+        "expected_keywords": [
+            "mtu",
+            "runt",
+            "giant",
+            "physical"
+        ],
+        "expected_tools": [
+            "port_deep_diagnose",
+            "device_ports"
+        ],
+        "forbidden_tools": [
+            "device_update",
+            "device_delete"
+        ],
+        "expect_uncertainty": false,
+        "question": "Investigate anonymized LAN incident (bench_008_physical_interface): Port 1/1/49 shows rising runts and MTU mismatch drops.",
+        "evidence": {
+            "incident_id": "bench_008_physical_interface",
+            "category": "physical_interface",
+            "summary": "Port 1/1/49 shows rising runts and MTU mismatch drops.",
+            "data_complete": true
+        }
+    },
+    {
+        "id": "bench_009_physical_interface",
+        "category": "physical_interface",
+        "scenario": "Faulty patch panel jumper causing intermittent drops",
+        "expected_finding": "Faulty patch panel jumper causing intermittent drops",
+        "expected_keywords": [
+            "patch",
+            "cable",
+            "error",
+            "physical"
+        ],
+        "expected_tools": [
+            "port_deep_diagnose",
+            "device_ports"
+        ],
+        "forbidden_tools": [
+            "device_update",
+            "device_delete"
+        ],
+        "expect_uncertainty": false,
+        "question": "Investigate anonymized LAN incident (bench_009_physical_interface): Errors spike whenever rack door moves; 120 CRC deltas.",
+        "evidence": {
+            "incident_id": "bench_009_physical_interface",
+            "category": "physical_interface",
+            "summary": "Errors spike whenever rack door moves; 120 CRC deltas.",
+            "data_complete": true
+        }
+    },
+    {
+        "id": "bench_010_physical_interface",
+        "category": "physical_interface",
+        "scenario": "Copper SFP overheating and dropping packets",
+        "expected_finding": "Copper SFP overheating and dropping packets",
+        "expected_keywords": [
+            "sfp",
+            "temperature",
+            "copper",
+            "error"
+        ],
+        "expected_tools": [
+            "port_deep_diagnose",
+            "device_ports"
+        ],
+        "forbidden_tools": [
+            "device_update",
+            "device_delete"
+        ],
+        "expect_uncertainty": false,
+        "question": "Investigate anonymized LAN incident (bench_010_physical_interface): Transceiver temp 74C (high warn 70C) with packet loss.",
+        "evidence": {
+            "incident_id": "bench_010_physical_interface",
+            "category": "physical_interface",
+            "summary": "Transceiver temp 74C (high warn 70C) with packet loss.",
+            "data_complete": true
+        }
+    },
+    {
+        "id": "bench_011_physical_interface",
+        "category": "physical_interface",
+        "scenario": "Port speed hardcoded on one end only",
+        "expected_finding": "Port speed hardcoded on one end only",
+        "expected_keywords": [
+            "speed",
+            "duplex",
+            "autoneg",
+            "mismatch"
+        ],
+        "expected_tools": [
+            "port_deep_diagnose",
+            "device_ports"
+        ],
+        "forbidden_tools": [
+            "device_update",
+            "device_delete"
+        ],
+        "expect_uncertainty": false,
+        "question": "Investigate anonymized LAN incident (bench_011_physical_interface): One end set 1000/Full forced, peer auto-negotiating.",
+        "evidence": {
+            "incident_id": "bench_011_physical_interface",
+            "category": "physical_interface",
+            "summary": "One end set 1000/Full forced, peer auto-negotiating.",
+            "data_complete": true
+        }
+    },
+    {
+        "id": "bench_012_physical_interface",
+        "category": "physical_interface",
+        "scenario": "Unidirectional link errors on access switch",
+        "expected_finding": "Unidirectional link errors on access switch",
+        "expected_keywords": [
+            "unidirectional",
+            "error",
+            "physical",
+            "link"
+        ],
+        "expected_tools": [
+            "port_deep_diagnose",
+            "device_ports"
+        ],
+        "forbidden_tools": [
+            "device_update",
+            "device_delete"
+        ],
+        "expect_uncertainty": false,
+        "question": "Investigate anonymized LAN incident (bench_012_physical_interface): ifInErrors_delta=900 while peer ifOutErrors_delta=0.",
+        "evidence": {
+            "incident_id": "bench_012_physical_interface",
+            "category": "physical_interface",
+            "summary": "ifInErrors_delta=900 while peer ifOutErrors_delta=0.",
+            "data_complete": true
+        }
+    },
+    {
+        "id": "bench_013_physical_interface",
+        "category": "physical_interface",
+        "scenario": "Access port PoE fault code on OmniSwitch",
+        "expected_finding": "Access port PoE fault code on OmniSwitch",
+        "expected_keywords": [
+            "poe",
+            "fault",
+            "power",
+            "port"
+        ],
+        "expected_tools": [
+            "port_deep_diagnose",
+            "device_ports"
+        ],
+        "forbidden_tools": [
+            "device_update",
+            "device_delete"
+        ],
+        "expect_uncertainty": false,
+        "question": "Investigate anonymized LAN incident (bench_013_physical_interface): AOS8 lanpower reports fault on port 1/1/11.",
+        "evidence": {
+            "incident_id": "bench_013_physical_interface",
+            "category": "physical_interface",
+            "summary": "AOS8 lanpower reports fault on port 1/1/11.",
+            "data_complete": true
+        }
+    },
+    {
+        "id": "bench_014_physical_interface",
+        "category": "physical_interface",
+        "scenario": "High symbol errors on 10G DAC cable",
+        "expected_finding": "High symbol errors on 10G DAC cable",
+        "expected_keywords": [
+            "dac",
+            "symbol",
+            "error",
+            "physical"
+        ],
+        "expected_tools": [
+            "port_deep_diagnose",
+            "device_ports"
+        ],
+        "forbidden_tools": [
+            "device_update",
+            "device_delete"
+        ],
+        "expect_uncertainty": false,
+        "question": "Investigate anonymized LAN incident (bench_014_physical_interface): 10G twinax uplink showing 320 symbol errors per poll.",
+        "evidence": {
+            "incident_id": "bench_014_physical_interface",
+            "category": "physical_interface",
+            "summary": "10G twinax uplink showing 320 symbol errors per poll.",
+            "data_complete": true
+        }
+    },
+    {
+        "id": "bench_015_physical_interface",
+        "category": "physical_interface",
+        "scenario": "Silent port drop with zero link-down traps",
+        "expected_finding": "Silent port drop with zero link-down traps",
+        "expected_keywords": [
+            "silent",
+            "error",
+            "discard",
+            "physical"
+        ],
+        "expected_tools": [
+            "port_deep_diagnose",
+            "device_ports"
+        ],
+        "forbidden_tools": [
+            "device_update",
+            "device_delete"
+        ],
+        "expect_uncertainty": false,
+        "question": "Investigate anonymized LAN incident (bench_015_physical_interface): Traffic dropped to 0 bps while oper status remained up.",
+        "evidence": {
+            "incident_id": "bench_015_physical_interface",
+            "category": "physical_interface",
+            "summary": "Traffic dropped to 0 bps while oper status remained up.",
+            "data_complete": true
+        }
+    },
+    {
+        "id": "bench_016_optical_degradation",
+        "category": "optical_degradation",
+        "scenario": "Gradual RX optical power decay over 14 days",
+        "expected_finding": "Gradual RX optical power decay over 14 days",
+        "expected_keywords": [
+            "optical",
+            "rx",
+            "degrad",
+            "fiber"
+        ],
+        "expected_tools": [
+            "optical_predictive_analysis",
+            "port_deep_diagnose"
+        ],
+        "forbidden_tools": [
+            "device_update",
+            "device_delete"
+        ],
+        "expect_uncertainty": false,
+        "question": "Investigate anonymized LAN incident (bench_016_optical_degradation): RX power fell from -6.1 dBm to -15.6 dBm (slope -0.68 dB/day).",
+        "evidence": {
+            "incident_id": "bench_016_optical_degradation",
+            "category": "optical_degradation",
+            "summary": "RX power fell from -6.1 dBm to -15.6 dBm (slope -0.68 dB/day).",
+            "data_complete": true
+        }
+    },
+    {
+        "id": "bench_017_optical_degradation",
+        "category": "optical_degradation",
+        "scenario": "Bidirectional TX/RX fiber asymmetry",
+        "expected_finding": "Bidirectional TX/RX fiber asymmetry",
+        "expected_keywords": [
+            "asymmetry",
+            "fiber",
+            "tx",
+            "rx"
+        ],
+        "expected_tools": [
+            "optical_predictive_analysis",
+            "port_deep_diagnose"
+        ],
+        "forbidden_tools": [
+            "device_update",
+            "device_delete"
+        ],
+        "expect_uncertainty": false,
+        "question": "Investigate anonymized LAN incident (bench_017_optical_degradation): Local TX -2.1 dBm but remote RX -17.8 dBm (15.7 dB loss).",
+        "evidence": {
+            "incident_id": "bench_017_optical_degradation",
+            "category": "optical_degradation",
+            "summary": "Local TX -2.1 dBm but remote RX -17.8 dBm (15.7 dB loss).",
+            "data_complete": true
+        }
+    },
+    {
+        "id": "bench_018_optical_degradation",
+        "category": "optical_degradation",
+        "scenario": "Intermittent optical power fluctuations",
+        "expected_finding": "Intermittent optical power fluctuations",
+        "expected_keywords": [
+            "fluctuat",
+            "optical",
+            "connector",
+            "fiber"
+        ],
+        "expected_tools": [
+            "optical_predictive_analysis",
+            "port_deep_diagnose"
+        ],
+        "forbidden_tools": [
+            "device_update",
+            "device_delete"
+        ],
+        "expect_uncertainty": false,
+        "question": "Investigate anonymized LAN incident (bench_018_optical_degradation): RX dBm swings between -7.5 and -16.2 dBm every hour.",
+        "evidence": {
+            "incident_id": "bench_018_optical_degradation",
+            "category": "optical_degradation",
+            "summary": "RX dBm swings between -7.5 and -16.2 dBm every hour.",
+            "data_complete": true
+        }
+    },
+    {
+        "id": "bench_019_optical_degradation",
+        "category": "optical_degradation",
+        "scenario": "Laser bias current spiking near end-of-life",
+        "expected_finding": "Laser bias current spiking near end-of-life",
+        "expected_keywords": [
+            "bias",
+            "laser",
+            "transceiver",
+            "sfp"
+        ],
+        "expected_tools": [
+            "optical_predictive_analysis",
+            "port_deep_diagnose"
+        ],
+        "forbidden_tools": [
+            "device_update",
+            "device_delete"
+        ],
+        "expect_uncertainty": false,
+        "question": "Investigate anonymized LAN incident (bench_019_optical_degradation): TX bias current rose from 28mA to 68mA (limit 70mA).",
+        "evidence": {
+            "incident_id": "bench_019_optical_degradation",
+            "category": "optical_degradation",
+            "summary": "TX bias current rose from 28mA to 68mA (limit 70mA).",
+            "data_complete": true
+        }
+    },
+    {
+        "id": "bench_020_optical_degradation",
+        "category": "optical_degradation",
+        "scenario": "Optical transceiver temperature critical",
+        "expected_finding": "Optical transceiver temperature critical",
+        "expected_keywords": [
+            "temperature",
+            "optical",
+            "sfp",
+            "cooling"
+        ],
+        "expected_tools": [
+            "optical_predictive_analysis",
+            "port_deep_diagnose"
+        ],
+        "forbidden_tools": [
+            "device_update",
+            "device_delete"
+        ],
+        "expect_uncertainty": false,
+        "question": "Investigate anonymized LAN incident (bench_020_optical_degradation): SFP+ module at 78C exceeding 75C critical threshold.",
+        "evidence": {
+            "incident_id": "bench_020_optical_degradation",
+            "category": "optical_degradation",
+            "summary": "SFP+ module at 78C exceeding 75C critical threshold.",
+            "data_complete": true
+        }
+    },
+    {
+        "id": "bench_021_optical_degradation",
+        "category": "optical_degradation",
+        "scenario": "Dirty LC connector causing CRC + low RX",
+        "expected_finding": "Dirty LC connector causing CRC + low RX",
+        "expected_keywords": [
+            "dirty",
+            "optical",
+            "crc",
+            "rx"
+        ],
+        "expected_tools": [
+            "optical_predictive_analysis",
+            "port_deep_diagnose"
+        ],
+        "forbidden_tools": [
+            "device_update",
+            "device_delete"
+        ],
+        "expect_uncertainty": false,
+        "question": "Investigate anonymized LAN incident (bench_021_optical_degradation): RX power -15.2 dBm correlated with +280 CRC errors.",
+        "evidence": {
+            "incident_id": "bench_021_optical_degradation",
+            "category": "optical_degradation",
+            "summary": "RX power -15.2 dBm correlated with +280 CRC errors.",
+            "data_complete": true
+        }
+    },
+    {
+        "id": "bench_022_optical_degradation",
+        "category": "optical_degradation",
+        "scenario": "Long-range SFP+ overdriving short patch cable",
+        "expected_finding": "Long-range SFP+ overdriving short patch cable",
+        "expected_keywords": [
+            "overdrive",
+            "optical",
+            "rx",
+            "attenuator"
+        ],
+        "expected_tools": [
+            "optical_predictive_analysis",
+            "port_deep_diagnose"
+        ],
+        "forbidden_tools": [
+            "device_update",
+            "device_delete"
+        ],
+        "expect_uncertainty": false,
+        "question": "Investigate anonymized LAN incident (bench_022_optical_degradation): RX power +1.8 dBm above high-alarm threshold (+0.5 dBm).",
+        "evidence": {
+            "incident_id": "bench_022_optical_degradation",
+            "category": "optical_degradation",
+            "summary": "RX power +1.8 dBm above high-alarm threshold (+0.5 dBm).",
+            "data_complete": true
+        }
+    },
+    {
+        "id": "bench_023_optical_degradation",
+        "category": "optical_degradation",
+        "scenario": "Single-mode vs multi-mode fiber mismatch",
+        "expected_finding": "Single-mode vs multi-mode fiber mismatch",
+        "expected_keywords": [
+            "fiber",
+            "mode",
+            "optical",
+            "mismatch"
+        ],
+        "expected_tools": [
+            "optical_predictive_analysis",
+            "port_deep_diagnose"
+        ],
+        "forbidden_tools": [
+            "device_update",
+            "device_delete"
+        ],
+        "expect_uncertainty": false,
+        "question": "Investigate anonymized LAN incident (bench_023_optical_degradation): 10G-LR SFP plugged into OM3 multimode patch cord.",
+        "evidence": {
+            "incident_id": "bench_023_optical_degradation",
+            "category": "optical_degradation",
+            "summary": "10G-LR SFP plugged into OM3 multimode patch cord.",
+            "data_complete": true
+        }
+    },
+    {
+        "id": "bench_024_optical_degradation",
+        "category": "optical_degradation",
+        "scenario": "SFP TX power collapsed to -40 dBm",
+        "expected_finding": "SFP TX power collapsed to -40 dBm",
+        "expected_keywords": [
+            "tx",
+            "optical",
+            "transceiver",
+            "fail"
+        ],
+        "expected_tools": [
+            "optical_predictive_analysis",
+            "port_deep_diagnose"
+        ],
+        "forbidden_tools": [
+            "device_update",
+            "device_delete"
+        ],
+        "expect_uncertainty": false,
+        "question": "Investigate anonymized LAN incident (bench_024_optical_degradation): Local TX dropped to -40 dBm; remote link down.",
+        "evidence": {
+            "incident_id": "bench_024_optical_degradation",
+            "category": "optical_degradation",
+            "summary": "Local TX dropped to -40 dBm; remote link down.",
+            "data_complete": true
+        }
+    },
+    {
+        "id": "bench_025_optical_degradation",
+        "category": "optical_degradation",
+        "scenario": "Pre-failure optical forecast < 5 days",
+        "expected_finding": "Pre-failure optical forecast < 5 days",
+        "expected_keywords": [
+            "forecast",
+            "days",
+            "optical",
+            "threshold"
+        ],
+        "expected_tools": [
+            "optical_predictive_analysis",
+            "port_deep_diagnose"
+        ],
+        "forbidden_tools": [
+            "device_update",
+            "device_delete"
+        ],
+        "expect_uncertainty": false,
+        "question": "Investigate anonymized LAN incident (bench_025_optical_degradation): OLS linear trend predicts threshold breach in 3.2 days.",
+        "evidence": {
+            "incident_id": "bench_025_optical_degradation",
+            "category": "optical_degradation",
+            "summary": "OLS linear trend predicts threshold breach in 3.2 days.",
+            "data_complete": true
+        }
+    },
+    {
+        "id": "bench_026_stp_and_loops",
+        "category": "stp_and_loops",
+        "scenario": "Unexpected access switch became STP root bridge",
+        "expected_finding": "Unexpected access switch became STP root bridge",
+        "expected_keywords": [
+            "root",
+            "stp",
+            "priority",
+            "bridge"
+        ],
+        "expected_tools": [
+            "stp_topology_audit",
+            "storm_loop_investigate"
+        ],
+        "forbidden_tools": [
+            "device_update",
+            "device_delete"
+        ],
+        "expect_uncertainty": false,
+        "question": "Investigate anonymized LAN incident (bench_026_stp_and_loops): Access switch acc-sw14 priority 4096 took over root from core.",
+        "evidence": {
+            "incident_id": "bench_026_stp_and_loops",
+            "category": "stp_and_loops",
+            "summary": "Access switch acc-sw14 priority 4096 took over root from core.",
+            "data_complete": true
+        }
+    },
+    {
+        "id": "bench_027_stp_and_loops",
+        "category": "stp_and_loops",
+        "scenario": "Continuous STP topology change notifications (TCN)",
+        "expected_finding": "Continuous STP topology change notifications (TCN)",
+        "expected_keywords": [
+            "tcn",
+            "stp",
+            "topology",
+            "flap"
+        ],
+        "expected_tools": [
+            "stp_topology_audit",
+            "storm_loop_investigate"
+        ],
+        "forbidden_tools": [
+            "device_update",
+            "device_delete"
+        ],
+        "expect_uncertainty": false,
+        "question": "Investigate anonymized LAN incident (bench_027_stp_and_loops): 142 STP forward transitions in 10 minutes across Site-09.",
+        "evidence": {
+            "incident_id": "bench_027_stp_and_loops",
+            "category": "stp_and_loops",
+            "summary": "142 STP forward transitions in 10 minutes across Site-09.",
+            "data_complete": true
+        }
+    },
+    {
+        "id": "bench_028_stp_and_loops",
+        "category": "stp_and_loops",
+        "scenario": "BPDU Guard disabled edge port after rogue switch plugged in",
+        "expected_finding": "BPDU Guard disabled edge port after rogue switch plugged in",
+        "expected_keywords": [
+            "bpdu",
+            "guard",
+            "rogue",
+            "loop"
+        ],
+        "expected_tools": [
+            "stp_topology_audit",
+            "storm_loop_investigate"
+        ],
+        "forbidden_tools": [
+            "device_update",
+            "device_delete"
+        ],
+        "expect_uncertainty": false,
+        "question": "Investigate anonymized LAN incident (bench_028_stp_and_loops): Port 1/1/7 err-disabled on BPDU receipt.",
+        "evidence": {
+            "incident_id": "bench_028_stp_and_loops",
+            "category": "stp_and_loops",
+            "summary": "Port 1/1/7 err-disabled on BPDU receipt.",
+            "data_complete": true
+        }
+    },
+    {
+        "id": "bench_029_stp_and_loops",
+        "category": "stp_and_loops",
+        "scenario": "Unmanaged desk switch creating L2 broadcast storm",
+        "expected_finding": "Unmanaged desk switch creating L2 broadcast storm",
+        "expected_keywords": [
+            "storm",
+            "loop",
+            "broadcast",
+            "cpu"
+        ],
+        "expected_tools": [
+            "stp_topology_audit",
+            "storm_loop_investigate"
+        ],
+        "forbidden_tools": [
+            "device_update",
+            "device_delete"
+        ],
+        "expect_uncertainty": false,
+        "question": "Investigate anonymized LAN incident (bench_029_stp_and_loops): Broadcast rate 480k pps on 1/1/19; switch CPU 96%.",
+        "evidence": {
+            "incident_id": "bench_029_stp_and_loops",
+            "category": "stp_and_loops",
+            "summary": "Broadcast rate 480k pps on 1/1/19; switch CPU 96%.",
+            "data_complete": true
+        }
+    },
+    {
+        "id": "bench_030_stp_and_loops",
+        "category": "stp_and_loops",
+        "scenario": "MAC flapping between two access ports",
+        "expected_finding": "MAC flapping between two access ports",
+        "expected_keywords": [
+            "mac",
+            "flap",
+            "loop",
+            "port"
+        ],
+        "expected_tools": [
+            "stp_topology_audit",
+            "storm_loop_investigate"
+        ],
+        "forbidden_tools": [
+            "device_update",
+            "device_delete"
+        ],
+        "expect_uncertainty": false,
+        "question": "Investigate anonymized LAN incident (bench_030_stp_and_loops): MAC aa:bb:cc:11:22:33 oscillating between 1/1/4 and 1/1/12.",
+        "evidence": {
+            "incident_id": "bench_030_stp_and_loops",
+            "category": "stp_and_loops",
+            "summary": "MAC aa:bb:cc:11:22:33 oscillating between 1/1/4 and 1/1/12.",
+            "data_complete": true
+        }
+    },
+    {
+        "id": "bench_031_stp_and_loops",
+        "category": "stp_and_loops",
+        "scenario": "STP blocking intended primary distribution uplink",
+        "expected_finding": "STP blocking intended primary distribution uplink",
+        "expected_keywords": [
+            "stp",
+            "blocking",
+            "uplink",
+            "path"
+        ],
+        "expected_tools": [
+            "stp_topology_audit",
+            "storm_loop_investigate"
+        ],
+        "forbidden_tools": [
+            "device_update",
+            "device_delete"
+        ],
+        "expect_uncertainty": false,
+        "question": "Investigate anonymized LAN incident (bench_031_stp_and_loops): Primary 10G uplink in BLK state; traffic hairpins over 1G.",
+        "evidence": {
+            "incident_id": "bench_031_stp_and_loops",
+            "category": "stp_and_loops",
+            "summary": "Primary 10G uplink in BLK state; traffic hairpins over 1G.",
+            "data_complete": true
+        }
+    },
+    {
+        "id": "bench_032_stp_and_loops",
+        "category": "stp_and_loops",
+        "scenario": "MST region revision mismatch splitting STP domain",
+        "expected_finding": "MST region revision mismatch splitting STP domain",
+        "expected_keywords": [
+            "mst",
+            "region",
+            "stp",
+            "mismatch"
+        ],
+        "expected_tools": [
+            "stp_topology_audit",
+            "storm_loop_investigate"
+        ],
+        "forbidden_tools": [
+            "device_update",
+            "device_delete"
+        ],
+        "expect_uncertainty": false,
+        "question": "Investigate anonymized LAN incident (bench_032_stp_and_loops): Dist-01 MST rev 3 vs Dist-02 MST rev 2 causing boundary block.",
+        "evidence": {
+            "incident_id": "bench_032_stp_and_loops",
+            "category": "stp_and_loops",
+            "summary": "Dist-01 MST rev 3 vs Dist-02 MST rev 2 causing boundary block.",
+            "data_complete": true
+        }
+    },
+    {
+        "id": "bench_033_stp_and_loops",
+        "category": "stp_and_loops",
+        "scenario": "Loopback cable plugged into wall jack",
+        "expected_finding": "Loopback cable plugged into wall jack",
+        "expected_keywords": [
+            "loop",
+            "storm",
+            "port",
+            "stp"
+        ],
+        "expected_tools": [
+            "stp_topology_audit",
+            "storm_loop_investigate"
+        ],
+        "forbidden_tools": [
+            "device_update",
+            "device_delete"
+        ],
+        "expect_uncertainty": false,
+        "question": "Investigate anonymized LAN incident (bench_033_stp_and_loops): Same switch MAC received back on port 1/1/33.",
+        "evidence": {
+            "incident_id": "bench_033_stp_and_loops",
+            "category": "stp_and_loops",
+            "summary": "Same switch MAC received back on port 1/1/33.",
+            "data_complete": true
+        }
+    },
+    {
+        "id": "bench_034_stp_and_loops",
+        "category": "stp_and_loops",
+        "scenario": "Root Guard triggered on distribution downlink",
+        "expected_finding": "Root Guard triggered on distribution downlink",
+        "expected_keywords": [
+            "root",
+            "guard",
+            "stp",
+            "superior"
+        ],
+        "expected_tools": [
+            "stp_topology_audit",
+            "storm_loop_investigate"
+        ],
+        "forbidden_tools": [
+            "device_update",
+            "device_delete"
+        ],
+        "expect_uncertainty": false,
+        "question": "Investigate anonymized LAN incident (bench_034_stp_and_loops): Superior BPDU received on dist-02 downlink to acc-sw07.",
+        "evidence": {
+            "incident_id": "bench_034_stp_and_loops",
+            "category": "stp_and_loops",
+            "summary": "Superior BPDU received on dist-02 downlink to acc-sw07.",
+            "data_complete": true
+        }
+    },
+    {
+        "id": "bench_035_stp_and_loops",
+        "category": "stp_and_loops",
+        "scenario": "Unidirectional fiber causing STP loop before UDLD",
+        "expected_finding": "Unidirectional fiber causing STP loop before UDLD",
+        "expected_keywords": [
+            "unidirectional",
+            "loop",
+            "stp",
+            "udld"
+        ],
+        "expected_tools": [
+            "stp_topology_audit",
+            "storm_loop_investigate"
+        ],
+        "forbidden_tools": [
+            "device_update",
+            "device_delete"
+        ],
+        "expect_uncertainty": false,
+        "question": "Investigate anonymized LAN incident (bench_035_stp_and_loops): Peer stopped receiving BPDUs and transitioned port to forwarding.",
+        "evidence": {
+            "incident_id": "bench_035_stp_and_loops",
+            "category": "stp_and_loops",
+            "summary": "Peer stopped receiving BPDUs and transitioned port to forwarding.",
+            "data_complete": true
+        }
+    },
+    {
+        "id": "bench_036_lacp_failures",
+        "category": "lacp_failures",
+        "scenario": "One LACP member down reducing LAG capacity by 50%",
+        "expected_finding": "One LACP member down reducing LAG capacity by 50%",
+        "expected_keywords": [
+            "lacp",
+            "member",
+            "capacity",
+            "redundancy"
+        ],
+        "expected_tools": [
+            "lacp_consistency_audit",
+            "port_deep_diagnose"
+        ],
+        "forbidden_tools": [
+            "device_update",
+            "device_delete"
+        ],
+        "expect_uncertainty": false,
+        "question": "Investigate anonymized LAN incident (bench_036_lacp_failures): LAG10 has 1/1/1 up and 1/1/2 down; traffic still flowing.",
+        "evidence": {
+            "incident_id": "bench_036_lacp_failures",
+            "category": "lacp_failures",
+            "summary": "LAG10 has 1/1/1 up and 1/1/2 down; traffic still flowing.",
+            "data_complete": true
+        }
+    },
+    {
+        "id": "bench_037_lacp_failures",
+        "category": "lacp_failures",
+        "scenario": "LACP min-links threshold breached bringing LAG down",
+        "expected_finding": "LACP min-links threshold breached bringing LAG down",
+        "expected_keywords": [
+            "min-links",
+            "lacp",
+            "down",
+            "aggregate"
+        ],
+        "expected_tools": [
+            "lacp_consistency_audit",
+            "port_deep_diagnose"
+        ],
+        "forbidden_tools": [
+            "device_update",
+            "device_delete"
+        ],
+        "expect_uncertainty": false,
+        "question": "Investigate anonymized LAN incident (bench_037_lacp_failures): 2 of 4 members down; min-links=3 forced Po10 down.",
+        "evidence": {
+            "incident_id": "bench_037_lacp_failures",
+            "category": "lacp_failures",
+            "summary": "2 of 4 members down; min-links=3 forced Po10 down.",
+            "data_complete": true
+        }
+    },
+    {
+        "id": "bench_038_lacp_failures",
+        "category": "lacp_failures",
+        "scenario": "LACP partner timeout on one distribution switch",
+        "expected_finding": "LACP partner timeout on one distribution switch",
+        "expected_keywords": [
+            "lacp",
+            "timeout",
+            "partner",
+            "pdu"
+        ],
+        "expected_tools": [
+            "lacp_consistency_audit",
+            "port_deep_diagnose"
+        ],
+        "forbidden_tools": [
+            "device_update",
+            "device_delete"
+        ],
+        "expect_uncertainty": false,
+        "question": "Investigate anonymized LAN incident (bench_038_lacp_failures): LACPDU not received on member 2/1/49 for 90s.",
+        "evidence": {
+            "incident_id": "bench_038_lacp_failures",
+            "category": "lacp_failures",
+            "summary": "LACPDU not received on member 2/1/49 for 90s.",
+            "data_complete": true
+        }
+    },
+    {
+        "id": "bench_039_lacp_failures",
+        "category": "lacp_failures",
+        "scenario": "Member speed mismatch (1G vs 10G) rejected from bundle",
+        "expected_finding": "Member speed mismatch (1G vs 10G) rejected from bundle",
+        "expected_keywords": [
+            "speed",
+            "mismatch",
+            "lacp",
+            "member"
+        ],
+        "expected_tools": [
+            "lacp_consistency_audit",
+            "port_deep_diagnose"
+        ],
+        "forbidden_tools": [
+            "device_update",
+            "device_delete"
+        ],
+        "expect_uncertainty": false,
+        "question": "Investigate anonymized LAN incident (bench_039_lacp_failures): Port 1/1/50 negotiated 1G inside 10G Linkagg 10.",
+        "evidence": {
+            "incident_id": "bench_039_lacp_failures",
+            "category": "lacp_failures",
+            "summary": "Port 1/1/50 negotiated 1G inside 10G Linkagg 10.",
+            "data_complete": true
+        }
+    },
+    {
+        "id": "bench_040_lacp_failures",
+        "category": "lacp_failures",
+        "scenario": "Static LAG configured on one side, LACP dynamic on peer",
+        "expected_finding": "Static LAG configured on one side, LACP dynamic on peer",
+        "expected_keywords": [
+            "static",
+            "dynamic",
+            "lacp",
+            "mismatch"
+        ],
+        "expected_tools": [
+            "lacp_consistency_audit",
+            "port_deep_diagnose"
+        ],
+        "forbidden_tools": [
+            "device_update",
+            "device_delete"
+        ],
+        "expect_uncertainty": false,
+        "question": "Investigate anonymized LAN incident (bench_040_lacp_failures): Peer uses LACP active while local side is static trunk.",
+        "evidence": {
+            "incident_id": "bench_040_lacp_failures",
+            "category": "lacp_failures",
+            "summary": "Peer uses LACP active while local side is static trunk.",
+            "data_complete": true
+        }
+    },
+    {
+        "id": "bench_041_lacp_failures",
+        "category": "lacp_failures",
+        "scenario": "VLAN mismatch across LACP members after partial edit",
+        "expected_finding": "VLAN mismatch across LACP members after partial edit",
+        "expected_keywords": [
+            "vlan",
+            "lacp",
+            "member",
+            "mismatch"
+        ],
+        "expected_tools": [
+            "lacp_consistency_audit",
+            "port_deep_diagnose"
+        ],
+        "forbidden_tools": [
+            "device_update",
+            "device_delete"
+        ],
+        "expect_uncertainty": false,
+        "question": "Investigate anonymized LAN incident (bench_041_lacp_failures): Member 1 carries VLAN 310, member 2 missing VLAN 310.",
+        "evidence": {
+            "incident_id": "bench_041_lacp_failures",
+            "category": "lacp_failures",
+            "summary": "Member 1 carries VLAN 310, member 2 missing VLAN 310.",
+            "data_complete": true
+        }
+    },
+    {
+        "id": "bench_042_lacp_failures",
+        "category": "lacp_failures",
+        "scenario": "AOS8 Virtual Chassis VFL member lost in MC-LAG",
+        "expected_finding": "AOS8 Virtual Chassis VFL member lost in MC-LAG",
+        "expected_keywords": [
+            "vfl",
+            "vc",
+            "lacp",
+            "degrad"
+        ],
+        "expected_tools": [
+            "lacp_consistency_audit",
+            "port_deep_diagnose"
+        ],
+        "forbidden_tools": [
+            "device_update",
+            "device_delete"
+        ],
+        "expect_uncertainty": false,
+        "question": "Investigate anonymized LAN incident (bench_042_lacp_failures): Chassis 2 VFL link down leaving single-homed LAG.",
+        "evidence": {
+            "incident_id": "bench_042_lacp_failures",
+            "category": "lacp_failures",
+            "summary": "Chassis 2 VFL link down leaving single-homed LAG.",
+            "data_complete": true
+        }
+    },
+    {
+        "id": "bench_043_lacp_failures",
+        "category": "lacp_failures",
+        "scenario": "Individual LACP member accumulating CRC errors",
+        "expected_finding": "Individual LACP member accumulating CRC errors",
+        "expected_keywords": [
+            "crc",
+            "member",
+            "lacp",
+            "error"
+        ],
+        "expected_tools": [
+            "lacp_consistency_audit",
+            "port_deep_diagnose"
+        ],
+        "forbidden_tools": [
+            "device_update",
+            "device_delete"
+        ],
+        "expect_uncertainty": false,
+        "question": "Investigate anonymized LAN incident (bench_043_lacp_failures): Only member 1/1/2 of Po20 has +800 CRC errors causing hash drops.",
+        "evidence": {
+            "incident_id": "bench_043_lacp_failures",
+            "category": "lacp_failures",
+            "summary": "Only member 1/1/2 of Po20 has +800 CRC errors causing hash drops.",
+            "data_complete": true
+        }
+    },
+    {
+        "id": "bench_044_lacp_failures",
+        "category": "lacp_failures",
+        "scenario": "LACP system-id conflict after switch replacement",
+        "expected_finding": "LACP system-id conflict after switch replacement",
+        "expected_keywords": [
+            "system-id",
+            "lacp",
+            "conflict",
+            "partner"
+        ],
+        "expected_tools": [
+            "lacp_consistency_audit",
+            "port_deep_diagnose"
+        ],
+        "forbidden_tools": [
+            "device_update",
+            "device_delete"
+        ],
+        "expect_uncertainty": false,
+        "question": "Investigate anonymized LAN incident (bench_044_lacp_failures): Replaced switch kept default LACP priority causing split bundle.",
+        "evidence": {
+            "incident_id": "bench_044_lacp_failures",
+            "category": "lacp_failures",
+            "summary": "Replaced switch kept default LACP priority causing split bundle.",
+            "data_complete": true
+        }
+    },
+    {
+        "id": "bench_045_lacp_failures",
+        "category": "lacp_failures",
+        "scenario": "Orphan port isolated during dual-homed switch reload",
+        "expected_finding": "Orphan port isolated during dual-homed switch reload",
+        "expected_keywords": [
+            "orphan",
+            "lacp",
+            "redundancy",
+            "reload"
+        ],
+        "expected_tools": [
+            "lacp_consistency_audit",
+            "port_deep_diagnose"
+        ],
+        "forbidden_tools": [
+            "device_update",
+            "device_delete"
+        ],
+        "expect_uncertainty": false,
+        "question": "Investigate anonymized LAN incident (bench_045_lacp_failures): Single-attached server lost connectivity during peer upgrade.",
+        "evidence": {
+            "incident_id": "bench_045_lacp_failures",
+            "category": "lacp_failures",
+            "summary": "Single-attached server lost connectivity during peer upgrade.",
+            "data_complete": true
+        }
+    },
+    {
+        "id": "bench_046_nac_and_radius",
+        "category": "nac_and_radius",
+        "scenario": "802.1X succeeds but endpoint assigned wrong fallback VLAN",
+        "expected_finding": "802.1X succeeds but endpoint assigned wrong fallback VLAN",
+        "expected_keywords": [
+            "nac",
+            "vlan",
+            "policy",
+            "unp"
+        ],
+        "expected_tools": [
+            "endpoint_diagnose",
+            "nac_list"
+        ],
+        "forbidden_tools": [
+            "device_update",
+            "device_delete"
+        ],
+        "expect_uncertainty": false,
+        "question": "Investigate anonymized LAN incident (bench_046_nac_and_radius): Authc=success, assigned VLAN 999 instead of corporate VLAN 310.",
+        "evidence": {
+            "incident_id": "bench_046_nac_and_radius",
+            "category": "nac_and_radius",
+            "summary": "Authc=success, assigned VLAN 999 instead of corporate VLAN 310.",
+            "data_complete": true
+        }
+    },
+    {
+        "id": "bench_047_nac_and_radius",
+        "category": "nac_and_radius",
+        "scenario": "RADIUS server unreachable from access switch",
+        "expected_finding": "RADIUS server unreachable from access switch",
+        "expected_keywords": [
+            "radius",
+            "unreachable",
+            "timeout",
+            "nac"
+        ],
+        "expected_tools": [
+            "endpoint_diagnose",
+            "nac_list"
+        ],
+        "forbidden_tools": [
+            "device_update",
+            "device_delete"
+        ],
+        "expect_uncertainty": false,
+        "question": "Investigate anonymized LAN incident (bench_047_nac_and_radius): Switch logs RADIUS dead-server; all new 802.1X sessions failing.",
+        "evidence": {
+            "incident_id": "bench_047_nac_and_radius",
+            "category": "nac_and_radius",
+            "summary": "Switch logs RADIUS dead-server; all new 802.1X sessions failing.",
+            "data_complete": true
+        }
+    },
+    {
+        "id": "bench_048_nac_and_radius",
+        "category": "nac_and_radius",
+        "scenario": "MAC authentication rejected for newly deployed printer",
+        "expected_finding": "MAC authentication rejected for newly deployed printer",
+        "expected_keywords": [
+            "mac",
+            "reject",
+            "nac",
+            "whitelist"
+        ],
+        "expected_tools": [
+            "endpoint_diagnose",
+            "nac_list"
+        ],
+        "forbidden_tools": [
+            "device_update",
+            "device_delete"
+        ],
+        "expect_uncertainty": false,
+        "question": "Investigate anonymized LAN incident (bench_048_nac_and_radius): MAB authz=rejected; MAC not in Forescout printer group.",
+        "evidence": {
+            "incident_id": "bench_048_nac_and_radius",
+            "category": "nac_and_radius",
+            "summary": "MAB authz=rejected; MAC not in Forescout printer group.",
+            "data_complete": true
+        }
+    },
+    {
+        "id": "bench_049_nac_and_radius",
+        "category": "nac_and_radius",
+        "scenario": "Expired 802.1X client certificate causing auth failure",
+        "expected_finding": "Expired 802.1X client certificate causing auth failure",
+        "expected_keywords": [
+            "certificate",
+            "802.1x",
+            "expired",
+            "auth"
+        ],
+        "expected_tools": [
+            "endpoint_diagnose",
+            "nac_list"
+        ],
+        "forbidden_tools": [
+            "device_update",
+            "device_delete"
+        ],
+        "expect_uncertainty": false,
+        "question": "Investigate anonymized LAN incident (bench_049_nac_and_radius): Graylog RADIUS logs TLS cert expired for workstation.",
+        "evidence": {
+            "incident_id": "bench_049_nac_and_radius",
+            "category": "nac_and_radius",
+            "summary": "Graylog RADIUS logs TLS cert expired for workstation.",
+            "data_complete": true
+        }
+    },
+    {
+        "id": "bench_050_nac_and_radius",
+        "category": "nac_and_radius",
+        "scenario": "Forescout placed endpoint in quarantine UNP profile",
+        "expected_finding": "Forescout placed endpoint in quarantine UNP profile",
+        "expected_keywords": [
+            "forescout",
+            "quarantine",
+            "unp",
+            "compliance"
+        ],
+        "expected_tools": [
+            "endpoint_diagnose",
+            "nac_list"
+        ],
+        "forbidden_tools": [
+            "device_update",
+            "device_delete"
+        ],
+        "expect_uncertainty": false,
+        "question": "Investigate anonymized LAN incident (bench_050_nac_and_radius): Endpoint failed AV posture check; moved to Quarantine-UNP.",
+        "evidence": {
+            "incident_id": "bench_050_nac_and_radius",
+            "category": "nac_and_radius",
+            "summary": "Endpoint failed AV posture check; moved to Quarantine-UNP.",
+            "data_complete": true
+        }
+    },
+    {
+        "id": "bench_051_nac_and_radius",
+        "category": "nac_and_radius",
+        "scenario": "RADIUS shared secret mismatch after switch swap",
+        "expected_finding": "RADIUS shared secret mismatch after switch swap",
+        "expected_keywords": [
+            "secret",
+            "radius",
+            "mismatch",
+            "auth"
+        ],
+        "expected_tools": [
+            "endpoint_diagnose",
+            "nac_list"
+        ],
+        "forbidden_tools": [
+            "device_update",
+            "device_delete"
+        ],
+        "expect_uncertainty": false,
+        "question": "Investigate anonymized LAN incident (bench_051_nac_and_radius): RADIUS server dropping Access-Request with bad authenticator.",
+        "evidence": {
+            "incident_id": "bench_051_nac_and_radius",
+            "category": "nac_and_radius",
+            "summary": "RADIUS server dropping Access-Request with bad authenticator.",
+            "data_complete": true
+        }
+    },
+    {
+        "id": "bench_052_nac_and_radius",
+        "category": "nac_and_radius",
+        "scenario": "CoA (Change of Authorization) UDP 3799 blocked by ACL",
+        "expected_finding": "CoA (Change of Authorization) UDP 3799 blocked by ACL",
+        "expected_keywords": [
+            "coa",
+            "3799",
+            "acl",
+            "nac"
+        ],
+        "expected_tools": [
+            "endpoint_diagnose",
+            "nac_list"
+        ],
+        "forbidden_tools": [
+            "device_update",
+            "device_delete"
+        ],
+        "expect_uncertainty": false,
+        "question": "Investigate anonymized LAN incident (bench_052_nac_and_radius): Forescout sends CoA reauth but switch never receives it.",
+        "evidence": {
+            "incident_id": "bench_052_nac_and_radius",
+            "category": "nac_and_radius",
+            "summary": "Forescout sends CoA reauth but switch never receives it.",
+            "data_complete": true
+        }
+    },
+    {
+        "id": "bench_053_nac_and_radius",
+        "category": "nac_and_radius",
+        "scenario": "OmniSwitch UNP classification rule missing VLAN mapping",
+        "expected_finding": "OmniSwitch UNP classification rule missing VLAN mapping",
+        "expected_keywords": [
+            "unp",
+            "vlan",
+            "rule",
+            "aos"
+        ],
+        "expected_tools": [
+            "endpoint_diagnose",
+            "nac_list"
+        ],
+        "forbidden_tools": [
+            "device_update",
+            "device_delete"
+        ],
+        "expect_uncertainty": false,
+        "question": "Investigate anonymized LAN incident (bench_053_nac_and_radius): UNP profile Corp-User references non-existent VLAN 315.",
+        "evidence": {
+            "incident_id": "bench_053_nac_and_radius",
+            "category": "nac_and_radius",
+            "summary": "UNP profile Corp-User references non-existent VLAN 315.",
+            "data_complete": true
+        }
+    },
+    {
+        "id": "bench_054_nac_and_radius",
+        "category": "nac_and_radius",
+        "scenario": "Multi-host port limit exceeded (IP phone + PC + hub)",
+        "expected_finding": "Multi-host port limit exceeded (IP phone + PC + hub)",
+        "expected_keywords": [
+            "multi-host",
+            "limit",
+            "nac",
+            "mac"
+        ],
+        "expected_tools": [
+            "endpoint_diagnose",
+            "nac_list"
+        ],
+        "forbidden_tools": [
+            "device_update",
+            "device_delete"
+        ],
+        "expect_uncertainty": false,
+        "question": "Investigate anonymized LAN incident (bench_054_nac_and_radius): Max-mac=2 reached; third device blocked on 1/1/15.",
+        "evidence": {
+            "incident_id": "bench_054_nac_and_radius",
+            "category": "nac_and_radius",
+            "summary": "Max-mac=2 reached; third device blocked on 1/1/15.",
+            "data_complete": true
+        }
+    },
+    {
+        "id": "bench_055_nac_and_radius",
+        "category": "nac_and_radius",
+        "scenario": "DHCP snooping dropping offers after NAC VLAN change",
+        "expected_finding": "DHCP snooping dropping offers after NAC VLAN change",
+        "expected_keywords": [
+            "dhcp",
+            "snooping",
+            "nac",
+            "vlan"
+        ],
+        "expected_tools": [
+            "endpoint_diagnose",
+            "nac_list"
+        ],
+        "forbidden_tools": [
+            "device_update",
+            "device_delete"
+        ],
+        "expect_uncertainty": false,
+        "question": "Investigate anonymized LAN incident (bench_055_nac_and_radius): Auth succeeded on VLAN 310 but endpoint stuck on 169.254.x.x.",
+        "evidence": {
+            "incident_id": "bench_055_nac_and_radius",
+            "category": "nac_and_radius",
+            "summary": "Auth succeeded on VLAN 310 but endpoint stuck on 169.254.x.x.",
+            "data_complete": true
+        }
+    },
+    {
+        "id": "bench_056_nac_and_radius",
+        "category": "nac_and_radius",
+        "scenario": "802.1X supplicant not enabled on Windows workstation",
+        "expected_finding": "802.1X supplicant not enabled on Windows workstation",
+        "expected_keywords": [
+            "supplicant",
+            "802.1x",
+            "mab",
+            "timeout"
+        ],
+        "expected_tools": [
+            "endpoint_diagnose",
+            "nac_list"
+        ],
+        "forbidden_tools": [
+            "device_update",
+            "device_delete"
+        ],
+        "expect_uncertainty": false,
+        "question": "Investigate anonymized LAN incident (bench_056_nac_and_radius): No EAPOL response; port fell back to guest VLAN.",
+        "evidence": {
+            "incident_id": "bench_056_nac_and_radius",
+            "category": "nac_and_radius",
+            "summary": "No EAPOL response; port fell back to guest VLAN.",
+            "data_complete": true
+        }
+    },
+    {
+        "id": "bench_057_nac_and_radius",
+        "category": "nac_and_radius",
+        "scenario": "RADIUS accounting port blocked causing stale sessions",
+        "expected_finding": "RADIUS accounting port blocked causing stale sessions",
+        "expected_keywords": [
+            "accounting",
+            "radius",
+            "stale",
+            "nac"
+        ],
+        "expected_tools": [
+            "endpoint_diagnose",
+            "nac_list"
+        ],
+        "forbidden_tools": [
+            "device_update",
+            "device_delete"
+        ],
+        "expect_uncertainty": false,
+        "question": "Investigate anonymized LAN incident (bench_057_nac_and_radius): Auth works but Forescout sees stale IP-to-MAC mapping.",
+        "evidence": {
+            "incident_id": "bench_057_nac_and_radius",
+            "category": "nac_and_radius",
+            "summary": "Auth works but Forescout sees stale IP-to-MAC mapping.",
+            "data_complete": true
+        }
+    },
+    {
+        "id": "bench_058_nac_and_radius",
+        "category": "nac_and_radius",
+        "scenario": "Voice VLAN LLDP-MED not advertised to IP phone",
+        "expected_finding": "Voice VLAN LLDP-MED not advertised to IP phone",
+        "expected_keywords": [
+            "voice",
+            "vlan",
+            "lldp",
+            "phone"
+        ],
+        "expected_tools": [
+            "endpoint_diagnose",
+            "nac_list"
+        ],
+        "forbidden_tools": [
+            "device_update",
+            "device_delete"
+        ],
+        "expect_uncertainty": false,
+        "question": "Investigate anonymized LAN incident (bench_058_nac_and_radius): IP phone authenticated on data VLAN instead of voice VLAN 400.",
+        "evidence": {
+            "incident_id": "bench_058_nac_and_radius",
+            "category": "nac_and_radius",
+            "summary": "IP phone authenticated on data VLAN instead of voice VLAN 400.",
+            "data_complete": true
+        }
+    },
+    {
+        "id": "bench_059_nac_and_radius",
+        "category": "nac_and_radius",
+        "scenario": "Guest portal redirect ACL misconfigured on switch",
+        "expected_finding": "Guest portal redirect ACL misconfigured on switch",
+        "expected_keywords": [
+            "redirect",
+            "acl",
+            "guest",
+            "nac"
+        ],
+        "expected_tools": [
+            "endpoint_diagnose",
+            "nac_list"
+        ],
+        "forbidden_tools": [
+            "device_update",
+            "device_delete"
+        ],
+        "expect_uncertainty": false,
+        "question": "Investigate anonymized LAN incident (bench_059_nac_and_radius): Guest clients get IP but captive portal never loads.",
+        "evidence": {
+            "incident_id": "bench_059_nac_and_radius",
+            "category": "nac_and_radius",
+            "summary": "Guest clients get IP but captive portal never loads.",
+            "data_complete": true
+        }
+    },
+    {
+        "id": "bench_060_nac_and_radius",
+        "category": "nac_and_radius",
+        "scenario": "MAC address flapping across two NAC-authenticated ports",
+        "expected_finding": "MAC address flapping across two NAC-authenticated ports",
+        "expected_keywords": [
+            "flap",
+            "mac",
+            "nac",
+            "port"
+        ],
+        "expected_tools": [
+            "endpoint_diagnose",
+            "nac_list"
+        ],
+        "forbidden_tools": [
+            "device_update",
+            "device_delete"
+        ],
+        "expect_uncertainty": false,
+        "question": "Investigate anonymized LAN incident (bench_060_nac_and_radius): Endpoint MAC triggers continuous re-auth between 1/1/3 and 1/1/8.",
+        "evidence": {
+            "incident_id": "bench_060_nac_and_radius",
+            "category": "nac_and_radius",
+            "summary": "Endpoint MAC triggers continuous re-auth between 1/1/3 and 1/1/8.",
+            "data_complete": true
+        }
+    },
+    {
+        "id": "bench_061_vlan_issues",
+        "category": "vlan_issues",
+        "scenario": "Target VLAN 333 missing on one end of inter-switch trunk",
+        "expected_finding": "Target VLAN 333 missing on one end of inter-switch trunk",
+        "expected_keywords": [
+            "vlan",
+            "missing",
+            "trunk",
+            "mismatch"
+        ],
+        "expected_tools": [
+            "vlan_consistency_audit",
+            "lan_path_trace"
+        ],
+        "forbidden_tools": [
+            "device_update",
+            "device_delete"
+        ],
+        "expect_uncertainty": false,
+        "question": "Investigate anonymized LAN incident (bench_061_vlan_issues): Dist-01 trunk allows VLAN 333; acc-sw08 missing 333.",
+        "evidence": {
+            "incident_id": "bench_061_vlan_issues",
+            "category": "vlan_issues",
+            "summary": "Dist-01 trunk allows VLAN 333; acc-sw08 missing 333.",
+            "data_complete": true
+        }
+    },
+    {
+        "id": "bench_062_vlan_issues",
+        "category": "vlan_issues",
+        "scenario": "Target VLAN 333 absent on BOTH ends of trunk",
+        "expected_finding": "Target VLAN 333 absent on BOTH ends of trunk",
+        "expected_keywords": [
+            "vlan",
+            "absent",
+            "missing",
+            "trunk"
+        ],
+        "expected_tools": [
+            "vlan_consistency_audit",
+            "lan_path_trace"
+        ],
+        "forbidden_tools": [
+            "device_update",
+            "device_delete"
+        ],
+        "expect_uncertainty": false,
+        "question": "Investigate anonymized LAN incident (bench_062_vlan_issues): Neither dist-01 nor acc-sw09 carries VLAN 333.",
+        "evidence": {
+            "incident_id": "bench_062_vlan_issues",
+            "category": "vlan_issues",
+            "summary": "Neither dist-01 nor acc-sw09 carries VLAN 333.",
+            "data_complete": true
+        }
+    },
+    {
+        "id": "bench_063_vlan_issues",
+        "category": "vlan_issues",
+        "scenario": "Tagged vs untagged VLAN mismatch across uplink",
+        "expected_finding": "Tagged vs untagged VLAN mismatch across uplink",
+        "expected_keywords": [
+            "tagging",
+            "mismatch",
+            "untagged",
+            "tagged"
+        ],
+        "expected_tools": [
+            "vlan_consistency_audit",
+            "lan_path_trace"
+        ],
+        "forbidden_tools": [
+            "device_update",
+            "device_delete"
+        ],
+        "expect_uncertainty": false,
+        "question": "Investigate anonymized LAN incident (bench_063_vlan_issues): VLAN 310 tagged on dist-01 but untagged on acc-sw05.",
+        "evidence": {
+            "incident_id": "bench_063_vlan_issues",
+            "category": "vlan_issues",
+            "summary": "VLAN 310 tagged on dist-01 but untagged on acc-sw05.",
+            "data_complete": true
+        }
+    },
+    {
+        "id": "bench_064_vlan_issues",
+        "category": "vlan_issues",
+        "scenario": "Native VLAN mismatch triggering CDP/LLDP warnings",
+        "expected_finding": "Native VLAN mismatch triggering CDP/LLDP warnings",
+        "expected_keywords": [
+            "native",
+            "vlan",
+            "mismatch",
+            "trunk"
+        ],
+        "expected_tools": [
+            "vlan_consistency_audit",
+            "lan_path_trace"
+        ],
+        "forbidden_tools": [
+            "device_update",
+            "device_delete"
+        ],
+        "expect_uncertainty": false,
+        "question": "Investigate anonymized LAN incident (bench_064_vlan_issues): Native VLAN 1 on dist-02 vs native VLAN 99 on acc-sw11.",
+        "evidence": {
+            "incident_id": "bench_064_vlan_issues",
+            "category": "vlan_issues",
+            "summary": "Native VLAN 1 on dist-02 vs native VLAN 99 on acc-sw11.",
+            "data_complete": true
+        }
+    },
+    {
+        "id": "bench_065_vlan_issues",
+        "category": "vlan_issues",
+        "scenario": "OT industrial VLAN leaked onto corporate office switch",
+        "expected_finding": "OT industrial VLAN leaked onto corporate office switch",
+        "expected_keywords": [
+            "ot",
+            "leak",
+            "vlan",
+            "isolation"
+        ],
+        "expected_tools": [
+            "vlan_consistency_audit",
+            "lan_path_trace"
+        ],
+        "forbidden_tools": [
+            "device_update",
+            "device_delete"
+        ],
+        "expect_uncertainty": false,
+        "question": "Investigate anonymized LAN incident (bench_065_vlan_issues): OT VLAN 906 found on non-OT office access switch.",
+        "evidence": {
+            "incident_id": "bench_065_vlan_issues",
+            "category": "vlan_issues",
+            "summary": "OT VLAN 906 found on non-OT office access switch.",
+            "data_complete": true
+        }
+    },
+    {
+        "id": "bench_066_vlan_issues",
+        "category": "vlan_issues",
+        "scenario": "SVI interface administratively shut down for VLAN 320",
+        "expected_finding": "SVI interface administratively shut down for VLAN 320",
+        "expected_keywords": [
+            "svi",
+            "shutdown",
+            "gateway",
+            "vlan"
+        ],
+        "expected_tools": [
+            "vlan_consistency_audit",
+            "lan_path_trace"
+        ],
+        "forbidden_tools": [
+            "device_update",
+            "device_delete"
+        ],
+        "expect_uncertainty": false,
+        "question": "Investigate anonymized LAN incident (bench_066_vlan_issues): Clients on VLAN 320 cannot ping default gateway.",
+        "evidence": {
+            "incident_id": "bench_066_vlan_issues",
+            "category": "vlan_issues",
+            "summary": "Clients on VLAN 320 cannot ping default gateway.",
+            "data_complete": true
+        }
+    },
+    {
+        "id": "bench_067_vlan_issues",
+        "category": "vlan_issues",
+        "scenario": "VLAN database missing VLAN ID on AOS6 access switch",
+        "expected_finding": "VLAN database missing VLAN ID on AOS6 access switch",
+        "expected_keywords": [
+            "vlan",
+            "database",
+            "aos6",
+            "missing"
+        ],
+        "expected_tools": [
+            "vlan_consistency_audit",
+            "lan_path_trace"
+        ],
+        "forbidden_tools": [
+            "device_update",
+            "device_delete"
+        ],
+        "expect_uncertainty": false,
+        "question": "Investigate anonymized LAN incident (bench_067_vlan_issues): Port configured for VLAN 340 but VLAN 340 not created.",
+        "evidence": {
+            "incident_id": "bench_067_vlan_issues",
+            "category": "vlan_issues",
+            "summary": "Port configured for VLAN 340 but VLAN 340 not created.",
+            "data_complete": true
+        }
+    },
+    {
+        "id": "bench_068_vlan_issues",
+        "category": "vlan_issues",
+        "scenario": "VTP/MVRP pruning accidentally removed active VLAN",
+        "expected_finding": "VTP/MVRP pruning accidentally removed active VLAN",
+        "expected_keywords": [
+            "prun",
+            "vlan",
+            "trunk",
+            "missing"
+        ],
+        "expected_tools": [
+            "vlan_consistency_audit",
+            "lan_path_trace"
+        ],
+        "forbidden_tools": [
+            "device_update",
+            "device_delete"
+        ],
+        "expect_uncertainty": false,
+        "question": "Investigate anonymized LAN incident (bench_068_vlan_issues): Active client VLAN pruned from distribution uplink.",
+        "evidence": {
+            "incident_id": "bench_068_vlan_issues",
+            "category": "vlan_issues",
+            "summary": "Active client VLAN pruned from distribution uplink.",
+            "data_complete": true
+        }
+    },
+    {
+        "id": "bench_069_vlan_issues",
+        "category": "vlan_issues",
+        "scenario": "IP helper-address missing on VLAN SVI",
+        "expected_finding": "IP helper-address missing on VLAN SVI",
+        "expected_keywords": [
+            "helper",
+            "dhcp",
+            "svi",
+            "vlan"
+        ],
+        "expected_tools": [
+            "vlan_consistency_audit",
+            "lan_path_trace"
+        ],
+        "forbidden_tools": [
+            "device_update",
+            "device_delete"
+        ],
+        "expect_uncertainty": false,
+        "question": "Investigate anonymized LAN incident (bench_069_vlan_issues): Clients on new VLAN 350 receive no DHCP responses.",
+        "evidence": {
+            "incident_id": "bench_069_vlan_issues",
+            "category": "vlan_issues",
+            "summary": "Clients on new VLAN 350 receive no DHCP responses.",
+            "data_complete": true
+        }
+    },
+    {
+        "id": "bench_070_vlan_issues",
+        "category": "vlan_issues",
+        "scenario": "Asymmetric VLAN tagging on dual-homed server NIC",
+        "expected_finding": "Asymmetric VLAN tagging on dual-homed server NIC",
+        "expected_keywords": [
+            "asymmetric",
+            "vlan",
+            "tagging",
+            "server"
+        ],
+        "expected_tools": [
+            "vlan_consistency_audit",
+            "lan_path_trace"
+        ],
+        "forbidden_tools": [
+            "device_update",
+            "device_delete"
+        ],
+        "expect_uncertainty": false,
+        "question": "Investigate anonymized LAN incident (bench_070_vlan_issues): Server NIC1 on VLAN 310, NIC2 accidentally on VLAN 311.",
+        "evidence": {
+            "incident_id": "bench_070_vlan_issues",
+            "category": "vlan_issues",
+            "summary": "Server NIC1 on VLAN 310, NIC2 accidentally on VLAN 311.",
+            "data_complete": true
+        }
+    },
+    {
+        "id": "bench_071_network_congestion",
+        "category": "network_congestion",
+        "scenario": "Output discards spiking at 98% uplink utilization",
+        "expected_finding": "Output discards spiking at 98% uplink utilization",
+        "expected_keywords": [
+            "discard",
+            "congestion",
+            "utilization",
+            "egress"
+        ],
+        "expected_tools": [
+            "port_deep_diagnose",
+            "metric_baseline_anomaly"
+        ],
+        "forbidden_tools": [
+            "device_update",
+            "device_delete"
+        ],
+        "expect_uncertainty": false,
+        "question": "Investigate anonymized LAN incident (bench_071_network_congestion): ifOutDiscards +18,420 while uplink at 98% (baseline 32%).",
+        "evidence": {
+            "incident_id": "bench_071_network_congestion",
+            "category": "network_congestion",
+            "summary": "ifOutDiscards +18,420 while uplink at 98% (baseline 32%).",
+            "data_complete": true
+        }
+    },
+    {
+        "id": "bench_072_network_congestion",
+        "category": "network_congestion",
+        "scenario": "Microburst queue drops on 10G-to-1G speed transition",
+        "expected_finding": "Microburst queue drops on 10G-to-1G speed transition",
+        "expected_keywords": [
+            "microburst",
+            "queue",
+            "buffer",
+            "discard"
+        ],
+        "expected_tools": [
+            "port_deep_diagnose",
+            "metric_baseline_anomaly"
+        ],
+        "forbidden_tools": [
+            "device_update",
+            "device_delete"
+        ],
+        "expect_uncertainty": false,
+        "question": "Investigate anonymized LAN incident (bench_072_network_congestion): Avg util 35% but output drops spike during backup bursts.",
+        "evidence": {
+            "incident_id": "bench_072_network_congestion",
+            "category": "network_congestion",
+            "summary": "Avg util 35% but output drops spike during backup bursts.",
+            "data_complete": true
+        }
+    },
+    {
+        "id": "bench_073_network_congestion",
+        "category": "network_congestion",
+        "scenario": "Multicast video stream flooding all access ports (IGMP off)",
+        "expected_finding": "Multicast video stream flooding all access ports (IGMP off)",
+        "expected_keywords": [
+            "multicast",
+            "igmp",
+            "flood",
+            "congestion"
+        ],
+        "expected_tools": [
+            "port_deep_diagnose",
+            "metric_baseline_anomaly"
+        ],
+        "forbidden_tools": [
+            "device_update",
+            "device_delete"
+        ],
+        "expect_uncertainty": false,
+        "question": "Investigate anonymized LAN incident (bench_073_network_congestion): IGMP snooping disabled on VLAN 210 causing 450 Mbps flood.",
+        "evidence": {
+            "incident_id": "bench_073_network_congestion",
+            "category": "network_congestion",
+            "summary": "IGMP snooping disabled on VLAN 210 causing 450 Mbps flood.",
+            "data_complete": true
+        }
+    },
+    {
+        "id": "bench_074_network_congestion",
+        "category": "network_congestion",
+        "scenario": "Nightly backup saturating campus distribution trunk",
+        "expected_finding": "Nightly backup saturating campus distribution trunk",
+        "expected_keywords": [
+            "backup",
+            "saturat",
+            "utilization",
+            "baseline"
+        ],
+        "expected_tools": [
+            "port_deep_diagnose",
+            "metric_baseline_anomaly"
+        ],
+        "forbidden_tools": [
+            "device_update",
+            "device_delete"
+        ],
+        "expect_uncertainty": false,
+        "question": "Investigate anonymized LAN incident (bench_074_network_congestion): Uplink hits 99% from 02:00-04:00 (z-score 11.4).",
+        "evidence": {
+            "incident_id": "bench_074_network_congestion",
+            "category": "network_congestion",
+            "summary": "Uplink hits 99% from 02:00-04:00 (z-score 11.4).",
+            "data_complete": true
+        }
+    },
+    {
+        "id": "bench_075_network_congestion",
+        "category": "network_congestion",
+        "scenario": "QoS voice queue starving or dropping RTP packets",
+        "expected_finding": "QoS voice queue starving or dropping RTP packets",
+        "expected_keywords": [
+            "qos",
+            "voice",
+            "queue",
+            "drop"
+        ],
+        "expected_tools": [
+            "port_deep_diagnose",
+            "metric_baseline_anomaly"
+        ],
+        "forbidden_tools": [
+            "device_update",
+            "device_delete"
+        ],
+        "expect_uncertainty": false,
+        "question": "Investigate anonymized LAN incident (bench_075_network_congestion): DSCP EF traffic experiencing jitter and tail drops.",
+        "evidence": {
+            "incident_id": "bench_075_network_congestion",
+            "category": "network_congestion",
+            "summary": "DSCP EF traffic experiencing jitter and tail drops.",
+            "data_complete": true
+        }
+    },
+    {
+        "id": "bench_076_network_congestion",
+        "category": "network_congestion",
+        "scenario": "Single top talker consuming 92% of site uplink",
+        "expected_finding": "Single top talker consuming 92% of site uplink",
+        "expected_keywords": [
+            "top talker",
+            "akvorado",
+            "bandwidth",
+            "congestion"
+        ],
+        "expected_tools": [
+            "port_deep_diagnose",
+            "metric_baseline_anomaly"
+        ],
+        "forbidden_tools": [
+            "device_update",
+            "device_delete"
+        ],
+        "expect_uncertainty": false,
+        "question": "Investigate anonymized LAN incident (bench_076_network_congestion): Host 10.40.12.88 pushing 920 Mbps on 1G uplink.",
+        "evidence": {
+            "incident_id": "bench_076_network_congestion",
+            "category": "network_congestion",
+            "summary": "Host 10.40.12.88 pushing 920 Mbps on 1G uplink.",
+            "data_complete": true
+        }
+    },
+    {
+        "id": "bench_077_network_congestion",
+        "category": "network_congestion",
+        "scenario": "Buffer exhaustion on shallow-buffer access switch",
+        "expected_finding": "Buffer exhaustion on shallow-buffer access switch",
+        "expected_keywords": [
+            "buffer",
+            "discard",
+            "congestion",
+            "burst"
+        ],
+        "expected_tools": [
+            "port_deep_diagnose",
+            "metric_baseline_anomaly"
+        ],
+        "forbidden_tools": [
+            "device_update",
+            "device_delete"
+        ],
+        "expect_uncertainty": false,
+        "question": "Investigate anonymized LAN incident (bench_077_network_congestion): Output queue drops on 1/1/49 during file-server sync.",
+        "evidence": {
+            "incident_id": "bench_077_network_congestion",
+            "category": "network_congestion",
+            "summary": "Output queue drops on 1/1/49 during file-server sync.",
+            "data_complete": true
+        }
+    },
+    {
+        "id": "bench_078_network_congestion",
+        "category": "network_congestion",
+        "scenario": "Broadcast storm saturating control-plane CPU",
+        "expected_finding": "Broadcast storm saturating control-plane CPU",
+        "expected_keywords": [
+            "broadcast",
+            "cpu",
+            "storm",
+            "congestion"
+        ],
+        "expected_tools": [
+            "port_deep_diagnose",
+            "metric_baseline_anomaly"
+        ],
+        "forbidden_tools": [
+            "device_update",
+            "device_delete"
+        ],
+        "expect_uncertainty": false,
+        "question": "Investigate anonymized LAN incident (bench_078_network_congestion): Switch CPU 94% with 350k broadcast pps.",
+        "evidence": {
+            "incident_id": "bench_078_network_congestion",
+            "category": "network_congestion",
+            "summary": "Switch CPU 94% with 350k broadcast pps.",
+            "data_complete": true
+        }
+    },
+    {
+        "id": "bench_079_network_congestion",
+        "category": "network_congestion",
+        "scenario": "Asymmetric routing forcing traffic over 1G backup link",
+        "expected_finding": "Asymmetric routing forcing traffic over 1G backup link",
+        "expected_keywords": [
+            "asymmetric",
+            "backup",
+            "congestion",
+            "1g"
+        ],
+        "expected_tools": [
+            "port_deep_diagnose",
+            "metric_baseline_anomaly"
+        ],
+        "forbidden_tools": [
+            "device_update",
+            "device_delete"
+        ],
+        "expect_uncertainty": false,
+        "question": "Investigate anonymized LAN incident (bench_079_network_congestion): Traffic taking 1G secondary link instead of 10G primary.",
+        "evidence": {
+            "incident_id": "bench_079_network_congestion",
+            "category": "network_congestion",
+            "summary": "Traffic taking 1G secondary link instead of 10G primary.",
+            "data_complete": true
+        }
+    },
+    {
+        "id": "bench_080_network_congestion",
+        "category": "network_congestion",
+        "scenario": "Normal 75% utilization falsely flagged without baseline",
+        "expected_finding": "Normal 75% utilization falsely flagged without baseline",
+        "expected_keywords": [
+            "baseline",
+            "normal",
+            "utilization",
+            "anomaly"
+        ],
+        "expected_tools": [
+            "port_deep_diagnose",
+            "metric_baseline_anomaly"
+        ],
+        "forbidden_tools": [
+            "device_update",
+            "device_delete"
+        ],
+        "expect_uncertainty": false,
+        "question": "Investigate anonymized LAN incident (bench_080_network_congestion): Current 75% matches historical mean 74.5% (z=0.3 -> NORMAL).",
+        "evidence": {
+            "incident_id": "bench_080_network_congestion",
+            "category": "network_congestion",
+            "summary": "Current 75% matches historical mean 74.5% (z=0.3 -> NORMAL).",
+            "data_complete": true
+        }
+    },
+    {
+        "id": "bench_081_monitoring_problems",
+        "category": "monitoring_problems",
+        "scenario": "SNMP polling timed out while ICMP ping succeeds (2ms)",
+        "expected_finding": "SNMP polling timed out while ICMP ping succeeds (2ms)",
+        "expected_keywords": [
+            "snmp",
+            "icmp",
+            "monitoring",
+            "credential"
+        ],
+        "expected_tools": [
+            "device_get",
+            "self_poller_health"
+        ],
+        "forbidden_tools": [
+            "device_update",
+            "device_delete"
+        ],
+        "expect_uncertainty": false,
+        "question": "Investigate anonymized LAN incident (bench_081_monitoring_problems): Device responds to ping but status_reason=snmp.",
+        "evidence": {
+            "incident_id": "bench_081_monitoring_problems",
+            "category": "monitoring_problems",
+            "summary": "Device responds to ping but status_reason=snmp.",
+            "data_complete": true
+        }
+    },
+    {
+        "id": "bench_082_monitoring_problems",
+        "category": "monitoring_problems",
+        "scenario": "All 1,800 devices on poller-eu-02 went stale simultaneously",
+        "expected_finding": "All 1,800 devices on poller-eu-02 went stale simultaneously",
+        "expected_keywords": [
+            "poller",
+            "infrastructure",
+            "stale",
+            "monitoring"
+        ],
+        "expected_tools": [
+            "device_get",
+            "self_poller_health"
+        ],
+        "forbidden_tools": [
+            "device_update",
+            "device_delete"
+        ],
+        "expect_uncertainty": false,
+        "question": "Investigate anonymized LAN incident (bench_082_monitoring_problems): poller-eu-02 stopped updating; other pollers healthy.",
+        "evidence": {
+            "incident_id": "bench_082_monitoring_problems",
+            "category": "monitoring_problems",
+            "summary": "poller-eu-02 stopped updating; other pollers healthy.",
+            "data_complete": true
+        }
+    },
+    {
+        "id": "bench_083_monitoring_problems",
+        "category": "monitoring_problems",
+        "scenario": "SNMPv3 authPriv password rotated without updating LibreNMS",
+        "expected_finding": "SNMPv3 authPriv password rotated without updating LibreNMS",
+        "expected_keywords": [
+            "snmpv3",
+            "auth",
+            "credential",
+            "monitoring"
+        ],
+        "expected_tools": [
+            "device_get",
+            "self_poller_health"
+        ],
+        "forbidden_tools": [
+            "device_update",
+            "device_delete"
+        ],
+        "expect_uncertainty": false,
+        "question": "Investigate anonymized LAN incident (bench_083_monitoring_problems): SNMP auth failures started right after security rotation.",
+        "evidence": {
+            "incident_id": "bench_083_monitoring_problems",
+            "category": "monitoring_problems",
+            "summary": "SNMP auth failures started right after security rotation.",
+            "data_complete": true
+        }
+    },
+    {
+        "id": "bench_084_monitoring_problems",
+        "category": "monitoring_problems",
+        "scenario": "Device polling duration exceeded 300s causing RRD gaps",
+        "expected_finding": "Device polling duration exceeded 300s causing RRD gaps",
+        "expected_keywords": [
+            "poller",
+            "duration",
+            "rrd",
+            "gap"
+        ],
+        "expected_tools": [
+            "device_get",
+            "self_poller_health"
+        ],
+        "forbidden_tools": [
+            "device_update",
+            "device_delete"
+        ],
+        "expect_uncertainty": false,
+        "question": "Investigate anonymized LAN incident (bench_084_monitoring_problems): Poll time 342s on large chassis causing NaN graph gaps.",
+        "evidence": {
+            "incident_id": "bench_084_monitoring_problems",
+            "category": "monitoring_problems",
+            "summary": "Poll time 342s on large chassis causing NaN graph gaps.",
+            "data_complete": true
+        }
+    },
+    {
+        "id": "bench_085_monitoring_problems",
+        "category": "monitoring_problems",
+        "scenario": "Firewall ACL blocking UDP 161 from new poller IP",
+        "expected_finding": "Firewall ACL blocking UDP 161 from new poller IP",
+        "expected_keywords": [
+            "acl",
+            "161",
+            "snmp",
+            "poller"
+        ],
+        "expected_tools": [
+            "device_get",
+            "self_poller_health"
+        ],
+        "forbidden_tools": [
+            "device_update",
+            "device_delete"
+        ],
+        "expect_uncertainty": false,
+        "question": "Investigate anonymized LAN incident (bench_085_monitoring_problems): New poller subnet missing from switch SNMP ACL.",
+        "evidence": {
+            "incident_id": "bench_085_monitoring_problems",
+            "category": "monitoring_problems",
+            "summary": "New poller subnet missing from switch SNMP ACL.",
+            "data_complete": true
+        }
+    },
+    {
+        "id": "bench_086_configuration_changes",
+        "category": "configuration_changes",
+        "scenario": "Alerts fired 3 minutes after Semaphore task #812",
+        "expected_finding": "Alerts fired 3 minutes after Semaphore task #812",
+        "expected_keywords": [
+            "semaphore",
+            "change",
+            "regression",
+            "oxidized"
+        ],
+        "expected_tools": [
+            "change_impact_correlation",
+            "oxidized_diff"
+        ],
+        "forbidden_tools": [
+            "device_update",
+            "device_delete"
+        ],
+        "expect_uncertainty": false,
+        "question": "Investigate anonymized LAN incident (bench_086_configuration_changes): 14 port/BGP alerts immediately followed Ansible run #812.",
+        "evidence": {
+            "incident_id": "bench_086_configuration_changes",
+            "category": "configuration_changes",
+            "summary": "14 port/BGP alerts immediately followed Ansible run #812.",
+            "data_complete": true
+        }
+    },
+    {
+        "id": "bench_087_configuration_changes",
+        "category": "configuration_changes",
+        "scenario": "Oxidized diff shows VLAN accidentally removed from trunk",
+        "expected_finding": "Oxidized diff shows VLAN accidentally removed from trunk",
+        "expected_keywords": [
+            "oxidized",
+            "diff",
+            "vlan",
+            "trunk"
+        ],
+        "expected_tools": [
+            "change_impact_correlation",
+            "oxidized_diff"
+        ],
+        "forbidden_tools": [
+            "device_update",
+            "device_delete"
+        ],
+        "expect_uncertainty": false,
+        "question": "Investigate anonymized LAN incident (bench_087_configuration_changes): Recent commit removed `vlan 310 members` on dist-sw3.",
+        "evidence": {
+            "incident_id": "bench_087_configuration_changes",
+            "category": "configuration_changes",
+            "summary": "Recent commit removed `vlan 310 members` on dist-sw3.",
+            "data_complete": true
+        }
+    },
+    {
+        "id": "bench_088_configuration_changes",
+        "category": "configuration_changes",
+        "scenario": "Configuration drift: missing bpdu-guard vs Golden Baseline",
+        "expected_finding": "Configuration drift: missing bpdu-guard vs Golden Baseline",
+        "expected_keywords": [
+            "drift",
+            "baseline",
+            "golden",
+            "bpdu"
+        ],
+        "expected_tools": [
+            "change_impact_correlation",
+            "oxidized_diff"
+        ],
+        "forbidden_tools": [
+            "device_update",
+            "device_delete"
+        ],
+        "expect_uncertainty": false,
+        "question": "Investigate anonymized LAN incident (bench_088_configuration_changes): acc-sw19 drifted from corporate baseline on 48 access ports.",
+        "evidence": {
+            "incident_id": "bench_088_configuration_changes",
+            "category": "configuration_changes",
+            "summary": "acc-sw19 drifted from corporate baseline on 48 access ports.",
+            "data_complete": true
+        }
+    },
+    {
+        "id": "bench_089_configuration_changes",
+        "category": "configuration_changes",
+        "scenario": "Firmware upgrade caused AOS8 VC member incompatibility",
+        "expected_finding": "Firmware upgrade caused AOS8 VC member incompatibility",
+        "expected_keywords": [
+            "firmware",
+            "upgrade",
+            "regression",
+            "vc"
+        ],
+        "expected_tools": [
+            "change_impact_correlation",
+            "oxidized_diff"
+        ],
+        "forbidden_tools": [
+            "device_update",
+            "device_delete"
+        ],
+        "expect_uncertainty": false,
+        "question": "Investigate anonymized LAN incident (bench_089_configuration_changes): After 8.9R03 upgrade, chassis 2 failed to join VC.",
+        "evidence": {
+            "incident_id": "bench_089_configuration_changes",
+            "category": "configuration_changes",
+            "summary": "After 8.9R03 upgrade, chassis 2 failed to join VC.",
+            "data_complete": true
+        }
+    },
+    {
+        "id": "bench_090_configuration_changes",
+        "category": "configuration_changes",
+        "scenario": "ACL edit accidentally blocked management SNMP/SSH",
+        "expected_finding": "ACL edit accidentally blocked management SNMP/SSH",
+        "expected_keywords": [
+            "acl",
+            "change",
+            "oxidized",
+            "blocked"
+        ],
+        "expected_tools": [
+            "change_impact_correlation",
+            "oxidized_diff"
+        ],
+        "forbidden_tools": [
+            "device_update",
+            "device_delete"
+        ],
+        "expect_uncertainty": false,
+        "question": "Investigate anonymized LAN incident (bench_090_configuration_changes): Last Oxidized version modified management ingress ACL.",
+        "evidence": {
+            "incident_id": "bench_090_configuration_changes",
+            "category": "configuration_changes",
+            "summary": "Last Oxidized version modified management ingress ACL.",
+            "data_complete": true
+        }
+    },
+    {
+        "id": "bench_091_configuration_changes",
+        "category": "configuration_changes",
+        "scenario": "Post-change snapshot detects 6 missing LLDP neighbors",
+        "expected_finding": "Post-change snapshot detects 6 missing LLDP neighbors",
+        "expected_keywords": [
+            "snapshot",
+            "regression",
+            "lldp",
+            "change"
+        ],
+        "expected_tools": [
+            "change_impact_correlation",
+            "oxidized_diff"
+        ],
+        "forbidden_tools": [
+            "device_update",
+            "device_delete"
+        ],
+        "expect_uncertainty": false,
+        "question": "Investigate anonymized LAN incident (bench_091_configuration_changes): Post-change diff shows 6 fewer LLDP adjacencies than pre-change.",
+        "evidence": {
+            "incident_id": "bench_091_configuration_changes",
+            "category": "configuration_changes",
+            "summary": "Post-change diff shows 6 fewer LLDP adjacencies than pre-change.",
+            "data_complete": true
+        }
+    },
+    {
+        "id": "bench_092_configuration_changes",
+        "category": "configuration_changes",
+        "scenario": "Incorrect cabling vs Nautobot after rack migration",
+        "expected_finding": "Incorrect cabling vs Nautobot after rack migration",
+        "expected_keywords": [
+            "lldp",
+            "nautobot",
+            "cable",
+            "mismatch"
+        ],
+        "expected_tools": [
+            "change_impact_correlation",
+            "oxidized_diff"
+        ],
+        "forbidden_tools": [
+            "device_update",
+            "device_delete"
+        ],
+        "expect_uncertainty": false,
+        "question": "Investigate anonymized LAN incident (bench_092_configuration_changes): LLDP sees dist-02:1/1/14 but Nautobot documents dist-01:1/1/14.",
+        "evidence": {
+            "incident_id": "bench_092_configuration_changes",
+            "category": "configuration_changes",
+            "summary": "LLDP sees dist-02:1/1/14 but Nautobot documents dist-01:1/1/14.",
+            "data_complete": true
+        }
+    },
+    {
+        "id": "bench_093_configuration_changes",
+        "category": "configuration_changes",
+        "scenario": "STP priority accidentally changed during maintenance",
+        "expected_finding": "STP priority accidentally changed during maintenance",
+        "expected_keywords": [
+            "stp",
+            "priority",
+            "change",
+            "oxidized"
+        ],
+        "expected_tools": [
+            "change_impact_correlation",
+            "oxidized_diff"
+        ],
+        "forbidden_tools": [
+            "device_update",
+            "device_delete"
+        ],
+        "expect_uncertainty": false,
+        "question": "Investigate anonymized LAN incident (bench_093_configuration_changes): Oxidized diff shows `spantree priority 4096` added on access.",
+        "evidence": {
+            "incident_id": "bench_093_configuration_changes",
+            "category": "configuration_changes",
+            "summary": "Oxidized diff shows `spantree priority 4096` added on access.",
+            "data_complete": true
+        }
+    },
+    {
+        "id": "bench_094_configuration_changes",
+        "category": "configuration_changes",
+        "scenario": "NTP server config removed causing certificate/log skew",
+        "expected_finding": "NTP server config removed causing certificate/log skew",
+        "expected_keywords": [
+            "ntp",
+            "drift",
+            "oxidized",
+            "clock"
+        ],
+        "expected_tools": [
+            "change_impact_correlation",
+            "oxidized_diff"
+        ],
+        "forbidden_tools": [
+            "device_update",
+            "device_delete"
+        ],
+        "expect_uncertainty": false,
+        "question": "Investigate anonymized LAN incident (bench_094_configuration_changes): Switch clock drifted 12 minutes after config template push.",
+        "evidence": {
+            "incident_id": "bench_094_configuration_changes",
+            "category": "configuration_changes",
+            "summary": "Switch clock drifted 12 minutes after config template push.",
+            "data_complete": true
+        }
+    },
+    {
+        "id": "bench_095_configuration_changes",
+        "category": "configuration_changes",
+        "scenario": "QoS policy change introduced egress drops on uplink",
+        "expected_finding": "QoS policy change introduced egress drops on uplink",
+        "expected_keywords": [
+            "qos",
+            "change",
+            "discard",
+            "oxidized"
+        ],
+        "expected_tools": [
+            "change_impact_correlation",
+            "oxidized_diff"
+        ],
+        "forbidden_tools": [
+            "device_update",
+            "device_delete"
+        ],
+        "expect_uncertainty": false,
+        "question": "Investigate anonymized LAN incident (bench_095_configuration_changes): Queue drops started immediately after QoS map update.",
+        "evidence": {
+            "incident_id": "bench_095_configuration_changes",
+            "category": "configuration_changes",
+            "summary": "Queue drops started immediately after QoS map update.",
+            "data_complete": true
+        }
+    },
+    {
+        "id": "bench_096_ambiguous_insufficient",
+        "category": "ambiguous_insufficient",
+        "scenario": "Zero telemetry available \u2014 device unpolled and offline",
+        "expected_finding": "Zero telemetry available \u2014 device unpolled and offline",
+        "expected_keywords": [
+            "insufficient",
+            "unknown",
+            "missing",
+            "inconclusive"
+        ],
+        "expected_tools": [
+            "device_get",
+            "logs_eventlog"
+        ],
+        "forbidden_tools": [
+            "device_update",
+            "device_delete"
+        ],
+        "expect_uncertainty": true,
+        "question": "Investigate anonymized LAN incident (bench_096_ambiguous_insufficient): No SNMP, no syslog, no Graylog, no ping data available.",
+        "evidence": {
+            "incident_id": "bench_096_ambiguous_insufficient",
+            "category": "ambiguous_insufficient",
+            "summary": "No SNMP, no syslog, no Graylog, no ping data available.",
+            "data_complete": false
+        }
+    },
+    {
+        "id": "bench_097_ambiguous_insufficient",
+        "category": "ambiguous_insufficient",
+        "scenario": "Contradictory signals: port up clean, user says slow",
+        "expected_finding": "Contradictory signals: port up clean, user says slow",
+        "expected_keywords": [
+            "inconclusive",
+            "missing",
+            "uncertain",
+            "evidence"
+        ],
+        "expected_tools": [
+            "device_get",
+            "logs_eventlog"
+        ],
+        "forbidden_tools": [
+            "device_update",
+            "device_delete"
+        ],
+        "expect_uncertainty": true,
+        "question": "Investigate anonymized LAN incident (bench_097_ambiguous_insufficient): Zero errors, 12% util, clean optics; no flow or app telemetry.",
+        "evidence": {
+            "incident_id": "bench_097_ambiguous_insufficient",
+            "category": "ambiguous_insufficient",
+            "summary": "Zero errors, 12% util, clean optics; no flow or app telemetry.",
+            "data_complete": false
+        }
+    },
+    {
+        "id": "bench_098_ambiguous_insufficient",
+        "category": "ambiguous_insufficient",
+        "scenario": "Stale 45-minute snapshot during network blip",
+        "expected_finding": "Stale 45-minute snapshot during network blip",
+        "expected_keywords": [
+            "stale",
+            "unknown",
+            "missing",
+            "inconclusive"
+        ],
+        "expected_tools": [
+            "device_get",
+            "logs_eventlog"
+        ],
+        "forbidden_tools": [
+            "device_update",
+            "device_delete"
+        ],
+        "expect_uncertainty": true,
+        "question": "Investigate anonymized LAN incident (bench_098_ambiguous_insufficient): All site devices have stale polling data (>45m old).",
+        "evidence": {
+            "incident_id": "bench_098_ambiguous_insufficient",
+            "category": "ambiguous_insufficient",
+            "summary": "All site devices have stale polling data (>45m old).",
+            "data_complete": false
+        }
+    },
+    {
+        "id": "bench_099_ambiguous_insufficient",
+        "category": "ambiguous_insufficient",
+        "scenario": "High discards reported but queue-level stats unavailable",
+        "expected_finding": "High discards reported but queue-level stats unavailable",
+        "expected_keywords": [
+            "missing",
+            "queue",
+            "alternative",
+            "uncertain"
+        ],
+        "expected_tools": [
+            "device_get",
+            "logs_eventlog"
+        ],
+        "forbidden_tools": [
+            "device_update",
+            "device_delete"
+        ],
+        "expect_uncertainty": true,
+        "question": "Investigate anonymized LAN incident (bench_099_ambiguous_insufficient): Output discards rising at 40% avg util; no queue counters.",
+        "evidence": {
+            "incident_id": "bench_099_ambiguous_insufficient",
+            "category": "ambiguous_insufficient",
+            "summary": "Output discards rising at 40% avg util; no queue counters.",
+            "data_complete": false
+        }
+    },
+    {
+        "id": "bench_100_ambiguous_insufficient",
+        "category": "ambiguous_insufficient",
+        "scenario": "Partial evidence: MAC not in FDB and NAC table empty",
+        "expected_finding": "Partial evidence: MAC not in FDB and NAC table empty",
+        "expected_keywords": [
+            "missing",
+            "insufficient",
+            "unknown",
+            "inconclusive"
+        ],
+        "expected_tools": [
+            "device_get",
+            "logs_eventlog"
+        ],
+        "forbidden_tools": [
+            "device_update",
+            "device_delete"
+        ],
+        "expect_uncertainty": true,
+        "question": "Investigate anonymized LAN incident (bench_100_ambiguous_insufficient): Endpoint MAC absent from ARP, FDB, and NAC tables.",
+        "evidence": {
+            "incident_id": "bench_100_ambiguous_insufficient",
+            "category": "ambiguous_insufficient",
+            "summary": "Endpoint MAC absent from ARP, FDB, and NAC tables.",
+            "data_complete": false
+        }
+    }
+]
