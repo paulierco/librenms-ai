@@ -1829,4 +1829,55 @@ assert(count($exportedBench) === 1 && $exportedBench[0]['feedback_category'] ===
 @unlink($fbFile);
 echo "PASS Operational Intelligence Suite v2.28.0 (#7 model dashboard, #8 alert profiles, #9 contradictions, #10 similar incidents, #11 structured feedback)\n";
 
+// 53. Team Background Queue Visibility & Investigation Comparison (v2.29.0)
+$teamBgDir = sys_get_temp_dir().'/lnms-ai-teambg-'.bin2hex(random_bytes(4));
+$teamBg = new BackgroundInvestigationStore($teamBgDir);
+$jDone = $teamBg->enqueue(1, 'alice', 'Check optical decay on core-1', [], BackgroundInvestigationStore::PRIORITY_NORMAL, 'deepseek-flash');
+$teamBg->claimNext(4);
+$teamBg->updateToolActivity($jDone['id'], 'optical_predictive_analysis', 'deepseek-flash');
+$teamBg->markCompleted($jDone['id'], 'Replaced SFP recommended', [['name' => 'optical_predictive_analysis']], ['model' => 'deepseek-flash', 'tokens_used' => 4500, 'cost_usd' => 0.0042, 'duration_ms' => 18000]);
+
+$jRun = $teamBg->enqueue(2, 'bob', 'Investigate Site-A outage', [], BackgroundInvestigationStore::PRIORITY_LIVE_INCIDENT, 'qwen2.5:14b');
+$teamBg->claimNext(4);
+$teamBg->updateToolActivity($jRun['id'], 'correlate_active_alerts', 'qwen2.5:14b');
+
+$jWaitLow = $teamBg->enqueue(3, 'carol', 'Weekly scheduled capacity scan', [], BackgroundInvestigationStore::PRIORITY_SCHEDULED, 'qwen2.5:14b');
+$jWaitHigh = $teamBg->enqueue(4, 'dave', 'Live LAG failure on dist-02', [], BackgroundInvestigationStore::PRIORITY_LIVE_INCIDENT, 'deepseek-flash');
+
+$overview = $teamBg->teamWorkloadOverview();
+assert($overview['counts']['running'] === 1 && $overview['counts']['waiting'] === 2 && $overview['counts']['completed'] === 1);
+assert($overview['running'][0]['current_tool'] === 'correlate_active_alerts' && $overview['running'][0]['assigned_model'] === 'qwen2.5:14b' && ! empty($overview['running'][0]['estimated_completion_at']));
+assert($overview['waiting'][0]['id'] === $jWaitHigh['id'] && $overview['waiting'][0]['queue_position'] === 1); // Live incident ahead of scheduled
+assert($overview['historical_cost']['total_tokens'] === 4500 && $overview['historical_cost']['total_cost_usd'] === 0.0042 && $overview['historical_cost']['avg_duration_s'] === 18.0);
+assert($teamBg->cancel($jWaitLow['id'], 3) === true);
+assert($teamBg->teamWorkloadOverview()['counts']['cancelled'] === 1);
+@array_map('unlink', glob($teamBgDir.'/*') ?: []);
+@rmdir($teamBgDir);
+
+// Before vs After Remediation Investigation Comparison
+$cmp = StructuredRcaEngine::compareInvestigations(
+    [
+        'label' => 'Before SFP swap',
+        'symptoms' => ['High CRC error delta', 'Low RX optical power (-16.2 dBm)', 'Uplink flapping'],
+        'evidence' => ['rx_dbm' => -16.2, 'crc_delta' => 420, 'oper_status' => 'down'],
+        'confidence' => 'High',
+    ],
+    [
+        'label' => 'After SFP swap',
+        'symptoms' => ['Low RX optical power (-16.2 dBm)'],
+        'evidence' => ['rx_dbm' => -6.4, 'crc_delta' => 0, 'oper_status' => 'up'],
+        'confidence' => 'High',
+    ]
+);
+assert($cmp['remediation_verdict'] === 'partially_improved');
+assert(count($cmp['disappeared_symptoms']) === 2 && count($cmp['remaining_symptoms']) === 1 && $cmp['new_symptoms'] === []);
+assert(count($cmp['changed_evidence']) === 3 && str_contains($cmp['markdown'], 'PARTIALLY_IMPROVED'));
+
+$cmpResolved = StructuredRcaEngine::compareInvestigations(
+    ['symptoms' => ['High CRC error delta'], 'evidence' => ['crc_delta' => 420]],
+    ['symptoms' => [], 'evidence' => ['crc_delta' => 0]]
+);
+assert($cmpResolved['remediation_verdict'] === 'resolved');
+echo "PASS Team Background Queue Workload Visibility & Before/After Investigation Comparison v2.29.0\n";
+
 echo "All unit tests passed.\n";

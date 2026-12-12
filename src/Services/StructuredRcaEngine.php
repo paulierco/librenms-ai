@@ -376,4 +376,123 @@ final class StructuredRcaEngine
             'contradictions' => $contradictions,
         ];
     }
+
+    /**
+     * Compares two investigations of the same incident (e.g. before vs after remediation).
+     * Automatically highlights disappeared symptoms, remaining symptoms, new regressions,
+     * and changed evidence metrics.
+     *
+     * @param array{label?: string, symptoms?: array<int, string>, evidence?: array<string, scalar>, confidence?: string} $before
+     * @param array{label?: string, symptoms?: array<int, string>, evidence?: array<string, scalar>, confidence?: string} $after
+     * @return array{
+     *   before_label: string,
+     *   after_label: string,
+     *   remediation_verdict: string,
+     *   disappeared_symptoms: array<int, string>,
+     *   remaining_symptoms: array<int, string>,
+     *   new_symptoms: array<int, string>,
+     *   changed_evidence: array<int, array{metric: string, before: mixed, after: mixed, change: string}>,
+     *   confidence_shift: string,
+     *   markdown: string
+     * }
+     */
+    public static function compareInvestigations(array $before, array $after): array
+    {
+        $beforeLabel = (string) ($before['label'] ?? 'Before remediation');
+        $afterLabel = (string) ($after['label'] ?? 'After remediation');
+
+        $normSym = static function (array $list): array {
+            $map = [];
+            foreach ($list as $s) {
+                $clean = trim((string) $s);
+                if ($clean !== '') {
+                    $map[strtolower($clean)] = $clean;
+                }
+            }
+
+            return $map;
+        };
+
+        $bSym = $normSym((array) ($before['symptoms'] ?? []));
+        $aSym = $normSym((array) ($after['symptoms'] ?? []));
+
+        $disappeared = [];
+        $remaining = [];
+        $newSymptoms = [];
+
+        foreach ($bSym as $k => $v) {
+            if (! isset($aSym[$k])) {
+                $disappeared[] = $v;
+            } else {
+                $remaining[] = $v;
+            }
+        }
+        foreach ($aSym as $k => $v) {
+            if (! isset($bSym[$k])) {
+                $newSymptoms[] = $v;
+            }
+        }
+
+        $bEv = is_array($before['evidence'] ?? null) ? $before['evidence'] : [];
+        $aEv = is_array($after['evidence'] ?? null) ? $after['evidence'] : [];
+        $allKeys = array_values(array_unique(array_merge(array_keys($bEv), array_keys($aEv))));
+        $changedEvidence = [];
+
+        foreach ($allKeys as $k) {
+            $bv = $bEv[$k] ?? null;
+            $av = $aEv[$k] ?? null;
+            if ($bv === $av) {
+                continue;
+            }
+            $change = 'changed';
+            if (is_numeric($bv) && is_numeric($av)) {
+                $delta = (float) $av - (float) $bv;
+                $change = sprintf('%+.2f', $delta);
+            } elseif ($bv === null) {
+                $change = 'added';
+            } elseif ($av === null) {
+                $change = 'removed';
+            }
+            $changedEvidence[] = [
+                'metric' => (string) $k,
+                'before' => $bv,
+                'after' => $av,
+                'change' => $change,
+            ];
+        }
+
+        $verdict = 'unchanged';
+        if ($newSymptoms !== []) {
+            $verdict = 'regressed';
+        } elseif ($remaining === [] && $disappeared !== []) {
+            $verdict = 'resolved';
+        } elseif ($disappeared !== [] && $remaining !== []) {
+            $verdict = 'partially_improved';
+        }
+
+        $confShift = (string) ($before['confidence'] ?? 'Unknown').' -> '.(string) ($after['confidence'] ?? 'Unknown');
+
+        $mdLines = [
+            "### Investigation Comparison ({$beforeLabel} vs {$afterLabel})",
+            '- **Verdict:** **'.strtoupper($verdict).'** (Confidence: '.$confShift.')',
+            '- **Disappeared symptoms:** '.($disappeared !== [] ? implode('; ', $disappeared) : 'None'),
+            '- **Remaining symptoms:** '.($remaining !== [] ? implode('; ', $remaining) : 'None'),
+            '- **New symptoms / regressions:** '.($newSymptoms !== [] ? implode('; ', $newSymptoms) : 'None'),
+            '- **Changed evidence:** '.($changedEvidence !== []
+                ? implode('; ', array_map(static fn (array $e): string => "{$e['metric']}: ".json_encode($e['before']).' -> '.json_encode($e['after'])." ({$e['change']})", $changedEvidence))
+                : 'No evidence changes'),
+        ];
+
+        return [
+            'before_label' => $beforeLabel,
+            'after_label' => $afterLabel,
+            'remediation_verdict' => $verdict,
+            'disappeared_symptoms' => $disappeared,
+            'remaining_symptoms' => $remaining,
+            'new_symptoms' => $newSymptoms,
+            'changed_evidence' => $changedEvidence,
+            'confidence_shift' => $confShift,
+            'markdown' => implode("\n", $mdLines),
+        ];
+    }
 }
