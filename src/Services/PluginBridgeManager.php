@@ -23,6 +23,133 @@ final class PluginBridgeManager
     public const BRIDGE_SEMAPHORE = 'semaphore';
     public const BRIDGE_MTR = 'mtr';
     public const BRIDGE_WEBSSH = 'webssh';
+    public const BRIDGE_OPS_HUB = 'ops-hub';
+
+    /**
+     * Formalized Specialized-Plugin-First Provider Arbitration Matrix (v2.26.0 — Section 6.1 #3).
+     *
+     * Eliminates overlapping/duplicate diagnostic runs when specialized LibreNMS plugins are
+     * installed and compatible, while preserving native AI fallbacks with explicit provenance,
+     * confidence, and limitations.
+     *
+     * @var array<string, array{preferred_plugins: array<int, string>, native_fallback: string, plugin_confidence: string, native_confidence: string, native_limitations: string}>
+     */
+    public const WORKFLOW_PROVIDER_MATRIX = [
+        'site_health' => [
+            'preferred_plugins' => [self::BRIDGE_OPS_HUB],
+            'native_fallback' => 'SiteHealthScoreService',
+            'plugin_confidence' => 'high (canonical Ops Hub operational scorer)',
+            'native_confidence' => 'medium (harmonized native AI scorer)',
+            'native_limitations' => 'Does not include Ops Hub cached snapshot history or maintenance overrides unless supplied.',
+        ],
+        'lan_path_analysis' => [
+            'preferred_plugins' => [self::BRIDGE_OPS_HUB, self::BRIDGE_NAUTOBOT],
+            'native_fallback' => 'LanPathTracer',
+            'plugin_confidence' => 'high (specialized topology + Source-of-Truth cable verification)',
+            'native_confidence' => 'medium (LLDP/CDP + FDB + STP native path calculation)',
+            'native_limitations' => 'Physical patch-panel cabling is unverified without Nautobot.',
+        ],
+        'config_compliance' => [
+            'preferred_plugins' => [self::BRIDGE_NAUTOBOT, self::BRIDGE_SEMAPHORE],
+            'native_fallback' => 'oxidized_fleet_drift',
+            'plugin_confidence' => 'high (Golden Config / Ansible compliance source of truth)',
+            'native_confidence' => 'medium (Oxidized text diff vs golden baseline)',
+            'native_limitations' => 'Line-based config diff without Nautobot intended-config rendering.',
+        ],
+        'optical_analysis' => [
+            'preferred_plugins' => [self::BRIDGE_OPS_HUB],
+            'native_fallback' => 'OpticalAnalysisService',
+            'plugin_confidence' => 'high (Ops Hub fleet optical telemetry)',
+            'native_confidence' => 'high (native RRD OLS degradation slope & DDM analysis)',
+            'native_limitations' => 'Scoped to LibreNMS polled DDM sensors.',
+        ],
+        'traffic_investigation' => [
+            'preferred_plugins' => [self::BRIDGE_AKVORADO],
+            'native_fallback' => 'device_ports',
+            'plugin_confidence' => 'high (NetFlow/sFlow flow-level top talkers & ASNs)',
+            'native_confidence' => 'low (interface octet counters only; no flow/src-dst breakdown)',
+            'native_limitations' => 'Cannot identify top talker IPs/applications without Akvorado Flow.',
+        ],
+        'network_diagnostics' => [
+            'preferred_plugins' => [self::BRIDGE_MTR],
+            'native_fallback' => 'NetworkDiagService',
+            'plugin_confidence' => 'high (MTR multi-vantage hop-by-hop SLA & route-flip history)',
+            'native_confidence' => 'medium (single-vantage ping/traceroute/DNS)',
+            'native_limitations' => 'No historical route-flip timeline or SLA tracking without MTR plugin.',
+        ],
+        'change_validation' => [
+            'preferred_plugins' => [self::BRIDGE_SEMAPHORE],
+            'native_fallback' => 'ChangeValidationService',
+            'plugin_confidence' => 'high (Semaphore playbook execution & task correlation)',
+            'native_confidence' => 'medium (native 8-domain pre/post LibreNMS state snapshot diff)',
+            'native_limitations' => 'No Ansible task stdout/schedule correlation without Semaphore plugin.',
+        ],
+    ];
+
+    /**
+     * Deterministically selects the authoritative evidence provider for a diagnostic workflow:
+     *   1. Prefers the specialized plugin when installed, enabled, and compatible.
+     *   2. Falls back to native AI diagnostics when unavailable.
+     *   3. Explicitly identifies the selected provider, confidence, limitations, and sets
+     *      `skip_native_duplicate = true` when a specialized plugin owns the workflow.
+     *
+     * @param array<int, string> $enabledBridges Active bridge slugs (e.g. ['ops-hub', 'nautobot', 'akvorado-flow'])
+     * @return array{
+     *   workflow: string,
+     *   selected_provider: string,
+     *   provider_type: string,
+     *   fallback_used: bool,
+     *   fallback_reason: ?string,
+     *   confidence: string,
+     *   limitations: array<int, string>,
+     *   skip_native_duplicate: bool
+     * }
+     */
+    public static function selectEvidenceProvider(string $workflow, array $enabledBridges): array
+    {
+        $wf = strtolower(trim($workflow));
+        $enabledSet = array_fill_keys(array_map('strtolower', $enabledBridges), true);
+        $spec = self::WORKFLOW_PROVIDER_MATRIX[$wf] ?? null;
+
+        if ($spec === null) {
+            return [
+                'workflow' => $wf,
+                'selected_provider' => 'native_ai',
+                'provider_type' => 'native_ai',
+                'fallback_used' => false,
+                'fallback_reason' => null,
+                'confidence' => 'medium',
+                'limitations' => [],
+                'skip_native_duplicate' => false,
+            ];
+        }
+
+        foreach ($spec['preferred_plugins'] as $pluginSlug) {
+            if (isset($enabledSet[$pluginSlug])) {
+                return [
+                    'workflow' => $wf,
+                    'selected_provider' => 'plugin:'.$pluginSlug,
+                    'provider_type' => 'specialized_plugin',
+                    'fallback_used' => false,
+                    'fallback_reason' => null,
+                    'confidence' => $spec['plugin_confidence'],
+                    'limitations' => [],
+                    'skip_native_duplicate' => true,
+                ];
+            }
+        }
+
+        return [
+            'workflow' => $wf,
+            'selected_provider' => 'native_ai:'.$spec['native_fallback'],
+            'provider_type' => 'native_ai',
+            'fallback_used' => true,
+            'fallback_reason' => 'Specialized plugin(s) ['.implode(', ', $spec['preferred_plugins']).'] not installed or disabled; using native AI fallback.',
+            'confidence' => $spec['native_confidence'],
+            'limitations' => [$spec['native_limitations']],
+            'skip_native_duplicate' => false,
+        ];
+    }
 
     public function __construct(
         private readonly mixed $user = null,

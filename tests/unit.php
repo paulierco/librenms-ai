@@ -1463,11 +1463,11 @@ assert($corr['device_alerts_count'] === 36 && $corr['affected_switches_count'] =
 assert($corr['root_cause_candidate']['hostname'] === 'dist-01' && $corr['downstream_switches_count'] === 17);
 assert($corr['suppressed_symptom_alerts'] === 34 && $corr['supporting_evidence_sources'] === 5);
 
-// 6.2: Site health score across multi-site fleet (10 deterministic weighted factors)
+// 6.2: Site health score across multi-site fleet (harmonized Ops Hub weights + coverage awareness)
 $fleetScores = SiteHealthScoreService::scoreFleet([
-    ['site' => 'SITE-A', 'metrics' => ['device_availability' => 0.0, 'interface_errors' => 0.1]],
-    ['site' => 'SITE-B', 'metrics' => ['device_availability' => 0.5, 'lacp_member_failures' => 0.8, 'optical_degradation' => 0.6]],
-    ['site' => 'SITE-C', 'metrics' => ['device_availability' => 1.0, 'switch_redundancy' => 1.0, 'stp_topology_changes' => 1.0, 'lacp_member_failures' => 1.0, 'interface_errors' => 1.0]],
+    ['site' => 'SITE-A', 'metrics' => ['core_dist_availability' => 0.0, 'access_availability' => 0.0, 'alerts' => 0.0, 'uplink_health' => 0.1]],
+    ['site' => 'SITE-B', 'metrics' => ['core_dist_availability' => 0.2, 'access_availability' => 0.2, 'alerts' => 0.3, 'uplink_health' => 0.4]],
+    ['site' => 'SITE-C', 'metrics' => ['core_dist_availability' => 1.0, 'access_availability' => 1.0, 'alerts' => 1.0, 'uplink_health' => 1.0]],
 ]);
 assert($fleetScores['total_sites'] === 3 && $fleetScores['healthy'] === 1 && $fleetScores['degraded'] === 1 && $fleetScores['critical'] === 1);
 assert($fleetScores['worst_sites'][0]['site'] === 'SITE-C' && $fleetScores['worst_sites'][0]['score'] < 60);
@@ -1613,5 +1613,43 @@ assert($govKb->promoteToGlobal($pref['id'], 10, 'net_admin', true, KnowledgeStor
 @array_map('unlink', glob($govDir.'/*') ?: []);
 @rmdir($govDir);
 echo "PASS AI Memory Governance v2.25.0 (5 classes, provenance, TTL expiration, version history, review/promotion & team permissions)\n";
+
+// 49. Site Health Coverage, Ops Hub Alignment & Provider Arbitration (v2.26.0: Section 6.1 #1, #2, #3)
+// 6.1 #1: Missing metrics MUST NEVER produce 100/100 Healthy
+$emptySite = SiteHealthScoreService::scoreSite('SITE-EMPTY', []);
+assert($emptySite['score'] === null && $emptySite['status'] === SiteHealthScoreService::STATUS_UNKNOWN && $emptySite['coverage_pct'] === 0.0);
+assert(count($emptySite['unavailable_dimensions']) === 7 && $emptySite['available_dimensions'] === []);
+
+$staleSite = SiteHealthScoreService::scoreSite('SITE-STALE', ['stale' => true, 'core_dist_availability' => 0.0]);
+assert($staleSite['score'] === null && $staleSite['status'] === SiteHealthScoreService::STATUS_UNKNOWN);
+
+$maintSite = SiteHealthScoreService::scoreSite('SITE-MAINT', ['in_maintenance' => true]);
+assert($maintSite['score'] === null && $maintSite['status'] === SiteHealthScoreService::STATUS_MAINTENANCE);
+
+// Limited coverage (<50% weight) -> partial_assessment (never Healthy)
+$partialSite = SiteHealthScoreService::scoreSite('SITE-PARTIAL', ['uplink_health' => 0.0, 'data_freshness' => 0.0]);
+assert($partialSite['status'] === SiteHealthScoreService::STATUS_PARTIAL && $partialSite['coverage_pct'] === 15.0 && count($partialSite['unavailable_dimensions']) === 5);
+
+// 6.1 #2: Canonical Ops Hub weights match exactly (sum = 100) + diagnostic sub-scores returned separately
+assert(SiteHealthScoreService::DEFAULT_WEIGHTS['core_dist_availability'] === 35);
+assert(SiteHealthScoreService::DEFAULT_WEIGHTS['access_availability'] === 20);
+assert(SiteHealthScoreService::DEFAULT_WEIGHTS['alerts'] === 20);
+assert(array_sum(SiteHealthScoreService::DEFAULT_WEIGHTS) === 100);
+$withDiag = SiteHealthScoreService::scoreSite('SITE-DIAG', [
+    'core_dist_availability' => 0.0, 'access_availability' => 0.0, 'alerts' => 0.0,
+    'nac_auth_failures' => 0.4, 'optical_degradation' => 0.25,
+]);
+assert($withDiag['status'] === SiteHealthScoreService::STATUS_HEALTHY && $withDiag['diagnostic_subscores']['nac_auth_failures'] === 0.4);
+
+// 6.1 #3: Formalized specialized-plugin-first provider arbitration
+$pSitePlugin = PluginBridgeManager::selectEvidenceProvider('site_health', ['ops-hub', 'nautobot']);
+assert($pSitePlugin['selected_provider'] === 'plugin:ops-hub' && $pSitePlugin['fallback_used'] === false && $pSitePlugin['skip_native_duplicate'] === true);
+$pSiteNative = PluginBridgeManager::selectEvidenceProvider('site_health', ['graylog']);
+assert($pSiteNative['selected_provider'] === 'native_ai:SiteHealthScoreService' && $pSiteNative['fallback_used'] === true && $pSiteNative['skip_native_duplicate'] === false && $pSiteNative['limitations'] !== []);
+$pTraffic = PluginBridgeManager::selectEvidenceProvider('traffic_investigation', ['akvorado-flow']);
+assert($pTraffic['selected_provider'] === 'plugin:akvorado-flow' && $pTraffic['skip_native_duplicate'] === true);
+$pChange = PluginBridgeManager::selectEvidenceProvider('change_validation', []);
+assert($pChange['selected_provider'] === 'native_ai:ChangeValidationService' && $pChange['fallback_used'] === true);
+echo "PASS Unified Site Health (coverage/unknown/partial/maintenance), Ops Hub Alignment & Provider Arbitration v2.26.0\n";
 
 echo "All unit tests passed.\n";
